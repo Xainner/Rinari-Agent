@@ -43,3 +43,10 @@ export interface SetupProgress {
 }
 
 export type Screen = 'configure' | 'progress' | 'ready' | 'maintenance' | 'uninstall' | 'goodbye'
+
+/** Una actualización en curso (`--updated`): versión, último progreso y fallo si lo hubo. */
+export interface UpdateSnapshot {
+  version: string
+  progress: SetupProgress | null
+  failure: string | null
+}

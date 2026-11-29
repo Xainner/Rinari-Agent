@@ -3,12 +3,12 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
-  AlertTriangle, ArrowLeft, Check, ChevronRight, Download, FolderOpen, HardDrive, Minus,
-  PackageCheck, RefreshCw, Settings2, ShieldCheck, Sparkles, TerminalSquare,
+  AlertTriangle, ArrowLeft, Check, ChevronRight, Download, FileText, FolderOpen, HardDrive, Minus,
+  PackageCheck, RefreshCw, Rocket, Settings2, ShieldCheck, Sparkles, TerminalSquare,
   Trash2, Wrench, X,
 } from 'lucide-react'
 import { detectLocale, progressText, translator, type MessageKey } from './i18n'
-import type { InstallOptions, Screen, SetupOperation, SetupPlan, SetupProgress, SetupStatus } from './types'
+import type { InstallOptions, Screen, SetupOperation, SetupPlan, SetupProgress, SetupStatus, UpdateSnapshot } from './types'
 import { PRODUCT } from './product'
 
 const MOCK_STATUS: SetupStatus = {
@@ -244,7 +244,109 @@ function Goodbye({ onReinstall, onClose, t }: { onReinstall: () => void; onClose
   </div>
 }
 
+/** Vista previa de la ventana de actualización en el navegador (`?screen=update`, `?screen=update-failed`). */
+function previewUpdate(screen: string | null): UpdateSnapshot | null {
+  if (screen !== 'update' && screen !== 'update-failed') return null
+  return {
+    version: MOCK_STATUS.available_version,
+    progress: { operation: 'update', phase: 'files', step: 'file', detail: 'resources\\engine-dist\\python.exe', completed: 62, total: 100 },
+    failure: screen === 'update-failed' ? 'Could not move C:\\Users\\You\\AppData\\Local\\Programs\\Rinari Agent: Access is denied. (os error 5).' : null,
+  }
+}
+
+/**
+ * La actualización que lanza la app (`--updated`): una ventanita con el
+ * progreso real. Se cierra sola al abrir la versión nueva; si falla, se queda
+ * con el motivo, el registro y la opción de abrir la app.
+ */
+function UpdateWindow({ initial }: { initial: UpdateSnapshot }) {
+  const t = useMemo(() => translator(detectLocale()), [])
+  const [progress, setProgress] = useState<SetupProgress | null>(initial.progress)
+  const [failure, setFailure] = useState<string | null>(initial.failure)
+  const [opening, setOpening] = useState(false)
+
+  useEffect(() => {
+    if (!isTauri()) return
+    let disposeProgress = () => {}
+    let disposeFailed = () => {}
+    listen<SetupProgress>('setup-progress', (event) => setProgress(event.payload)).then((unlisten) => { disposeProgress = unlisten })
+    listen<string>('setup-update-failed', (event) => setFailure(event.payload)).then((unlisten) => { disposeFailed = unlisten })
+    // Lo que pasó antes de empezar a escuchar; nunca hace retroceder la barra.
+    command<UpdateSnapshot | null>('update_session').then((snapshot) => {
+      if (!snapshot) return
+      if (snapshot.progress) {
+        const latest = snapshot.progress
+        setProgress((current) => (!current || latest.completed >= current.completed ? latest : current))
+      }
+      if (snapshot.failure) setFailure(snapshot.failure)
+    }).catch(() => undefined)
+    return () => { disposeProgress(); disposeFailed() }
+  }, [])
+
+  const failed = failure !== null
+  const waiting = progress?.step === 'waiting_close'
+  const value = !waiting && progress?.total ? Math.round(progress.completed / progress.total * 100) : null
+  const finish = () => { void command('finish_update') }
+  const openAgent = async () => {
+    if (opening) return
+    setOpening(true)
+    try {
+      await command('launch_agent')
+      finish()
+    } catch (error) {
+      setFailure(String(error))
+      setOpening(false)
+    }
+  }
+  const minimize = async () => { if (isTauri()) await getCurrentWindow().minimize() }
+
+  return <main className="update-shell" data-failed={failed || undefined}>
+    <header className="titlebar update-titlebar" data-tauri-drag-region>
+      <div className="brand" data-tauri-drag-region>
+        <img src="/assets/rinari-icon.png" alt="" />
+        <strong>{PRODUCT}</strong>
+      </div>
+      <div className="title-actions">
+        <button onClick={() => void minimize()} aria-label={t('minimize')}><Minus /></button>
+        {failed && <button onClick={finish} aria-label={t('close')}><X /></button>}
+      </div>
+    </header>
+    <section className="update-body">
+      <p className="eyebrow">{failed ? t('updateFailedEyebrow') : t('updateEyebrow')}</p>
+      <h1 className="update-title">{failed ? t('updateFailedTitle') : `${PRODUCT} ${initial.version}`}</h1>
+      <div className={`progress-card update-card ${failed ? 'failed' : ''}`}>
+        <div className="progress-heading">
+          {failed ? <AlertTriangle /> : <RefreshCw className="spin" />}
+          <strong>{failed ? t('updateFailedBody') : progress ? progressText(t, progress.step, progress.detail) : t('preparing')}</strong>
+          {!failed && value !== null && <span className="progress-value">{value}%</span>}
+        </div>
+        {failed
+          ? <p className="update-error">{failure}</p>
+          : <div className={`progress-track ${value === null ? 'indeterminate' : ''}`} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={value ?? undefined} aria-label={t('updateEyebrow')}><i style={{ width: `${Math.max(3, value ?? 0)}%` }} /></div>}
+      </div>
+      {failed
+        ? <div className="button-grid update-actions">
+            <button className="secondary" onClick={() => void command('open_install_log')}><FileText />{t('viewLog')}</button>
+            <button className="primary" disabled={opening} onClick={() => void openAgent()}><Rocket />{t('openAgent')}</button>
+          </div>
+        : <p className="update-note">{t('updateReopen')}</p>}
+    </section>
+  </main>
+}
+
+/** El setup normal o, si se lanzó como actualización, su ventanita. */
 export default function App() {
+  const preview = previewUpdate(new URLSearchParams(location.search).get('screen'))
+  const [update, setUpdate] = useState<UpdateSnapshot | null | undefined>(isTauri() ? undefined : preview)
+  useEffect(() => {
+    if (update !== undefined) return
+    command<UpdateSnapshot | null>('update_session').then((snapshot) => setUpdate(snapshot ?? null)).catch(() => setUpdate(null))
+  }, [update])
+  if (update === undefined) return null
+  return update ? <UpdateWindow initial={update} /> : <SetupApp />
+}
+
+function SetupApp() {
   const requestedScreen = new URLSearchParams(location.search).get('screen') as Screen | null
   const [locale, setLocale] = useState<'es' | 'en'>(detectLocale())
   const t = useMemo(() => translator(locale), [locale])

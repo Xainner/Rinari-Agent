@@ -23,4 +23,6 @@ it('una ruta de archivo o un paso desconocido se muestran tal cual', () => {
   expect(progressText(es, 'file', 'resources/engine/python.exe')).toBe('resources/engine/python.exe')
   expect(progressText(es, undefined, 'Access denied')).toBe('Access denied')
   expect(progressText(es, 'payload_validated', 'Payload 0.2.0 validated')).toBe('Paquete de instalación validado')
+  // La ventana de actualización (main.rs) espera a que la app se cierre.
+  expect(progressText(es, 'waiting_close', 'Waiting')).toBe('Esperando a que se cierre Rinari Agent')
 })

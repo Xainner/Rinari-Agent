@@ -33,6 +33,7 @@ import { useBoardAttentionStore } from '../../stores/boardAttention'
 import { useComposerStore } from '../../stores/composer'
 import BoardView from '../board/BoardView'
 import { BoardHarness, engineFixture, sessionFixture } from '../board/testUtils'
+import type { EngineSession } from '../engine/useEngineSession'
 import { ReadTrackingContext } from '../board/useResultVisibility'
 import { resetPendingQuestionsForTests } from '../questions/usePendingQuestions'
 import SingleSessionView from '../engine/SingleSessionView'
@@ -291,4 +292,26 @@ it('a turned-off provider offers another model or turning it back on (#97)', asy
   } finally {
     restore()
   }
+})
+
+it('the metadata row names the model, and never shows the Engine id of one the catalog does not know', () => {
+  const id = 'mdl_01M6S4H2GZWYSV5C6NENN7XTMR'
+  const run = (models: EngineSession['models']) => {
+    const engine = engineFixture({ sessions, activeSession: 'ses_a', models })
+    const { dispatch } = engine.runtime.getState()
+    dispatch(event('turn.started', { turn_id: 't9', session_id: 'ses_a', occurred_at: NOW, message: 'hola' }))
+    dispatch(event('model.content.completed', { turn_id: 't9', session_id: 'ses_a', model_call_id: 'm-t9', output_kind: 'final', content: 'listo', activity_seq: 1, model: id }))
+    dispatch(event('turn.completed', { turn_id: 't9', session_id: 'ses_a', occurred_at: NOW + 15_000 }))
+    useBoardAttentionStore.getState().initializeSessionAttention('ses_a', [])
+    useBoardAttentionStore.getState().observeTerminal('ses_a', 't9', 'completed', 'live')
+    const view = render(<BoardHarness engine={engine}><SingleSessionView onOpenProviders={() => {}} /></BoardHarness>)
+    const text = within(view.container).getByTestId('turn-meta').textContent ?? ''
+    view.unmount()
+    return text
+  }
+  const unknown = run([])
+  expect(unknown).not.toContain(id)
+  expect(unknown).not.toContain('Ejecutado por')
+  const known = run([{ id, alias: 'deepseek-v4.1-flash', provider: 'opencode-go', provider_model_id: 'deepseek-v4.1-flash', active: true } as EngineSession['models'][number]])
+  expect(known).toContain('Ejecutado por deepseek-v4.1-flash')
 })

@@ -75,3 +75,41 @@ it('says when the server no longer knows this device, and forgets it after confi
   await waitFor(() => expect(bridge.engineTargets).toEqual({ active: 'local', remotes: [] }))
   await waitFor(() => expect(within(list).queryByText('Saturno')).toBeNull())
 })
+
+it('says there is no server yet instead of leaving the list looking empty, and marks the one in use', async () => {
+  const bridge = createTestBridge()
+  setPlatformForTests(bridge)
+  view()
+  const list = await screen.findByRole('list', { name: 'Rinari disponibles' })
+  expect(within(list).getByText(/Aún no hay ningún servidor emparejado/)).toBeTruthy()
+  expect(within(list).getByText('Este equipo').closest('li')?.hasAttribute('data-active')).toBe(true)
+  // «O a mano» es un divisor del formulario, no una etiqueta suelta.
+  expect(screen.getByRole('separator').textContent).toBe('o escribe la dirección y el código')
+
+  fireEvent.change(screen.getByLabelText('Enlace del panel'), {
+    target: { value: 'rinari://pair?url=https%3A%2F%2Frinari.example.test&code=ABCD2345' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Emparejar' }))
+  await within(list).findByText('rinari.example.test')
+  expect(within(list).queryByText(/Aún no hay ningún servidor emparejado/)).toBeNull()
+  expect(within(list).getByText('rinari.example.test').closest('li')?.hasAttribute('data-active')).toBe(false)
+})
+
+it('shows why the list could not be read and retries on demand', async () => {
+  const bridge = createTestBridge()
+  const list = bridge.engines.list
+  let failures = 1
+  bridge.engines.list = async () => {
+    if (failures > 0) {
+      failures -= 1
+      throw Object.assign(new Error('host unavailable'), { code: 'HOST_DOWN' })
+    }
+    return list()
+  }
+  setPlatformForTests(bridge)
+  view()
+  expect((await screen.findByRole('alert')).textContent).toMatch(/No se pudo leer la lista de Rinari/)
+  fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }))
+  await screen.findByRole('list', { name: 'Rinari disponibles' })
+  expect(screen.queryByRole('alert')).toBeNull()
+})

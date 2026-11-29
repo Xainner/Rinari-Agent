@@ -235,4 +235,19 @@ describe('ciclo de vida', () => {
     expect(engine.status().state).toBe('ready')
     await expect(engine.request('echo', { ok: 1 })).resolves.toBeTruthy()
   })
+
+  it('cada conexión lista tiene su número, y sin conexión no hay número', async () => {
+    const { engine } = supervisor()
+    expect(engine.status().connection).toBeNull()
+    await withScenario('default', () => engine.startWithCommand(fakeCommand()))
+    const first = engine.status().connection
+    expect(typeof first).toBe('number')
+    await engine.shutdown()
+    expect(engine.status().connection).toBeNull()
+    await withScenario('default', () => engine.startWithCommand(fakeCommand()))
+    const second = engine.status().connection
+    expect(typeof second).toBe('number')
+    // El renderer recarga sesiones y catálogo al ver otra conexión.
+    expect(second).not.toBe(first)
+  })
 })

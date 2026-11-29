@@ -73,11 +73,6 @@ export function useEngineSession() {
     sessionsChangedRef.current = sessions.refreshSessions
   }, [sessions.refreshSessions])
 
-  useEffect(() => {
-    if (connection.ready) void catalog.refreshCatalog(false)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connection.ready])
-
   const activeRecord = sessions.sessionsById[sessions.activeSession]
   const activeProjectRoot =
     activeRecord?.kind === 'PROJECT' ? (activeRecord.project_root ?? null) : null
@@ -92,14 +87,23 @@ export function useEngineSession() {
     await runtime.restoreSnapshot()
   }, [runtime, sessions.refreshSessions])
 
+  // Cada Engine nuevo (arranque, reinicio, otro servidor, reconexión) trae
+  // sus propias sesiones, su estado y su catálogo de modelos. Da igual quién
+  // lo haya arrancado: cambiar de servidor en Ajustes lo hace main, y sin
+  // esto la lista y el modelo se quedaban con los del Engine anterior.
+  useEffect(() => {
+    if (connection.epoch === 0) return
+    void afterEngineReady()
+    void catalog.refreshCatalog(false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connection.epoch])
+
   async function startEngine(): Promise<void> {
-    const next = await connection.start()
-    if (next?.state === 'ready') await afterEngineReady()
+    await connection.start()
   }
 
   async function restartEngine(): Promise<void> {
-    const next = await connection.restart()
-    if (next?.state === 'ready') await afterEngineReady()
+    await connection.restart()
   }
 
   async function shutdownEngine(): Promise<void> {

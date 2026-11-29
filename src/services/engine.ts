@@ -66,6 +66,10 @@ export interface EngineStatus {
   capabilities: Record<string, boolean>;
   /** Identidad estable del Engine home (digest de su ruta); `null` en engines antiguos. */
   home_id?: string | null;
+  /** El servidor con el que trabaja la app («Conectar a mi servidor»); `null` en este equipo. */
+  remote?: { id: string; name: string; server: string } | null;
+  /** La conexión con la que se llegó a `ready`; cambia con cada Engine nuevo o reconexión. */
+  connection?: number | null;
 }
 
 export interface CommandError {
@@ -2544,6 +2548,11 @@ export async function prepareAttachmentRefsWithJob(
 }
 
 /** Un solo canal para todos los eventos del Engine, no un lector por panel. */
+/** Cada cambio de estado del Engine, también los que no pidió el renderer. */
+export function onEngineStatus(callback: (status: EngineStatus) => void): Promise<Unsubscribe> {
+  return platform().events.onEngineStatus(callback);
+}
+
 export function onEngineEvent(callback: (event: EngineEventMsg) => void): Promise<Unsubscribe> {
   return platform().events.onEngineEvent(callback);
 }

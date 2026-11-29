@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 import { installMockPlatform } from '../../test/mockPlatform'
-const { invoke } = installMockPlatform()
-import { act, renderHook, waitFor } from '@testing-library/react'
+const { invoke, bridge } = installMockPlatform()
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const toastWarning = vi.hoisted(() => vi.fn())
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { warning: toastWarning, error: vi.fn(), success: vi.fn(), info: vi.fn() }) }))
 
 import { I18nProvider } from '../../i18n'
-import type { ModelSummary, SessionSummary } from '../../services/engine'
+import type { EngineState, ModelSummary, SessionSummary } from '../../services/engine'
 import { useComposerStore } from '../../stores/composer'
 import { useSessionUiStore } from '../../stores/sessionUi'
 import { useEngineSession } from './useEngineSession'
@@ -39,7 +39,7 @@ const models: ModelSummary[] = [
 ]
 
 const calls: Array<[string, Record<string, unknown> | undefined]> = []
-const ready = { state: 'ready', capabilities: { activity_timeline_v1: true }, detail: null }
+const ready = { state: 'ready' as EngineState, capabilities: { activity_timeline_v1: true }, detail: null }
 
 function installInvoke(sessions: SessionSummary[]) {
   vi.mocked(invoke).mockImplementation(async (command: string, rawArgs?: unknown) => {
@@ -103,6 +103,10 @@ async function mount(sessions: SessionSummary[]) {
 }
 
 const commandsNamed = (name: string) => calls.filter(([command]) => command === name)
+
+// Each test unmounts its hook: a hook left mounted keeps listening to the
+// bridge's status pushes and would answer the next test's.
+afterEach(() => cleanup())
 
 beforeEach(() => {
   calls.length = 0
@@ -325,5 +329,39 @@ describe('new conversations are drafts until their first message', () => {
     await act(async () => { prepared = await hook.result.current.prepareAttachments(files) })
     expect(prepared).toBe(files)
     expect(commandsNamed('session_create')).toHaveLength(0)
+  })
+})
+
+describe('a new Engine connection reloads what came from the previous one', () => {
+  it('switching to another server reloads the session list and the model catalog once', async () => {
+    const hook = await mount([session('s1')])
+    const listsBefore = commandsNamed('session_list').length
+    const catalogsBefore = commandsNamed('model_list').length
+    // main restarts the Engine on its own (Settings → Server): the renderer
+    // only hears the status pushes, never a start/restart it asked for.
+    installInvoke([session('server-1', { model_id: 'm-local' })])
+    await act(async () => {
+      bridge.emitEngineStatus({ ...ready, state: 'restarting', engine_version: null, protocol_version: null, connection: null })
+      bridge.emitEngineStatus({ ...ready, engine_version: '1', protocol_version: 1, connection: 7 })
+    })
+    await waitFor(() => expect(hook.result.current.sessionsById['server-1']).toBeDefined())
+    expect(commandsNamed('session_list').length).toBeGreaterThan(listsBefore)
+    await waitFor(() => expect(commandsNamed('model_list').length).toBe(catalogsBefore + 1))
+
+    // The same connection announced again (its push and its reply) is not a new Engine.
+    const listsAfter = commandsNamed('session_list').length
+    await act(async () => {
+      bridge.emitEngineStatus({ ...ready, engine_version: '1', protocol_version: 1, connection: 7 })
+    })
+    expect(commandsNamed('session_list').length).toBe(listsAfter)
+    expect(commandsNamed('model_list').length).toBe(catalogsBefore + 1)
+  })
+
+  it('a pushed status that is not ready leaves the engine not ready', async () => {
+    const hook = await mount([session('s1')])
+    await act(async () => {
+      bridge.emitEngineStatus({ ...ready, state: 'degraded', detail: 'server connection lost', engine_version: null, protocol_version: null, connection: 3 })
+    })
+    expect(hook.result.current.status?.state).toBe('degraded')
   })
 })

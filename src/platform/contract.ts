@@ -241,6 +241,11 @@ export interface DesktopBridge {
   events: {
     /** Todos los eventos del Engine, por un único canal. */
     onEngineEvent(callback: (event: EngineEventMessage) => void): Promise<Unsubscribe>
+    /**
+     * Cada cambio de estado del Engine, también los que el renderer no pidió:
+     * cambiar de servidor, una reconexión o un Engine que se cae.
+     */
+    onEngineStatus(callback: (status: EngineStatus) => void): Promise<Unsubscribe>
     /** Acción del menú nativo, por id. */
     onMenuAction(callback: (action: string) => void): Promise<Unsubscribe>
     /** Una segunda instancia entregó un proyecto/sesión. */

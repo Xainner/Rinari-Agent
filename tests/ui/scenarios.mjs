@@ -907,6 +907,10 @@ export const scenarios = {
       ],
     }, laneOf),
   },
+  'engine-switch-refresh': {
+    title: 'Al cambiar de Engine por main (Ajustes → Servidor, reconexión), la lista de conversaciones y el catálogo de modelos se recargan sin recargar la ventana',
+    phases: ['exercise'],
+  },
   'remote-server': {
     title: 'Conectar a mi servidor: emparejar con el enlace del panel, conversar con el Rinari del servidor, reconectar al abrir, revocado y vuelta a este equipo (real con RINARI_E2E_GATEWAY; sin él, el error de un servidor inalcanzable)',
     phases: ['exercise', 'restart'],

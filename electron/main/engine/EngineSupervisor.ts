@@ -190,6 +190,9 @@ export class EngineSupervisor {
       capabilities: this.hello?.capabilities ?? {},
       home_id: this.hello?.home_id ?? null,
       remote: this.remote,
+      // La época de la conexión viva: con cada arranque, reinicio, cambio de
+      // servidor o reconexión es otra. Sin conexión no hay nada que nombrar.
+      connection: this.transport ? this.epoch : null,
     }
   }
 

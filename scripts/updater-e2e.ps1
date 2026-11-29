@@ -95,6 +95,35 @@ try {
     $payloadResult = Invoke-Probe 'payload-rejected' $true
     if ($payloadResult.stage -ne 'rejected') { throw 'Corrupt payload was not rejected' }
 
+    # One installer at a time: while an update holds its lock, a second
+    # `--updated` steps aside without touching the installation, and the app
+    # opened in that gap says why and closes instead of starting the old version.
+    $lockPath = Join-Path ([System.IO.Path]::GetTempPath()) 'com.rinari.agent.update.lock'
+    $held = [System.IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
+    try {
+      $second = Start-Process -FilePath $updateSetup -ArgumentList @('--updated', '--force-run') -PassThru -WindowStyle Hidden
+      if (-not $second.WaitForExit(30000)) {
+        Stop-Process -Id $second.Id -Force
+        throw 'A second installer did not step aside while an update was running'
+      }
+      if ($second.ExitCode -ne 0) { throw "A second installer exited with $($second.ExitCode)" }
+      $marker = Get-Content -LiteralPath (Join-Path $install '.rinari-install.json') -Raw | ConvertFrom-Json
+      if ($marker.version -ne $BaseVersion) { throw "A second installer changed the installation to $($marker.version)" }
+
+      Remove-Item Env:RINARI_UPDATE_E2E_RESULT -ErrorAction SilentlyContinue
+      $updaterLog = Join-Path $profile 'logs\updater.log'
+      $opened = Start-Process -FilePath (Join-Path $install 'rinari-agent.exe') -PassThru -WindowStyle Hidden
+      if (-not $opened.WaitForExit(30000)) {
+        Stop-Process -Id $opened.Id -Force
+        throw 'The app opened during an update did not close itself'
+      }
+      $said = (Test-Path -LiteralPath $updaterLog) -and (Select-String -LiteralPath $updaterLog -SimpleMatch 'an update is being installed' -Quiet)
+      if (-not $said) { throw 'The app opened during an update did not log why it closed' }
+    } finally {
+      $held.Close()
+      Remove-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue
+    }
+
     Copy-Item -LiteralPath $updateSetup -Destination $servedSetup -Force
     $updatedResult = Invoke-Probe 'updated' $false
     if ($updatedResult.current -ne $UpdateVersion) { throw "Relaunched version is $($updatedResult.current)" }

@@ -392,6 +392,7 @@ function App() {
   // Aviso de degradación bajo la barra: se cierra con la × y no vuelve hasta
   // que el error cambie. Cada uno queda además en la campana (Sistema).
   const [dismissedBanner, setDismissedBanner] = useState<string | null>(null)
+  const [shellOpened, setShellOpened] = useState(false)
   const bannerError = session.sessionsError ?? session.catalogError
   useEffect(() => {
     if (bannerError === null) return
@@ -863,7 +864,11 @@ function App() {
 
   // El shell abre cuando el engine está usable. Sesiones y catálogo son
   // subsistemas independientes: si fallan, se degradan con retry local.
-  const startupReady = session.ready
+  // Abierto una vez, se queda: main reinicia el Engine al cambiar de servidor,
+  // reconecta solo y avisa si se cae, y la pantalla de arranque taparía
+  // Ajustes, justo donde se vuelve a este equipo. Lo dice el aviso de abajo.
+  if (session.ready && !shellOpened) setShellOpened(true)
+  const startupReady = session.ready || shellOpened
   if (!startupReady) {
     return (
       <I18nProvider lang={lang}>
@@ -881,6 +886,20 @@ function App() {
   const degradedKey =
     session.sessionsError !== null ? 'startup.sessionsDegraded' : 'startup.catalogDegraded'
   const degradedText = degradedDetail !== null ? translate(lang, degradedKey, { detail: degradedDetail }) : null
+  // Con el shell abierto, un Rinari que no está listo se dice aquí: reconectando,
+  // o caído con su salida (reintentar, o Ajustes → Servidor para cambiar).
+  const engineState = session.status?.state ?? null
+  const remoteName = session.status?.remote?.name ?? null
+  const unpaired = engineState === 'failed' && (session.status?.detail ?? '').startsWith('REMOTE_UNPAIRED')
+  const engineBannerText = session.ready || engineState === null
+    ? null
+    : unpaired
+      ? translate(lang, 'engine.banner.unpaired', { name: remoteName ?? '' })
+      : engineState === 'failed'
+        ? translate(lang, 'engine.banner.failed')
+        : remoteName
+          ? translate(lang, 'engine.banner.reconnectingServer', { name: remoteName })
+          : translate(lang, 'engine.banner.reconnecting')
 
   return (
     <I18nProvider lang={lang}>
@@ -917,7 +936,21 @@ function App() {
         hasIdentity={session.processesIdentityCapability === true}
       >
       <AppShell
-        banner={degradedText !== null && degradedText !== dismissedBanner && (
+        banner={engineBannerText !== null ? (
+          <div role="status" className="app-banner" data-testid="engine-banner" data-state={engineState ?? undefined}>
+            <span className="min-w-0 flex-1 truncate">{engineBannerText}</span>
+            {engineState === 'failed' && !unpaired && (
+              <button type="button" onClick={() => void session.restartEngine()} className="btn btn-ghost btn-xs">
+                {translate(lang, 'startup.retry')}
+              </button>
+            )}
+            {(engineState === 'failed' || remoteName !== null) && (
+              <button type="button" onClick={() => goSettings('servers')} className="btn btn-ghost btn-xs">
+                {translate(lang, 'engine.banner.servers')}
+              </button>
+            )}
+          </div>
+        ) : degradedText !== null && degradedText !== dismissedBanner && (
           <div
             role="alert"
             className="app-banner"

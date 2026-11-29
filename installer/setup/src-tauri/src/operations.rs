@@ -501,6 +501,76 @@ pub fn updater_plan() -> Result<SetupPlan> {
     Ok(update_plan_from_record(record))
 }
 
+/// Versión que instala este setup (la que muestra la ventana de actualización).
+pub fn setup_version() -> &'static str {
+    SETUP_VERSION
+}
+
+/// Candado de una actualización entre procesos: un archivo en el temporal del
+/// usuario abierto sin compartir mientras dura. `OperationGuard` solo vale
+/// dentro de un proceso; esto lo ve otro instalador lanzado a la vez (sale en
+/// vez de competir por la carpeta) y la app si se abre en medio (avisa y se
+/// cierra en vez de arrancar la versión vieja). Si el instalador muere, el
+/// sistema cierra el archivo y el candado se suelta solo.
+pub struct UpdateLock {
+    file: Option<File>,
+    path: PathBuf,
+}
+
+impl Drop for UpdateLock {
+    fn drop(&mut self) {
+        drop(self.file.take());
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+/// Dónde vive el candado. La app calcula la misma ruta (`updateLock.ts`).
+pub fn update_lock_path() -> PathBuf {
+    env::temp_dir().join(format!("{APP_ID}.update.lock"))
+}
+
+/// `Ok(None)` si otro proceso ya lo tiene.
+pub fn acquire_update_lock() -> Result<Option<UpdateLock>> {
+    acquire_update_lock_at(&update_lock_path())
+}
+
+fn acquire_update_lock_at(path: &Path) -> Result<Option<UpdateLock>> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true).write(true).create(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.share_mode(0);
+    }
+    let file = match options.open(path) {
+        Ok(file) => file,
+        // ERROR_SHARING_VIOLATION: otro proceso lo tiene abierto.
+        Err(error) if error.raw_os_error() == Some(32) => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    #[cfg(not(windows))]
+    {
+        use fs2::FileExt;
+        if file.try_lock_exclusive().is_err() {
+            return Ok(None);
+        }
+    }
+    Ok(Some(UpdateLock {
+        file: Some(file),
+        path: path.to_path_buf(),
+    }))
+}
+
+/// Una nota en el `install.log` de la instalación (actualizaciones sin consola).
+pub fn log_update_note(message: &str) {
+    if let Some(record) = installed_record() {
+        let _ = write_log(
+            Path::new(&record.install_dir),
+            &format!("Update to {SETUP_VERSION}: {message}\n"),
+        );
+    }
+}
+
 /**
  * `electron-updater` arranca el setup y acto seguido termina Electron. El
  * bootstrapper espera ese cierre antes de renombrar el directorio activo.
@@ -1898,6 +1968,30 @@ mod tests {
         assert!(safe_relative("../escape.exe").is_err());
         assert!(safe_relative("/absolute.exe").is_err());
         assert!(safe_relative("dist/rinari-agent.exe").is_ok());
+    }
+
+    #[test]
+    fn a_second_update_cannot_take_the_lock_until_the_first_lets_go() {
+        let path = env::temp_dir().join(format!("rinari-update-lock-test-{}", Uuid::new_v4()));
+        let first = acquire_update_lock_at(&path).unwrap();
+        assert!(first.is_some(), "the first update takes the lock");
+        // Another installer launched meanwhile finds it taken and steps aside.
+        assert!(acquire_update_lock_at(&path).unwrap().is_none());
+        drop(first);
+        assert!(!path.exists(), "releasing removes the lock file");
+        let again = acquire_update_lock_at(&path).unwrap();
+        assert!(again.is_some(), "free again once the first is done");
+        drop(again);
+    }
+
+    #[test]
+    fn a_lock_file_left_behind_does_not_block_the_next_update() {
+        // A crashed installer leaves the file, but nothing holds it open.
+        let path = env::temp_dir().join(format!("rinari-update-stale-test-{}", Uuid::new_v4()));
+        fs::write(&path, b"").unwrap();
+        let lock = acquire_update_lock_at(&path).unwrap();
+        assert!(lock.is_some());
+        drop(lock);
     }
 
     #[test]

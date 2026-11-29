@@ -45,7 +45,7 @@ describe('installer Ready launch and close', () => {
   it('stays open on Ready and waits for launch success before requesting a guarded close', async () => {
     const launch = deferred()
     const button = await ready()
-    expect(calls()).toEqual(['setup_status'])
+    expect(calls()).toEqual(['update_session', 'setup_status'])
     expect(native.close).not.toHaveBeenCalled()
     native.invoke.mockImplementationOnce(() => launch.promise)
     fireEvent.click(button)
@@ -53,7 +53,7 @@ describe('installer Ready launch and close', () => {
     expect(native.close).not.toHaveBeenCalled()
     expect(calls()).not.toContain('setup_operation_state')
     await act(async () => launch.resolve())
-    expect(calls()).toEqual(['setup_status', 'launch_agent', 'setup_operation_state'])
+    expect(calls()).toEqual(['update_session', 'setup_status', 'launch_agent', 'setup_operation_state'])
     expect(native.close).toHaveBeenCalledTimes(1)
   })
 
@@ -128,7 +128,17 @@ describe('installer Ready launch and close', () => {
 
   it.each(['install', 'update'])('uses the same launch flow after %s completes', async (operation) => {
     window.history.replaceState({}, '', '/')
-    if (operation === 'update') native.invoke.mockResolvedValueOnce({ ...status, installed: true, version: '0.2.3', update_available: true })
+    if (operation === 'update') {
+      let first = true
+      native.invoke.mockImplementation(async (name: string) => {
+        if (name === 'setup_status') {
+          const shown = first ? { ...status, installed: true, version: '0.2.3', update_available: true } : status
+          first = false
+          return shown
+        }
+        if (name === 'setup_operation_state') return { active: false, cancellable: false }
+      })
+    }
     render(<App />)
     const button = await screen.findByRole('button', { name: operation === 'install' ? 'Install Rinari Agent' : /^Update/ })
     fireEvent.click(button)
@@ -146,5 +156,61 @@ describe('installer Ready launch and close', () => {
     await screen.findByText('Preview: launch and close simulated.')
     expect(native.invoke).not.toHaveBeenCalled()
     expect(native.close).not.toHaveBeenCalled()
+  })
+})
+
+describe('the update window (--updated)', () => {
+  const update = (failure: string | null = null) => ({
+    version: '0.4.5',
+    progress: { operation: 'update', phase: 'files', step: 'file', detail: 'resources\\app.asar', completed: 40, total: 100 },
+    failure,
+  })
+  let handlers: Record<string, (event: { payload: unknown }) => void>
+  beforeEach(() => {
+    handlers = {}
+    native.listen.mockImplementation(async (name: string, handler: (event: { payload: unknown }) => void) => {
+      handlers[name] = handler
+      return () => {}
+    })
+  })
+
+  it('shows the real progress instead of the setup wizard, and says the app reopens by itself', async () => {
+    native.invoke.mockImplementation(async (name: string) => (name === 'update_session' ? update() : undefined))
+    render(<App />)
+    await screen.findByText('Rinari Agent 0.4.5')
+    expect(screen.getByText('40%')).toBeTruthy()
+    expect(screen.getByText('Rinari Agent will open by itself when it finishes.')).toBeTruthy()
+    expect(calls()).not.toContain('setup_status')
+    // No way to close it halfway: only minimize.
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull()
+    await waitFor(() => expect(handlers['setup-progress']).toBeDefined())
+    act(() => handlers['setup-progress']({ payload: { operation: 'update', phase: 'verify', step: 'verifying', detail: 'x', completed: 90, total: 100 } }))
+    expect(screen.getByText('Verifying staged files')).toBeTruthy()
+    expect(screen.getByText('90%')).toBeTruthy()
+  })
+
+  it('while it waits for the app to close the bar has no made-up percentage', async () => {
+    native.invoke.mockImplementation(async (name: string) => (name === 'update_session'
+      ? { ...update(), progress: { operation: 'update', phase: 'validate', step: 'waiting_close', detail: 'x', completed: 0, total: 100 } }
+      : undefined))
+    render(<App />)
+    await screen.findByText('Waiting for Rinari Agent to close')
+    expect(screen.queryByText('0%')).toBeNull()
+    expect(screen.getByRole('progressbar').className).toContain('indeterminate')
+  })
+
+  it('a failure stays on screen with the reason, the log and a way back into the app', async () => {
+    native.invoke.mockImplementation(async (name: string) => (name === 'update_session' ? update() : undefined))
+    render(<App />)
+    await screen.findByText('Rinari Agent 0.4.5')
+    await waitFor(() => expect(handlers['setup-update-failed']).toBeDefined())
+    act(() => handlers['setup-update-failed']({ payload: 'Could not move C:\\x: Access is denied.' }))
+    expect(screen.getByText('The update could not finish.')).toBeTruthy()
+    expect(screen.getByText('Could not move C:\\x: Access is denied.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'View log' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open Rinari Agent' }))
+    await waitFor(() => expect(calls()).toContain('finish_update'))
+    expect(calls().indexOf('launch_agent')).toBeLessThan(calls().indexOf('finish_update'))
+    expect(calls()).toContain('open_install_log')
   })
 })

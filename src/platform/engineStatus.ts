@@ -25,4 +25,6 @@ export interface EngineStatus {
   home_id?: string | null
   /** El servidor con el que trabaja la app («Conectar a mi servidor»); `null` en este equipo. */
   remote?: { id: string; name: string; server: string } | null
+  /** La conexión con la que se llegó a `ready`; cambia con cada Engine nuevo o reconexión. */
+  connection?: number | null
 }

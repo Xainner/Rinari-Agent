@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { Laptop, Server } from 'lucide-react'
+import { AlertCircle, CheckCircle2, Info, KeyRound, Laptop, Server } from 'lucide-react'
 import { toast } from 'sonner'
 import { useI18n } from '../../i18n'
 import { platform } from '../../platform'
 import type { EngineStatus } from '../../platform/engineStatus'
 import { commandMessage } from '../../services/engine'
 import { useConfirm } from '../../components/ui/useConfirm'
+import { ProgressBar } from '../../components/ui/progress-bar'
 import { Section, inputClass, labelClass } from '../../components/settings/parts'
 import type { EnginesView, RemoteEngine } from '../../../electron/shared/contracts'
 
@@ -21,6 +22,7 @@ export default function ServerSettings() {
   const { t } = useI18n()
   const [view, setView] = useState<EnginesView | null>(null)
   const [status, setStatus] = useState<EngineStatus | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [link, setLink] = useState('')
   const [server, setServer] = useState('')
@@ -33,14 +35,19 @@ export default function ServerSettings() {
     const [engines, engine] = await Promise.all([platform().engines.list(), platform().engine.status()])
     setView(engines)
     setStatus(engine)
+    setLoadError(null)
   }, [])
 
-  useEffect(() => {
-    void refresh().catch(() => undefined)
-    // El estado de la conexión cambia solo (conectando, reconectando).
-    const timer = setInterval(() => void refresh().catch(() => undefined), 3000)
-    return () => clearInterval(timer)
+  const load = useCallback(() => {
+    void refresh().catch((err) => setLoadError(commandMessage(err)))
   }, [refresh])
+
+  useEffect(() => {
+    load()
+    // El estado de la conexión cambia solo (conectando, reconectando).
+    const timer = setInterval(load, 3000)
+    return () => clearInterval(timer)
+  }, [load])
 
   async function use(id: string) {
     setBusy(id)
@@ -92,15 +99,46 @@ export default function ServerSettings() {
     }
   }
 
-  if (!view) return null
+  const header = (
+    <div>
+      <h2 className="flex items-center gap-2 font-display text-lg font-bold text-[var(--text)]">
+        <Server size={17} aria-hidden="true" /> {t('settings.nav.servers')}
+      </h2>
+      <p className="mt-1 text-sm text-[var(--text-muted)]">{t('servers.desc')}</p>
+    </div>
+  )
+
+  if (!view) {
+    return (
+      <section className="space-y-6" data-testid="server-settings">
+        {header}
+        <Section title={t('servers.title')}>
+          {loadError ? (
+            <div className="server-notice" data-tone="danger" role="alert">
+              <AlertCircle size={15} aria-hidden="true" />
+              <span className="min-w-0 flex-1">{t('servers.loadFailed', { reason: loadError })}</span>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={load}>
+                {t('servers.retry')}
+              </button>
+            </div>
+          ) : (
+            <ProgressBar label={t('servers.loading')} />
+          )}
+        </Section>
+      </section>
+    )
+  }
+
   const activeRemote = view.remotes.find((r) => r.id === view.active) ?? null
   const connection = activeRemote && status ? connectionText(status, t) : null
   const canPair = Boolean(link.trim() || (server.trim() && code.trim()))
 
   return (
-    <>
-      <Section title={t('servers.title')} desc={t('servers.desc')}>
-        <ul className="space-y-2" aria-label={t('servers.listLabel')}>
+    <section className="space-y-6" data-testid="server-settings">
+      {header}
+
+      <Section title={t('servers.title')}>
+        <ul className="server-list" aria-label={t('servers.listLabel')}>
           <EngineRow
             icon={<Laptop size={16} aria-hidden="true" />}
             name={t('servers.thisComputer')}
@@ -125,8 +163,19 @@ export default function ServerSettings() {
               onForget={() => void forget(remote)}
             />
           ))}
+          {view.remotes.length === 0 && (
+            <li className="server-empty" data-testid="server-empty">
+              <Server size={15} aria-hidden="true" />
+              <span>{t('servers.noRemotes')}</span>
+            </li>
+          )}
         </ul>
-        {activeRemote && <p className="text-xs text-[var(--text-subtle)]">{t('servers.remoteLimits')}</p>}
+        {activeRemote && (
+          <p className="server-hint">
+            <Info size={13} aria-hidden="true" />
+            <span>{t('servers.remoteLimits')}</span>
+          </p>
+        )}
       </Section>
 
       <Section title={t('servers.pairTitle')} desc={t('servers.pairDesc')}>
@@ -144,7 +193,9 @@ export default function ServerSettings() {
             onChange={(event) => setLink(event.target.value)}
           />
         </div>
-        <p className="text-xs text-[var(--text-subtle)]">{t('servers.orManual')}</p>
+        <p className="server-or" role="separator" aria-orientation="horizontal">
+          <span>{t('servers.orManual')}</span>
+        </p>
         <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_10rem]">
           <div>
             <label className={labelClass} htmlFor="server-address">
@@ -178,13 +229,15 @@ export default function ServerSettings() {
           </div>
         </div>
         {error && (
-          <p role="alert" className="text-sm text-[var(--danger)]">
-            {error}
+          <p role="alert" className="server-notice" data-tone="danger">
+            <AlertCircle size={15} aria-hidden="true" />
+            <span className="min-w-0 flex-1">{error}</span>
           </p>
         )}
         {paired && (
-          <div role="status" className="flex flex-wrap items-center justify-between gap-3 text-sm text-[var(--text)]">
-            <span>{t('servers.paired', { name: paired.name })}</span>
+          <div role="status" className="server-notice" data-tone="success">
+            <CheckCircle2 size={15} aria-hidden="true" />
+            <span className="min-w-0 flex-1">{t('servers.paired', { name: paired.name })}</span>
             {view.active !== paired.id && (
               <button type="button" className="btn btn-primary btn-sm" disabled={busy !== null} onClick={() => void use(paired.id)}>
                 {t('servers.useNow')}
@@ -192,15 +245,18 @@ export default function ServerSettings() {
             )}
           </div>
         )}
-        <div className="flex justify-end">
+        <div className="server-pair-footer">
+          <p className="server-hint">
+            <KeyRound size={13} aria-hidden="true" />
+            <span>{t('servers.revokeHint')}</span>
+          </p>
           <button type="button" className="btn btn-primary" disabled={!canPair || busy !== null} onClick={() => void pair()}>
             {busy === 'pair' ? t('servers.pairing') : t('servers.pair')}
           </button>
         </div>
-        <p className="text-xs text-[var(--text-subtle)]">{t('servers.revokeHint')}</p>
       </Section>
       {dialog}
-    </>
+    </section>
   )
 }
 
@@ -241,30 +297,30 @@ function EngineRow({
   const { t } = useI18n()
   const tone = status?.tone === 'ok' ? 'success' : status?.tone === 'bad' ? 'danger' : 'warning'
   return (
-    <li className="flex items-center gap-3 rounded-[var(--r-md)] border border-[var(--line-1)] px-3 py-2.5">
-      <span className="text-[var(--text-muted)]">{icon}</span>
+    <li className="server-row" data-active={active || undefined}>
+      <span className="server-row-icon">{icon}</span>
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium text-[var(--text)]">
-          {name}{' '}
-          {active && <span className="r-chip" data-tone="accent">{t('servers.inUse')}</span>}{' '}
-          {status && (
-            <span className="r-chip" data-tone={tone} role="status">
-              {status.text}
-            </span>
-          )}
-        </p>
-        <p className={`truncate text-xs text-[var(--text-subtle)]${plainDetail ? '' : ' font-mono'}`}>{detail}</p>
+        <p className="server-row-name truncate">{name}</p>
+        <p className={`server-row-detail truncate${plainDetail ? '' : ' font-mono'}`}>{detail}</p>
       </div>
-      {!active && (
-        <button type="button" className="btn btn-secondary btn-sm" disabled={disabled} onClick={onUse}>
-          {busy ? t('servers.switching') : t('servers.use')}
-        </button>
-      )}
-      {onForget && (
-        <button type="button" className="btn btn-ghost btn-sm" disabled={disabled} onClick={onForget}>
-          {t('servers.forget')}
-        </button>
-      )}
+      <div className="server-row-end">
+        {status && (
+          <span className="r-chip" data-tone={tone} role="status">
+            {status.text}
+          </span>
+        )}
+        {active && <span className="r-chip" data-tone="accent">{t('servers.inUse')}</span>}
+        {!active && (
+          <button type="button" className="btn btn-secondary btn-sm" disabled={disabled} onClick={onUse}>
+            {busy ? t('servers.switching') : t('servers.use')}
+          </button>
+        )}
+        {onForget && (
+          <button type="button" className="btn btn-ghost btn-sm" disabled={disabled} onClick={onForget}>
+            {t('servers.forget')}
+          </button>
+        )}
+      </div>
     </li>
   )
 }

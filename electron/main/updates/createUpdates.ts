@@ -45,6 +45,10 @@ export function createUpdates(options: CreateUpdatesOptions): UpdateService {
 
 // Persistente: en la app instalada la consola no se ve, y un «no hizo nada»
 // al aplicar no dejaba ningún rastro.
+export function logUpdate(level: string, message?: unknown): void {
+  log(level, message)
+}
+
 function log(level: string, message?: unknown): void {
   const logFile = join(app.getPath('userData'), 'logs', 'updater.log')
   const text = message instanceof Error ? message.stack ?? message.message : String(message)

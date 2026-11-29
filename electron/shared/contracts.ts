@@ -156,6 +156,12 @@ export interface EngineStatus {
   home_id: string | null
   /** El servidor cuando la app trabaja con el Engine de un Gateway; `null` en este equipo. */
   remote?: { id: string; name: string; server: string } | null
+  /**
+   * La conexión con la que se llegó a `ready`: cambia con cada arranque,
+   * reinicio, cambio de servidor o reconexión. El renderer recarga sesiones,
+   * catálogo y estado al ver una nueva, la haya pedido quien la haya pedido.
+   */
+  connection?: number | null
 }
 
 /** Un servidor con Rinari Gateway emparejado en este equipo. Sin su token. */

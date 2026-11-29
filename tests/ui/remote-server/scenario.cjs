@@ -21,6 +21,22 @@ async function openServers() {
   await wait(`Boolean(document.querySelector('#server-link'))`)
 }
 
+// La página de Servidor (0.4.5, punto 2): tarjetas separadas, la lista sin
+// servidores lo dice y «Emparejar» vive en el pie, junto a la nota de la clave.
+async function checkLayout() {
+  const layout = await evaluate(`(() => {
+    const cards = [...document.querySelectorAll('[data-testid="server-settings"] .settings-card')].map((card) => card.getBoundingClientRect())
+    const footer = document.querySelector('.server-pair-footer')?.getBoundingClientRect()
+    const button = [...document.querySelectorAll('.server-pair-footer button')].find((b) => b.textContent.trim() === 'Emparejar')?.getBoundingClientRect()
+    const empty = document.querySelector('[data-testid="server-empty"]')?.getBoundingClientRect()
+    return { cards: cards.map((r) => ({ top: r.top, bottom: r.bottom })), footer: footer && { top: footer.top, bottom: footer.bottom }, button: button && { top: button.top, bottom: button.bottom }, empty: empty && { height: empty.height } }
+  })()`)
+  assert.equal(layout.cards.length, 2, `two cards: ${JSON.stringify(layout)}`)
+  assert.ok(layout.cards[1].top - layout.cards[0].bottom >= 16, `the cards are apart: ${JSON.stringify(layout.cards)}`)
+  assert.ok(layout.empty && layout.empty.height > 0, 'the list says there is no server yet')
+  assert.ok(layout.footer && layout.button && layout.button.top >= layout.footer.top && layout.button.bottom <= layout.footer.bottom, `«Emparejar» sits in the footer: ${JSON.stringify(layout)}`)
+}
+
 async function panel(method, path) {
   const signIn = await fetch(`${gateway.panel}/api/session`, {
     method: 'POST',
@@ -38,6 +54,7 @@ async function exercise() {
   writeFileSync(localFile, JSON.stringify({ home_id: local.home_id }))
 
   await openServers()
+  await checkLayout()
   await screenshot('servers-local')
   await input('#server-link', gateway.uri)
   await clickText('Emparejar')
@@ -95,6 +112,9 @@ async function restart() {
   assert.equal((await panel('DELETE', `/api/devices/${list[0].device_id}`)).status, 204)
 
   await wait(`(async () => { const s = await window.rinariDesktop.engine.status(); return s.state === 'failed' && (s.detail ?? '').startsWith('REMOTE_UNPAIRED') })()`, 30_000)
+  // La app sigue abierta (no vuelve la pantalla de arranque) y el aviso lo dice.
+  await wait(`document.querySelector('[data-testid="engine-banner"]')?.textContent.includes('ya no está emparejado')`, 30_000)
+  assert.equal(await evaluate(`Boolean(document.querySelector('.startup'))`), false, 'the app stays open when the server revokes this device')
   await openServers()
   await wait(`document.body.innerText.includes('Ya no está emparejado')`)
   await screenshot('revoked')
@@ -106,7 +126,7 @@ async function restart() {
   await delay(500)
   assert.equal(await evaluate(asideHas('Saludo al servidor')), false, 'the server conversation is not on this computer')
   await screenshot('back-local')
-  report({ passed: ['reconnects on start', 'revoked device shows as unpaired', 'back to this computer'] })
+  report({ passed: ['reconnects on start', 'a revoked device keeps the app open with its banner', 'revoked device shows as unpaired', 'back to this computer'] })
 }
 
 async function unreachable() {
@@ -116,6 +136,8 @@ async function unreachable() {
     return
   }
   await openServers()
+  await checkLayout()
+  await screenshot('servers-local')
   // 127.0.0.1:9 (discard) no escucha: el emparejamiento no llega.
   await input('#server-address', 'http://127.0.0.1:9')
   await input('#server-code', 'ABCD2345')
@@ -124,7 +146,7 @@ async function unreachable() {
   assert.equal((await evaluate('window.rinariDesktop.engines.list()')).remotes.length, 0, 'nothing stored')
   assert.ok(!(await status()).remote)
   await screenshot('unreachable')
-  report({ passed: ['unreachable server shows its error', 'nothing stored'], skipped: SKIPPED })
+  report({ passed: ['the server page lays out its cards apart, says there is no server yet and keeps «Emparejar» in the footer', 'unreachable server shows its error', 'nothing stored'], skipped: SKIPPED })
 }
 
 scenario(async () => {

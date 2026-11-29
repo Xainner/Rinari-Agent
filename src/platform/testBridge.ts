@@ -50,6 +50,8 @@ export interface TestBridge extends DesktopBridge {
   readonly calls: Array<{ name: DesktopCommand; args: Record<string, unknown> }>
   /** Empuja un evento del Engine a los suscriptores. */
   emitEngineEvent(event: EngineEventMessage): void
+  /** Empuja un cambio de estado del Engine, como el que manda main sin que el renderer lo pida. */
+  emitEngineStatus(status: EngineStatus): void
   emitMenuAction(action: string): void
   emitOpenRequest(request: OpenRequest): void
   /** Menús mostrados, para comprobar el contenido sin un host nativo. */
@@ -147,6 +149,7 @@ function absentBrowser(sessionId: string): NativeBrowserContext {
 export function createTestBridge(): TestBridge {
   const handlers = new Map<DesktopCommand, CommandHandler>()
   const engineListeners = new Set<(event: EngineEventMessage) => void>()
+  const statusListeners = new Set<(status: EngineStatus) => void>()
   const menuListeners = new Set<(action: string) => void>()
   const openListeners = new Set<(request: OpenRequest) => void>()
   const notificationListeners = new Set<(target: NotificationTarget) => void>()
@@ -423,6 +426,10 @@ function emptyFlow(scope: FlowScopeRequest): FlowResult {
         engineListeners.add(callback)
         return () => engineListeners.delete(callback)
       },
+      async onEngineStatus(callback): Promise<Unsubscribe> {
+        statusListeners.add(callback)
+        return () => statusListeners.delete(callback)
+      },
       async onMenuAction(callback): Promise<Unsubscribe> {
         menuListeners.add(callback)
         return () => menuListeners.delete(callback)
@@ -590,6 +597,10 @@ function emptyFlow(scope: FlowScopeRequest): FlowResult {
     emitEngineEvent(event) {
       for (const listener of [...engineListeners]) listener(event)
     },
+    emitEngineStatus(status) {
+      bridge.engineStatus = status
+      for (const listener of [...statusListeners]) listener(status)
+    },
     emitUpdateState(state) {
       bridge.updateState = state
       for (const listener of [...updateListeners]) listener(state)
@@ -610,6 +621,7 @@ function emptyFlow(scope: FlowScopeRequest): FlowResult {
     reset() {
       handlers.clear()
       engineListeners.clear()
+      statusListeners.clear()
       menuListeners.clear()
       openListeners.clear()
       bridge.calls.length = 0

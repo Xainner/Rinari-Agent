@@ -50,6 +50,10 @@ const messages = {
     step_integrations: 'Aplicando los accesos y la CLI opcional', step_installed: `${PRODUCT} está listo`,
     step_owned_confirmed: 'Instalación propia confirmada', step_options_updated: 'Opciones de instalación actualizadas',
     step_removing_files: 'Quitando los archivos del programa', step_removed: `${PRODUCT} se quitó; tus datos se conservan`,
+    step_waiting_close: `Esperando a que se cierre ${PRODUCT}`,
+    updateEyebrow: 'ACTUALIZANDO', updateReopen: `${PRODUCT} se abrirá sola al terminar.`,
+    updateFailedEyebrow: 'ACTUALIZACIÓN DETENIDA', updateFailedTitle: 'No se pudo actualizar.',
+    updateFailedBody: 'El motivo está aquí abajo y en el registro.', openAgent: `Abrir ${PRODUCT}`,
   },
   en: {
     steps: 'Installation steps', step_configure: 'Set up', step_progress: 'Install', step_ready: 'Done',
@@ -98,6 +102,10 @@ const messages = {
     step_integrations: 'Applying shortcuts and optional CLI', step_installed: `${PRODUCT} is ready`,
     step_owned_confirmed: 'Owned installation confirmed', step_options_updated: 'Installation options updated',
     step_removing_files: 'Removing program files', step_removed: `${PRODUCT} removed; user data preserved`,
+    step_waiting_close: `Waiting for ${PRODUCT} to close`,
+    updateEyebrow: 'UPDATING', updateReopen: `${PRODUCT} will open by itself when it finishes.`,
+    updateFailedEyebrow: 'UPDATE STOPPED', updateFailedTitle: 'The update could not finish.',
+    updateFailedBody: 'The reason is below and in the log.', openAgent: `Open ${PRODUCT}`,
   },
 } as const
 

@@ -56,7 +56,7 @@ interface DesktopHostApi {
     shutdown(): Promise<EngineStatus>
     restart(): Promise<EngineStatus>
     onEvent(callback: (event: EngineEventMessage) => void): Unsubscribe
-    onStatus(callback: (status: unknown) => void): Unsubscribe
+    onStatus(callback: (status: EngineStatus) => void): Unsubscribe
   }
   engines: {
     list(): Promise<EnginesView>
@@ -316,6 +316,7 @@ export const electronBridge: DesktopBridge = {
 
   events: {
     onEngineEvent: (callback) => ready(required().engine.onEvent(callback)),
+    onEngineStatus: (callback) => ready(required().engine.onStatus(callback)),
     onMenuAction: (callback) => ready(required().menu.onAction(callback)),
     onOpenRequest: (callback) => ready(required().handoff.onOpenRequest(callback)),
   },

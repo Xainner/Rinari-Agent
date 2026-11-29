@@ -14,6 +14,9 @@ import TokenUsage from './TokenUsageIndicator'
 import { useOptionalEngineCommands, useOptionalEngineData } from '../engine/EngineContext'
 import { turnDuration } from './activityPresentation'
 
+/** The Engine's own model id (`mdl_` + ULID): internal, never a name to show. */
+const ENGINE_MODEL_ID = /^mdl_[0-9A-HJKMNP-TV-Z]{26}$/
+
 export interface TurnMetaProps {
   timeline: TurnTimeline
   /** Mensaje del usuario correlacionado con el turno (entrada del reintento). */
@@ -94,7 +97,10 @@ function TurnMeta({ timeline, user, actions, emphasis, durationInHeader = false,
   const executorId = finalItem && finalItem.type === 'model' ? finalItem.model ?? null : null
   // The Engine reports the model id (mdl_…); the owner knows its name.
   const models = useOptionalEngineData()?.models
-  const executor = executorId ? models?.find((model) => model.id === executorId)?.alias ?? executorId : null
+  // An id the catalog does not know (a deleted model, or a catalog still
+  // loading) says nothing to the owner: no label rather than `mdl_…`.
+  const executorName = executorId ? models?.find((model) => model.id === executorId)?.alias ?? null : null
+  const executor = executorName ?? (executorId && !ENGINE_MODEL_ID.test(executorId) ? executorId : null)
   const retryable = outcome === 'failed' || outcome === 'stopped' || outcome === 'cancelled'
   if (!emphasis && !unread && filesChanged === null && !retryable && !timeline.usage && !canSaveLesson) return null
 

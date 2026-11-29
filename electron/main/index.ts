@@ -6,7 +6,7 @@
  * herramientas y proveedores siguen siendo del Engine Python.
  */
 
-import { app, protocol, BrowserWindow, ClipboardItem, Menu, clipboard, crashReporter, dialog, nativeImage, safeStorage, shell } from 'electron'
+import { app, protocol, BrowserWindow, ClipboardItem, Menu, Notification, clipboard, crashReporter, dialog, nativeImage, safeStorage, shell } from 'electron'
 import { spawn } from 'node:child_process'
 import { statSync } from 'node:fs'
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -46,7 +46,8 @@ import { createTrayController } from './native/tray'
 import { createIndicators, indicatorsDir } from './native/indicators'
 import { hostLanguageFromLocale, hostText, type HostText } from './native/hostText'
 import { createImages } from './native/images'
-import { createUpdates } from './updates/createUpdates'
+import { createUpdates, logUpdate } from './updates/createUpdates'
+import { updateInProgress, updateLockPath } from './updates/updateLock'
 import { clampToWorkArea, createMainWindow, presentWindow } from './window'
 import { installSpellMenu } from './native/spellMenu'
 import { buildReviewZip } from './diagnostics/reviewExport'
@@ -1547,6 +1548,22 @@ function attachSmoke(window: BrowserWindow): void {
  * Espera a que la otra (normal o Nightly) esté cerrada antes de arrancar el
  * Engine sobre el mismo `~/.rinari`. `false` si la persona prefiere salir.
  */
+/**
+ * Abierta mientras el instalador la actualiza (la abrió el usuario o un
+ * acceso en ese minuto): avisa y sale sin arrancar nada. La versión vieja
+ * abierta bloquearía la carpeta que el instalador tiene que mover, y antes
+ * encontraba la actualización otra vez y lanzaba un segundo instalador.
+ */
+function announceUpdateRunning(): void {
+  logUpdate('info', 'an update is being installed (the installer holds its lock); this launch exits')
+  const text = currentHostText()
+  if (Notification.isSupported()) {
+    new Notification({ title: text.updateRunningTitle, body: text.updateRunningBody, silent: true }).show()
+  }
+  // Lo justo para entregar el aviso; el instalador reintenta mover la carpeta.
+  setTimeout(() => app.exit(0), 1500)
+}
+
 async function otherChannelClosed(): Promise<boolean> {
   while (await isImageRunning(OTHER_EXECUTABLE)) {
     const text = currentHostText()
@@ -1595,6 +1612,10 @@ if (!app.requestSingleInstanceLock({ handoff: launchRequest, update: launchUpdat
     const updateE2EResult = UPDATE_E2E_ENABLED ? process.env.RINARI_UPDATE_E2E_RESULT : undefined
     if (updateE2EResult) {
       void runUpdateE2E(updateE2EResult)
+      return
+    }
+    if (app.isPackaged && updateInProgress(updateLockPath(APP_USER_MODEL_ID))) {
+      announceUpdateRunning()
       return
     }
     registerAppScheme(isDev ? null : rendererRoot())

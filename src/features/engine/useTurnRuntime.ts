@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import { useStore } from 'zustand'
 import { toast } from 'sonner'
 import { commandMessage, engineApi, isCommandError, onEngineEvent, type EngineEventMsg } from '../../services/engine'
+import { LOCAL_ENGINE, engineOfSession } from '../../platform/environments'
 import { TRIGGERS_SESSION_REFRESH, engineEventAction, type TimelineAction } from '../activity/turnTimelineReducer'
 import { useComposerStore } from '../../stores/composer'
 import { translate } from '../../i18n'
@@ -127,32 +128,52 @@ export function useTurnRuntime(options: { onSessionsChanged: () => void }) {
     store.getState().dispatch(action)
   }, [store, flush])
 
-  const restoreSnapshot = useCallback(async (): Promise<void> => {
+  /**
+   * El estado vivo de un entorno: sus turnos en curso y las aprobaciones que
+   * ya esperaban al dueño (plan «Entornos», sección 9: cuentan como «te
+   * espera» aunque se pidieran antes de conectar).
+   */
+  const restoreSnapshot = useCallback(async (engine?: string): Promise<void> => {
     try {
-      const result = await engineApi.snapshot()
+      const result = await engineApi.snapshot(engine)
       flush()
       store.getState().dispatch({ type: 'snapshot/restored', snapshot: result.snapshot, now: Date.now() })
     } catch {
       // Recovery metadata is best-effort; authoritative live events continue.
     }
+    try {
+      const result = await engineApi.approvalList(engine)
+      flush()
+      store.getState().dispatch({ type: 'approvals/restored', approvals: Array.isArray(result.approvals) ? result.approvals : [] })
+    } catch {
+      // An Engine without approval.list still shows them when the turn is opened.
+    }
   }, [store])
 
-  /** Nuevo proceso de Engine: la proyección anterior ya no describe nada vivo. */
-  const resetForNewEngine = useCallback(() => {
-    useActivityDisclosure.getState().reset()
+  /**
+   * Un entorno con un proceso o una conexión nueva: lo que se sabía de sus
+   * conversaciones ya no describe nada vivo. Las de los demás entornos siguen.
+   */
+  const resetForEngine = useCallback((engine: string) => {
+    const owned = (sessionId: string) => (engineOfSession(sessionId) ?? LOCAL_ENGINE) === engine
+    if (engine === LOCAL_ENGINE) useActivityDisclosure.getState().reset()
     // What the old process sent and is still queued describes nothing alive.
-    queued.current = []
-    store.getState().reset()
+    queued.current = queued.current.filter((action) => action.type !== 'engine/event' || (action.event.engine ?? LOCAL_ENGINE) !== engine)
+    store.getState().resetSessions(owned)
   }, [store])
+
+  /** Nuevo proceso del Engine de este equipo. */
+  const resetForNewEngine = useCallback(() => resetForEngine(LOCAL_ENGINE), [resetForEngine])
 
   const cancelTurn = useCallback(async (sessionId: string): Promise<void> => {
     if (!sessionId) return
     dispatch({ type: 'turn/cancelling', sessionId })
-    window.setTimeout(() => void restoreSnapshot(), 2000)
+    const engine = engineOfSession(sessionId) ?? undefined
+    window.setTimeout(() => void restoreSnapshot(engine), 2000)
     window.setTimeout(() => {
       if (store.getState().busySessions.has(sessionId)) {
         toast.warning(translate(useUIStore.getState().lang, 'engine.cancelUnconfirmed'))
-        void restoreSnapshot()
+        void restoreSnapshot(engine)
       }
     }, 5000)
     try {
@@ -162,7 +183,7 @@ export function useTurnRuntime(options: { onSessionsChanged: () => void }) {
         try {
           const result = await engineApi.sessionTimeline(sessionId)
           dispatch({ type: 'timeline/loaded', sessionId, turns: result.turns })
-          await restoreSnapshot()
+          await restoreSnapshot(engine)
           return
         } catch (recoveryError) {
           toast.error(commandMessage(recoveryError))
@@ -170,7 +191,7 @@ export function useTurnRuntime(options: { onSessionsChanged: () => void }) {
         }
       }
       toast.error(commandMessage(error))
-      void restoreSnapshot()
+      void restoreSnapshot(engine)
     }
   }, [restoreSnapshot, store, dispatch])
 
@@ -217,7 +238,8 @@ export function useTurnRuntime(options: { onSessionsChanged: () => void }) {
     dispatch({ type: 'approval/resolving', approvalId })
     try {
       const result = await engineApi.resolveApproval(approvalId, decision)
-      if (result.status !== 'resolved') void restoreSnapshot()
+      const sessionId = store.getState().approvals.find((item) => item.approval_id === approvalId)?.session_id
+      if (result.status !== 'resolved') void restoreSnapshot((sessionId && engineOfSession(sessionId)) || undefined)
     } catch (error) {
       toast.error(commandMessage(error))
       dispatch({ type: 'approval/pending', approvalId })
@@ -236,6 +258,7 @@ export function useTurnRuntime(options: { onSessionsChanged: () => void }) {
     dispatch,
     restoreSnapshot,
     resetForNewEngine,
+    resetForEngine,
     cancelTurn,
     resolveApproval,
     steerTurn,

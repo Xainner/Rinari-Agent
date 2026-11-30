@@ -1,4 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent } from 'react'
+import { EnvironmentChip } from '../../features/environments/EnvironmentChip'
+import { engineOfSession } from '../../platform/environments'
 import { ComposerStatus } from '../../features/activity/ComposerStatus'
 import DictationButton from '../../features/dictation/DictationButton'
 import { useDictationPrefs } from '../../features/dictation/dictationPrefs'
@@ -774,6 +776,14 @@ function Composer({
       {/* El proyecto de una conversación nueva va encima del composer (#42; decisión del dueño). */}
       {draftProject && !sessionId && (
         <div className="composer-context-row">
+          <EnvironmentChip
+            disabled={isSubmitting}
+            onChange={(engine) => {
+              // Un proyecto es de un entorno: el elegido se suelta si es de otro.
+              const chosen = draftProject.projectId ? engineOfSession(draftProject.projectId) : null
+              if (chosen && chosen !== engine) draftProject.onChange(null)
+            }}
+          />
           <ProjectChip projectId={draftProject.projectId} onChange={draftProject.onChange} primary={primary} disabled={isSubmitting} />
         </div>
       )}

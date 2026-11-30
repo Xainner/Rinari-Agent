@@ -9,14 +9,16 @@ import { useConfirm } from '../../components/ui/useConfirm'
 import { ProgressBar } from '../../components/ui/progress-bar'
 import { Section, inputClass, labelClass } from '../../components/settings/parts'
 import type { EnginesView, RemoteEngine } from '../../../electron/shared/contracts'
+import { useEnvironments } from '../../stores/environments'
 
 const LOCAL = 'local'
 
 /**
- * Ajustes → Servidor: «Conectar a mi servidor». La app trabaja con un solo
- * Rinari a la vez: el de este equipo o el de un servidor con Rinari Gateway,
- * emparejado con el código de su panel. Cambiar reconecta; lo que se muestra
- * es lo que el host confirma.
+ * Ajustes → Entornos (plan «Entornos», E2). La app trabaja a la vez con
+ * Rinari en este equipo y en cada servidor con Rinari Gateway, emparejado con
+ * el código de su panel. Cada uno muestra su conexión; «Usar para nuevas»
+ * solo elige dónde nace una conversación nueva (nadie se desconecta). Lo que
+ * se muestra es lo que el host confirma.
  */
 export default function ServerSettings() {
   const { t } = useI18n()
@@ -36,6 +38,7 @@ export default function ServerSettings() {
     setView(engines)
     setStatus(engine)
     setLoadError(null)
+    useEnvironments.getState().applyView(engines)
   }, [])
 
   const load = useCallback(() => {
@@ -44,9 +47,30 @@ export default function ServerSettings() {
 
   useEffect(() => {
     load()
-    // El estado de la conexión cambia solo (conectando, reconectando).
+    // El estado de la conexión cambia solo (conectando, reconectando): cada
+    // aviso de un entorno se pinta al momento y el repaso es el respaldo.
     const timer = setInterval(load, 3000)
-    return () => clearInterval(timer)
+    let alive = true
+    let stop: (() => void) | null = null
+    void platform()
+      .events.onEnvironmentStatus((next) => {
+        const engine = next.engine ?? LOCAL
+        if (engine === LOCAL) setStatus(next)
+        setView((current) => current && {
+          ...current,
+          statuses: [...(current.statuses ?? []).filter((item) => (item.engine ?? LOCAL) !== engine), next as NonNullable<EnginesView['statuses']>[number]],
+        })
+      })
+      .then((unsubscribe) => {
+        if (alive) stop = unsubscribe
+        else unsubscribe()
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+      clearInterval(timer)
+      stop?.()
+    }
   }, [load])
 
   async function use(id: string) {
@@ -129,8 +153,8 @@ export default function ServerSettings() {
     )
   }
 
-  const activeRemote = view.remotes.find((r) => r.id === view.active) ?? null
-  const connection = activeRemote && status ? connectionText(status, t) : null
+  const statusOf = (id: string) => view.statuses?.find((item) => (item.engine ?? LOCAL) === id) ?? (id === LOCAL ? status : null)
+  const localStatus = statusOf(LOCAL)
   const canPair = Boolean(link.trim() || (server.trim() && code.trim()))
 
   return (
@@ -147,6 +171,7 @@ export default function ServerSettings() {
             active={view.active === LOCAL}
             busy={busy === LOCAL}
             disabled={busy !== null}
+            status={localStatus ? connectionText(localStatus, t) : null}
             onUse={() => void use(LOCAL)}
           />
           {view.remotes.map((remote) => (
@@ -158,7 +183,10 @@ export default function ServerSettings() {
               active={view.active === remote.id}
               busy={busy === remote.id}
               disabled={busy !== null}
-              status={view.active === remote.id ? connection : null}
+              status={(() => {
+                const remoteStatus = statusOf(remote.id)
+                return remoteStatus ? connectionText(remoteStatus, t) : null
+              })()}
               onUse={() => void use(remote.id)}
               onForget={() => void forget(remote)}
             />
@@ -170,7 +198,7 @@ export default function ServerSettings() {
             </li>
           )}
         </ul>
-        {activeRemote && (
+        {view.remotes.length > 0 && (
           <p className="server-hint">
             <Info size={13} aria-hidden="true" />
             <span>{t('servers.remoteLimits')}</span>

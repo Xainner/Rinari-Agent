@@ -23,6 +23,11 @@ export interface RuntimeStoreState extends TurnTimelineState {
   dispatchMany: (actions: readonly TimelineAction[]) => void
   /** Vacía la proyección (nuevo proceso de Engine) sin destruir suscripciones. */
   reset: () => void
+  /**
+   * Vacía solo las conversaciones que `drop` señala: las de un entorno que
+   * volvió a conectar (plan «Entornos»). Las de los demás siguen vivas.
+   */
+  resetSessions: (drop: (sessionId: string) => boolean) => void
 }
 
 export type RuntimeStore = StoreApi<RuntimeStoreState>
@@ -51,5 +56,15 @@ export function createRuntimeStore(): RuntimeStore {
       })
     },
     reset: () => set({ ...createInitialTimelineState(), generation: get().generation + 1 }),
+    resetSessions: (drop) => {
+      const current = get()
+      set({
+        threads: Object.fromEntries(Object.entries(current.threads).filter(([sessionId]) => !drop(sessionId))),
+        timelines: Object.fromEntries(Object.entries(current.timelines).filter(([, timeline]) => !drop(timeline.sessionId))),
+        busySessions: new Set([...current.busySessions].filter((sessionId) => !drop(sessionId))),
+        approvals: current.approvals.filter((item) => !item.session_id || !drop(item.session_id)),
+        generation: current.generation + 1,
+      })
+    },
   }))
 }

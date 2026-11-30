@@ -70,6 +70,11 @@ export interface TestBridge extends DesktopBridge {
   /** Si no es `null`, el próximo `engines.pair` falla con este error del host. */
   nextPairError: { code: string; message: string } | null
   engineStatus: EngineStatus
+  /**
+   * Estado de cada servidor emparejado, por id (plan «Entornos»: todos
+   * conectados a la vez). Sin entrada, el servidor está `ready`.
+   */
+  remoteStatuses: Record<string, EngineStatus>
   initialHandoff: OpenRequest
   /** Archivos que se pidió abrir con la aplicación del sistema. */
   readonly openedFiles: Array<{ session_id: string; path: string; turn_id?: string }>
@@ -209,6 +214,7 @@ function emptyFlow(scope: FlowScopeRequest): FlowResult {
       capabilities: {},
       home_id: null,
     },
+    remoteStatuses: {},
     initialHandoff: { project: null, session: null },
     openedFiles: [],
     revealedFiles: [],
@@ -285,7 +291,23 @@ function emptyFlow(scope: FlowScopeRequest): FlowResult {
 
     engines: {
       async list() {
-        return bridge.engineTargets
+        const statuses: EngineStatus[] = [
+          { ...bridge.engineStatus, engine: 'local' },
+          ...bridge.engineTargets.remotes.map(
+            (remote): EngineStatus =>
+              bridge.remoteStatuses[remote.id] ?? {
+                state: 'ready',
+                engine_version: null,
+                protocol_version: null,
+                detail: null,
+                capabilities: {},
+                home_id: null,
+                engine: remote.id,
+                remote: { id: remote.id, name: remote.name, server: remote.server },
+              },
+          ),
+        ]
+        return { ...bridge.engineTargets, statuses: statuses as NonNullable<EnginesView['statuses']> }
       },
       async pair(request) {
         bridge.pairRequests.push(request)
@@ -305,15 +327,10 @@ function emptyFlow(scope: FlowScopeRequest): FlowResult {
         return remote
       },
       async use(id) {
+        // Solo elige dónde nace una conversación nueva: nadie se reconecta.
         bridge.engineCalls.push(`use:${id}`)
         bridge.engineTargets = { ...bridge.engineTargets, active: id }
-        const remote = bridge.engineTargets.remotes.find((item) => item.id === id) ?? null
-        bridge.engineStatus = {
-          ...bridge.engineStatus,
-          state: 'ready',
-          remote: remote && { id: remote.id, name: remote.name, server: remote.server },
-        }
-        return bridge.engineTargets
+        return bridge.engines.list()
       },
       async forget(id) {
         const remotes = bridge.engineTargets.remotes.filter((item) => item.id !== id)
@@ -427,6 +444,10 @@ function emptyFlow(scope: FlowScopeRequest): FlowResult {
         return () => engineListeners.delete(callback)
       },
       async onEngineStatus(callback): Promise<Unsubscribe> {
+        statusListeners.add(callback)
+        return () => statusListeners.delete(callback)
+      },
+      async onEnvironmentStatus(callback): Promise<Unsubscribe> {
         statusListeners.add(callback)
         return () => statusListeners.delete(callback)
       },

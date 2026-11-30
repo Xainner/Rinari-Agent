@@ -1,10 +1,12 @@
 /**
- * «Conectar a mi servidor»: con qué Engine trabaja la app.
+ * «Conectar a mi servidor»: los Engines con los que trabaja la app.
  *
- * Uno a la vez: el de este equipo (el sidecar de siempre) o el de un servidor
- * con Rinari Gateway, emparejado con un código de un solo uso. El token del
- * dispositivo se guarda cifrado con `safeStorage` (DPAPI en Windows) en
- * `userData/engines.json`; nunca viaja al renderer.
+ * Todos a la vez (plan «Entornos», E2): el de este equipo (el sidecar de
+ * siempre) y el de cada servidor con Rinari Gateway, emparejado con un código
+ * de un solo uso. `active` ya no elige con cuál trabajar: es el entorno
+ * propuesto para una conversación nueva. El token del dispositivo se guarda
+ * cifrado con `safeStorage` (DPAPI en Windows) en `userData/engines.json`;
+ * nunca viaja al renderer.
  */
 
 import { randomUUID } from 'node:crypto'
@@ -155,7 +157,28 @@ export class EngineTargets {
     }
   }
 
-  /** El Engine con el que arrancar. Un token que ya no se puede descifrar vuelve a «este equipo». */
+  /** Los servidores emparejados: uno por Engine del grupo, además del de este equipo. */
+  remoteIds(): string[] {
+    return this.load().remotes.map((remote) => remote.id)
+  }
+
+  /**
+   * Con qué conectar el Engine `id`: este equipo o un servidor con su token.
+   * `null` si ya no está emparejado o su token no se puede descifrar.
+   */
+  targetFor(id: string): EngineTarget | null {
+    if (id === LOCAL) return { kind: 'local' }
+    const remote = this.load().remotes.find((r) => r.id === id)
+    if (!remote) return null
+    try {
+      const token = this.deps.decrypt(Buffer.from(remote.token, 'base64'))
+      return { kind: 'remote', id: remote.id, name: remote.name, server: remote.server, token }
+    } catch {
+      return null
+    }
+  }
+
+  /** El Engine propuesto. Un token que ya no se puede descifrar vuelve a «este equipo». */
   target(): EngineTarget {
     const stored = this.load()
     const remote = stored.remotes.find((r) => r.id === stored.active)
@@ -212,7 +235,7 @@ export class EngineTargets {
     return view
   }
 
-  /** Cambia el Engine activo. El llamador reinicia la conexión. */
+  /** El entorno propuesto para una conversación nueva. No reconecta nada. */
   use(id: string): EnginesView {
     const stored = this.load()
     if (id !== LOCAL && !stored.remotes.some((r) => r.id === id)) {

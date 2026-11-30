@@ -50,6 +50,13 @@ export interface EngineEventMessage {
   event: string
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   payload: Record<string, any>
+  /** De qué entorno viene (plan «Entornos», E2): `local` o el id del servidor. */
+  engine?: string
+}
+
+/** A qué entorno va una llamada; sin `engine`, el de su conversación o el de contexto. */
+export interface CommandOptions {
+  engine?: string
 }
 
 /** Handoff de `rinari desktop [ruta] [--session id]`. */
@@ -137,7 +144,7 @@ export interface DesktopBridge {
    * tienen su propia sección, porque tratarlos como si lo fueran es
    * exactamente lo que rompía el host nuevo.
    */
-  command<T>(name: EngineBackedCommand, args?: Record<string, unknown>): Promise<T>
+  command<T>(name: EngineBackedCommand, args?: Record<string, unknown>, options?: CommandOptions): Promise<T>
 
   /**
    * Ciclo de vida del proceso del Engine. Es del host: no viaja por el
@@ -151,8 +158,9 @@ export interface DesktopBridge {
   }
 
   /**
-   * «Conectar a mi servidor»: con qué Engine trabaja la app, uno a la vez.
-   * `use` y `forget` reconectan; el token de cada servidor nunca llega aquí.
+   * Los entornos: este equipo y cada servidor emparejado, todos a la vez
+   * (plan «Entornos», E2). `use` elige el propuesto para conversaciones
+   * nuevas; `forget` saca uno. El token de cada servidor nunca llega aquí.
    */
   engines: {
     list(): Promise<EnginesView>
@@ -246,6 +254,11 @@ export interface DesktopBridge {
      * cambiar de servidor, una reconexión o un Engine que se cae.
      */
     onEngineStatus(callback: (status: EngineStatus) => void): Promise<Unsubscribe>
+    /**
+     * El estado de cualquier Engine del grupo (este equipo y cada servidor),
+     * con su `engine`. `onEngineStatus` solo da el de este equipo.
+     */
+    onEnvironmentStatus(callback: (status: EngineStatus) => void): Promise<Unsubscribe>
     /** Acción del menú nativo, por id. */
     onMenuAction(callback: (action: string) => void): Promise<Unsubscribe>
     /** Una segunda instancia entregó un proyecto/sesión. */

@@ -7,6 +7,8 @@
  * tipado de TypeScript no valida nada en tiempo de ejecución—.
  */
 
+import type { EnvironmentIdentity } from './protocol'
+
 /** Canales petición/respuesta del renderer de confianza hacia el main. */
 export const CHANNEL = {
   engineStatus: 'rinari:engine.status',
@@ -154,8 +156,15 @@ export interface EngineStatus {
   capabilities: Record<string, boolean>
   /** Del hello: espacia por home el estado de presentación por sesión. */
   home_id: string | null
-  /** El servidor cuando la app trabaja con el Engine de un Gateway; `null` en este equipo. */
+  /** El servidor cuando este Engine es el de un Gateway; `null` en este equipo. */
   remote?: { id: string; name: string; server: string } | null
+  /**
+   * De qué Engine es este estado (plan «Entornos», E2): `local` o el id del
+   * servidor emparejado. La app trabaja con todos a la vez.
+   */
+  engine?: string
+  /** El entorno que dijo su `hello`: id, nombre y si el dueño se lo puso. */
+  environment?: EnvironmentIdentity | null
   /**
    * La conexión con la que se llegó a `ready`: cambia con cada arranque,
    * reinicio, cambio de servidor o reconexión. El renderer recarga sesiones,
@@ -176,8 +185,11 @@ export interface RemoteEngine {
 
 /** Con qué Engine trabaja la app: `active` es `local` o el id de un servidor. */
 export interface EnginesView {
+  /** El entorno propuesto para una conversación nueva (`local` o un servidor). */
   active: string
   remotes: RemoteEngine[]
+  /** El estado de cada Engine del grupo, el de este equipo incluido (E2). */
+  statuses?: EngineStatus[]
 }
 
 /** Emparejar: el enlace del panel o la dirección y el código. */

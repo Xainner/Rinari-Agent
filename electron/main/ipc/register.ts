@@ -118,7 +118,8 @@ export interface HostServices {
     start(): Promise<unknown>
     shutdown(): Promise<unknown>
     restart(): Promise<unknown>
-    request(method: string, params?: Record<string, unknown>): Promise<unknown>
+    /** `engine`: el entorno que nombra el renderer (`local` o un servidor); si falta, lo decide main. */
+    request(method: string, params?: Record<string, unknown>, engine?: string): Promise<unknown>
   }
   /** «Conectar a mi servidor». El token nunca vuelve al renderer. */
   engines: {
@@ -484,8 +485,12 @@ export function registerIpc(registry: SenderRegistry, services: HostServices): (
     [CHANNEL.enginesForget, guarded(registry, (_event, id) => services.engines.forget(assertEngineId(id)))],
     [
       CHANNEL.command,
-      guarded(registry, (_event, name, params) =>
-        services.engine.request(assertCommandName(name), assertCommandParams(params)),
+      guarded(registry, (_event, name, params, engine) =>
+        services.engine.request(
+          assertCommandName(name),
+          assertCommandParams(params),
+          engine === undefined || engine === null ? undefined : assertEngineId(engine),
+        ),
       ),
     ],
     [CHANNEL.windowMinimize, guarded(registry, () => services.window.minimize())],

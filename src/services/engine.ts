@@ -16,6 +16,7 @@ import type {
 } from '../types/protocol.generated'
 import type { Checklist, FollowupSuggestion, Goal, GoalBudget, PresenceState, ProjectFolderCheck, ConversationSummary, RepoStatus, SessionResume } from '../types/protocol.generated'
 import type { AttachmentRef, Language } from '../types'
+import { contextEngine, rememberSessionEngine } from '../platform/environments'
 import type {
   AgencyAgent,
   AgencyAgentInput,
@@ -84,11 +85,25 @@ export interface CommandError {
 export interface EngineEventMsg {
   type: string;
   event: string;
+  /** El entorno que lo emitió (plan «Entornos»): `local` o el id del servidor. */
+  engine?: string;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   payload: Record<string, any>;
 }
 
-export type SessionSummary = ProtocolSessionSummary
+/**
+ * Una conversación tal como la ve la app. `engine` dice en qué entorno vive
+ * (plan «Entornos», E2): lo pone la app al listarla o crearla.
+ */
+export type SessionSummary = ProtocolSessionSummary & { engine?: string }
+
+/** Las filas de un entorno, marcadas con él y recordadas para enrutar sus llamadas. */
+function inEnvironment<T extends { id: string }>(rows: T[], engine: string): Array<T & { engine: string }> {
+  return rows.map((row) => {
+    rememberSessionEngine(row.id, engine)
+    return { ...row, engine }
+  })
+}
 export type AttachmentInput = ProtocolAttachment & {
   page_range?: string | null
   visual_pages?: number[] | null
@@ -372,7 +387,17 @@ export interface SoulDetail extends SoulSummary {
 }
 
 /** Proyecto registrado en el engine (project.list_recent). */
-export type ProjectSummary = ProtocolProjectSummary
+/** Un proyecto tal como lo ve la app; `engine`: su entorno (E2). */
+export type ProjectSummary = ProtocolProjectSummary & { engine?: string }
+
+/** Los proyectos de un entorno, marcados y recordados por id y raíz para enrutar. */
+function projectsIn<T extends { id: string; root?: string | null }>(rows: T[], engine: string): Array<T & { engine: string }> {
+  return rows.map((row) => {
+    rememberSessionEngine(row.id, engine)
+    rememberSessionEngine(row.root ?? null, engine)
+    return { ...row, engine }
+  })
+}
 /** Lo que `project.update` cambia; `permission_profile: ''` quita el valor por defecto (P-5). */
 export type ProjectPatch = { name?: string; description?: string; pinned?: boolean; archived?: boolean; permission_profile?: '' | 'read-only' | 'workspace' | 'full-access' }
 
@@ -1259,24 +1284,67 @@ export const engineApi = {
   start: () => platform().engine.start(),
   shutdown: () => platform().engine.shutdown(),
   restart: () => platform().engine.restart(),
-  sessions: (kind?: string, includeClosed?: boolean, projectId?: string, state?: string, limit?: number) =>
-    platform().command<{ sessions: SessionSummary[] }>("session_list", {
-      kind: kind ?? null,
-      include_closed: includeClosed ?? null,
-      project_id: projectId ?? null,
-      state: state ?? null,
-      limit: limit ?? null,
-    }),
-  createSession: (options?: { cwd?: string; chat?: boolean; title?: string; mode?: string; permission_profile?: string; project_id?: string }) =>
-    platform().command<{ session: SessionSummary; created: boolean }>("session_create", {
-      cwd: options?.cwd ?? null,
-      chat: options?.chat ?? false,
-      title: options?.title ?? null,
-      mode: options?.mode ?? 'build',
-      // Sin elegir: el valor por defecto del proyecto (o Proyecto) lo pone el Engine.
-      permission_profile: options?.permission_profile ?? null,
-      project_id: options?.project_id ?? null,
-    }),
+  /** Las conversaciones de un entorno (`engine`); sin él, las del de contexto. */
+  sessions: async (kind?: string, includeClosed?: boolean, projectId?: string, state?: string, limit?: number, engine?: string) => {
+    const target = engine ?? contextEngine()
+    const result = await platform().command<{ sessions: SessionSummary[] }>(
+      "session_list",
+      {
+        kind: kind ?? null,
+        include_closed: includeClosed ?? null,
+        project_id: projectId ?? null,
+        state: state ?? null,
+        limit: limit ?? null,
+      },
+      { engine: target },
+    )
+    return { ...result, sessions: inEnvironment(result.sessions, target) as SessionSummary[] }
+  },
+  /**
+   * La lista unida (E2): las conversaciones de cada entorno en `engines`, a la
+   * vez. Un entorno que no responde no tumba a los demás: va en `failed`.
+   * `complete` son los entornos cuya lista cupo entera (prueba que lo que
+   * falta ya no está).
+   */
+  sessionsEverywhere: async (engines: string[], limit: number) => {
+    const settled = await Promise.allSettled(
+      engines.map((engine) => engineApi.sessions(undefined, true, undefined, undefined, limit, engine)),
+    )
+    const sessions: SessionSummary[] = []
+    const complete: string[] = []
+    const failed: Array<{ engine: string; error: unknown }> = []
+    settled.forEach((outcome, index) => {
+      const engine = engines[index]
+      if (outcome.status === 'rejected') {
+        failed.push({ engine, error: outcome.reason })
+        return
+      }
+      sessions.push(...outcome.value.sessions)
+      if (outcome.value.sessions.length < limit) complete.push(engine)
+    })
+    // Una sola lista por actividad: el entorno no ordena, lo reciente sí.
+    sessions.sort((a, b) => String(b.last_active_at ?? '').localeCompare(String(a.last_active_at ?? '')))
+    return { sessions, complete, failed }
+  },
+  createSession: async (options?: { cwd?: string; chat?: boolean; title?: string; mode?: string; permission_profile?: string; project_id?: string; engine?: string }) => {
+    // Nace en el entorno elegido en el composer, o en el de contexto.
+    const target = options?.engine ?? contextEngine()
+    const result = await platform().command<{ session: SessionSummary; created: boolean }>(
+      "session_create",
+      {
+        cwd: options?.cwd ?? null,
+        chat: options?.chat ?? false,
+        title: options?.title ?? null,
+        mode: options?.mode ?? 'build',
+        // Sin elegir: el valor por defecto del proyecto (o Proyecto) lo pone el Engine.
+        permission_profile: options?.permission_profile ?? null,
+        project_id: options?.project_id ?? null,
+      },
+      { engine: target },
+    )
+    if (!result?.session) return result
+    return { ...result, session: inEnvironment([result.session], target)[0] as SessionSummary }
+  },
   openSession: (reference: string) =>
     platform().command<{ session: SessionSummary; created: boolean; warnings: string[]; trust_state?: TrustState | null; branch_change?: BranchChange | null }>(
       "session_open",
@@ -2211,17 +2279,35 @@ export const engineApi = {
       approval_id: approvalId,
       decision,
     }),
-  snapshot: () => platform().command<{ snapshot: unknown }>("snapshot_get"),
+  /** El estado vivo de un entorno (turnos en curso); sin `engine`, el de contexto. */
+  snapshot: (engine?: string) =>
+    platform().command<{ snapshot: unknown }>("snapshot_get", {}, engine ? { engine } : undefined),
+  /**
+   * Las aprobaciones que esperan al dueño en un entorno, con la misma tarjeta
+   * que `approval.requested` (plan «Entornos», E1). Un Engine que no la
+   * conoce responde con error: quien llama lo ignora.
+   */
+  approvalList: (engine?: string) =>
+    platform().command<{ approvals: Array<Record<string, unknown>> }>("approval_list", {}, engine ? { engine } : undefined),
 
-  projectRecents: (limit?: number) =>
-    platform().command<{ projects: ProjectSummary[] }>(
+  projectRecents: async (limit?: number, engine?: string) => {
+    const target = engine ?? contextEngine()
+    const result = await platform().command<{ projects: ProjectSummary[] }>(
       "project_list_recent",
       limit === undefined ? {} : { limit },
-    ),
-  projectList: (includeArchived = false) =>
-    platform().command<{ projects: ProjectSummary[] }>('project_list', {
-      include_archived: includeArchived,
-    }),
+      { engine: target },
+    )
+    return { ...result, projects: projectsIn(result.projects, target) as ProjectSummary[] }
+  },
+  projectList: async (includeArchived = false, engine?: string) => {
+    const target = engine ?? contextEngine()
+    const result = await platform().command<{ projects: ProjectSummary[] }>(
+      'project_list',
+      { include_archived: includeArchived },
+      { engine: target },
+    )
+    return { ...result, projects: projectsIn(result.projects, target) as ProjectSummary[] }
+  },
   projectGet: (projectId: string) =>
     platform().command<{ project: ProjectSummary }>('project_get', { project_id: projectId }),
   projectAdd: (path: string, name?: string, description?: string) =>

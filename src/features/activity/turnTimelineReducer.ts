@@ -33,6 +33,8 @@ export type TimelineAction =
   | { type: 'history/prepended'; sessionId: string; messages: ChatMessage[] }
   | { type: 'timeline/loaded'; sessionId: string; turns: TimelineTurn[] }
   | { type: 'snapshot/restored'; snapshot: unknown; now: number }
+  /** Aprobaciones que ya esperaban al conectar (`approval.list`): cuentan como «te espera». */
+  | { type: 'approvals/restored'; approvals: unknown[] }
   | { type: 'approval/resolving'; approvalId: string }
   | { type: 'approval/pending'; approvalId: string }
 
@@ -862,6 +864,29 @@ export function turnTimelineReducer(state: TurnTimelineState, action: TimelineAc
       }
     }
     return { ...state, timelines }
+  }
+  if (action.type === 'approvals/restored') {
+    const known = new Set(state.approvals.map((item) => item.approval_id))
+    const added: PendingApproval[] = []
+    for (const raw of action.approvals) {
+      if (!raw || typeof raw !== 'object') continue
+      const card = raw as Record<string, unknown>
+      const approvalId = text(card.approval_id)
+      const sessionId = text(card.session_id)
+      if (!approvalId || !sessionId || known.has(approvalId)) continue
+      known.add(approvalId)
+      added.push({
+        approval_id: approvalId,
+        session_id: sessionId,
+        turn_id: text(card.turn_id),
+        capability: text(card.capability) || text(card.tool),
+        target: text(card.target) || null,
+        risk: text(card.risk) || 'medium',
+        description: text(card.description),
+        status: 'pending',
+      })
+    }
+    return added.length === 0 ? state : { ...state, approvals: [...state.approvals, ...added] }
   }
   if (action.type === 'snapshot/restored') {
     const snapshot = action.snapshot && typeof action.snapshot === 'object'

@@ -172,9 +172,11 @@ function MessageBubble({ message }: { message: ChatMessage }) {
     const command = message.origin?.kind === 'user' && typeof message.origin.command === 'string' ? message.origin.command : null
     const text = command ? withoutCommand(message.content, command) : message.content
     const quotedSession = quoted && typeof quoted.session_id === 'string' ? quoted.session_id : null
+    const via = viaLabel(message.origin?.via, t)
     return (
       <div data-testid="user-message-row" className="group/user flex w-full min-w-0 flex-col items-end gap-1">
         {quotedSession && <ForwardedBadge sessionId={quotedSession} />}
+        {via && <span className="user-via" data-testid="user-message-via">{t('message.via', { where: via })}</span>}
         <div className="flex w-full min-w-0 items-center justify-end gap-2">
         <div data-testid="user-message-bubble" className={`user-bubble w-fit min-w-0 max-w-[85%] px-4 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] text-[var(--text)]${fresh ? ' is-fresh' : ''}`}>
           {message.attachments && message.attachments.length > 0 && <div className="mb-2 flex flex-wrap gap-1.5">
@@ -225,6 +227,19 @@ function MessageBubble({ message }: { message: ChatMessage }) {
     </div>
   )
 }
+
+/**
+ * De qué ventana vino un mensaje que no se escribió aquí (plan «Entornos»,
+ * sección 9): «desde Telegram». Un mensaje de esta app no lo dice.
+ */
+function viaLabel(via: { window?: string; label?: string } | null | undefined, t: ReturnType<typeof useI18n>['t']): string | null {
+  if (!via?.window || via.window === 'desktop') return null
+  if (via.label) return via.label
+  const key = `message.viaWindow.${via.window}` as I18nKey
+  return VIA_WINDOWS.has(via.window) ? t(key) : via.window
+}
+
+const VIA_WINDOWS = new Set(['mobile', 'web', 'telegram', 'whatsapp', 'discord'])
 
 /**
  * Mensaje recibido del agente de otro panel (historial: la mensajería entre

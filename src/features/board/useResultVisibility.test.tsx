@@ -10,6 +10,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { I18nProvider } from '../../i18n'
 import { useBoardAttentionStore } from '../../stores/boardAttention'
+import { useSessionReads } from '../../stores/sessionReads'
+import { platform } from '../../platform'
 import TurnResult from '../activity/TurnResult'
 import type { TurnTimeline } from '../activity/types'
 import { refreshWindowAttentionForTests } from '../../hooks/useWindowAttention'
@@ -194,4 +196,19 @@ it('#84: reading a result also reads the earlier ones of the conversation', () =
   act(() => { vi.advanceTimersByTime(RESULT_READ_DWELL_MS) })
   expect(useBoardAttentionStore.getState().sessions.ses_a?.turns.t0?.state).toBe('seen')
   expect(receipt()).toBe('seen')
+})
+
+it('in an environment with read marks, reading the result tells its Engine up to its seq (E5)', () => {
+  useSessionReads.getState().reset()
+  useSessionReads.getState().apply([{ session_id: 'ses_a', read_seq: 3, result_seq: 11 }])
+  useBoardAttentionStore.getState().observeTerminal('ses_a', 't1', 'completed', 'live', undefined, { seq: 11 })
+  const command = vi.spyOn(platform(), 'command').mockResolvedValue({ items: [] } as never)
+  const view = mount()
+  intersect(view.getByTestId('turn-result'), { ratio: 0.8, height: 400, visibleHeight: 320 })
+  act(() => { vi.advanceTimersByTime(RESULT_READ_DWELL_MS) })
+  expect(receipt()).toBe('seen')
+  expect(command).toHaveBeenCalledWith('session_read', { items: [{ session_id: 'ses_a', seq: 11 }] }, { engine: 'local' })
+  expect(useSessionReads.getState().marks.ses_a.unread).toBe(false)
+  command.mockRestore()
+  useSessionReads.getState().reset()
 })

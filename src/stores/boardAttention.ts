@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { getProfileKey } from './profileKey'
+import { useSessionReads, type ReadMarks } from './sessionReads'
 
 /**
  * Registro local de **reconocimiento del usuario** sobre resultados de turno.
@@ -30,6 +31,8 @@ export interface TurnReadReceipt {
   notificationKey?: string
   /** Terminó con la ventana sin atención: al volver se lee con actividad o a los 3 s (#62). */
   away?: boolean
+  /** El `seq` de su evento final en la conversación: hasta ahí se lee en el Engine (E5). */
+  seq?: number
 }
 
 export interface SessionAttention {
@@ -58,7 +61,7 @@ interface AttentionState {
    */
   initializeSessionAttention: (
     sessionId: string,
-    terminals: Array<{ turnId: string; outcome: TerminalOutcome; completedAt?: number }>,
+    terminals: Array<{ turnId: string; outcome: TerminalOutcome; completedAt?: number; seq?: number }>,
     options?: { legacyLastSeenTurnId?: string | null; liveTerminalTurnIds?: string[] },
   ) => void
   trackActiveTurn: (sessionId: string, turnId: string) => void
@@ -77,6 +80,12 @@ interface AttentionState {
   markAllSeen: () => void
   markSessionResultsSeen: (sessionId: string, turnIds: string[]) => void
   markAllBoardResultsSeen: (snapshot: Record<string, string[]>) => void
+  /**
+   * Las marcas del Engine de esa conversación cambiaron (E5): lo leído hasta
+   * `readSeq` queda visto aquí, y un resultado posterior que solo se conocía
+   * por la historia pasa a sin leer (sin aviso: no es un suceso nuevo).
+   */
+  followReadMarks: (sessionId: string, marks: ReadMarks) => void
   claimNotification: (sessionId: string, turnId: string, key: string) => boolean
   /** Solo ante eliminación autoritativa de la sesión (no al quitarla del layout). */
   forgetSession: (sessionId: string) => void
@@ -91,7 +100,12 @@ export interface TerminalObservation {
   quiet?: boolean
   /** La ventana no tenía atención cuando terminó (#62). */
   away?: boolean
+  /** El `seq` de su evento final (E5). */
+  seq?: number
 }
+
+/** Para `followed` sin marcas: nada cambia salvo lo que ya diga el recibo. */
+const NO_MARKS: ReadMarks = { readSeq: -1, resultSeq: -1, unread: true }
 
 const OUTCOMES: readonly TerminalOutcome[] = ['completed', 'failed', 'cancelled', 'stopped']
 
@@ -121,6 +135,7 @@ function sanitizeSession(input: unknown): SessionAttention | null {
         completedAt: typeof receipt.completedAt === 'number' && Number.isFinite(receipt.completedAt) ? receipt.completedAt : undefined,
         notificationKey: typeof receipt.notificationKey === 'string' ? receipt.notificationKey : undefined,
         ...(receipt.away === true ? { away: true } : {}),
+        ...(typeof receipt.seq === 'number' && Number.isInteger(receipt.seq) ? { seq: receipt.seq } : {}),
       }
     }
   }
@@ -179,6 +194,34 @@ function withSession(
   return { sessions: { ...state.sessions, [sessionId]: next } }
 }
 
+/**
+ * Lo que dicen las marcas del Engine de un recibo con `seq` (E5): visto si se
+ * leyó hasta él; sin leer si es un resultado posterior a lo leído; `null` si
+ * no hay marcas o el recibo no sabe su `seq`.
+ */
+function engineSays(marks: ReadMarks | undefined, receipt: Pick<TurnReadReceipt, 'seq' | 'outcome'>): 'seen' | 'unread' | null {
+  if (!marks || receipt.seq === undefined) return null
+  if (receipt.seq <= marks.readSeq) return 'seen'
+  if (receipt.seq <= marks.resultSeq && receipt.outcome !== 'cancelled') return 'unread'
+  return null
+}
+
+function followed(session: SessionAttention, marks: ReadMarks): SessionAttention {
+  let turns = session.turns
+  for (const receipt of Object.values(session.turns)) {
+    const says = engineSays(marks, receipt)
+    let next: TurnReadReceipt | null = null
+    if (receipt.state === 'unread' && (says === 'seen' || (says === null && !marks.unread))) next = { ...receipt, state: 'seen' }
+    // Un resultado de antes que el Engine aún tiene sin leer (terminó lejos o
+    // con la app cerrada): se marca sin leer, ya «avisado».
+    else if (receipt.state === 'baseline' && says === 'unread') next = { ...receipt, state: 'unread', notificationKey: receipt.notificationKey ?? 'engine' }
+    if (!next) continue
+    if (turns === session.turns) turns = { ...turns }
+    turns[receipt.turnId] = next
+  }
+  return turns === session.turns ? session : { ...session, turns }
+}
+
 function seen(session: SessionAttention, turnIds: Iterable<string>): SessionAttention {
   let turns = session.turns
   for (const turnId of turnIds) {
@@ -198,15 +241,21 @@ export const useBoardAttentionStore = create<AttentionState>((set, get) => ({
   initializeSessionAttention: (sessionId, terminals, options = {}) => set((state) => withSession(state, sessionId, (session) => {
     if (session.initialized) return session
     const live = new Set(options.liveTerminalTurnIds ?? [])
+    const marks = useSessionReads.getState().marks[sessionId]
     const turns: Record<string, TurnReadReceipt> = { ...session.turns }
     for (const terminal of terminals) {
       if (turns[terminal.turnId]) continue
       const tracked = session.trackedActiveTurnIds.includes(terminal.turnId)
+      const isNew = live.has(terminal.turnId) || tracked
+      // Con marcas del Engine, él dice qué está sin leer (E5).
+      const says = engineSays(marks, terminal)
       turns[terminal.turnId] = {
         turnId: terminal.turnId,
-        state: live.has(terminal.turnId) || tracked ? (terminal.outcome === 'cancelled' ? 'seen' : 'unread') : 'baseline',
+        state: says === 'unread' ? 'unread' : says === 'seen' ? 'seen' : isNew ? (terminal.outcome === 'cancelled' ? 'seen' : 'unread') : 'baseline',
         outcome: terminal.outcome,
         completedAt: terminal.completedAt,
+        ...(terminal.seq !== undefined ? { seq: terminal.seq } : {}),
+        ...(says === 'unread' && !isNew ? { notificationKey: 'engine' } : {}),
       }
     }
     // Layout legacy: una coincidencia exacta registra "seen"; nada más se deduce.
@@ -230,16 +279,29 @@ export const useBoardAttentionStore = create<AttentionState>((set, get) => ({
   observeTerminal: (sessionId, turnId, outcome, source, completedAt, options = {}) => set((state) => withSession(state, sessionId, (session) => {
     const existing = session.turns[turnId]
     const tracked = session.trackedActiveTurnIds.includes(turnId)
+    const marks = useSessionReads.getState().marks[sessionId]
     if (existing) {
-      if (existing.outcome === outcome && (completedAt === undefined || existing.completedAt !== undefined)) return session
-      return { ...session, turns: { ...session.turns, [turnId]: { ...existing, outcome, completedAt: existing.completedAt ?? completedAt } } }
+      const seq = existing.seq ?? options.seq
+      if (existing.outcome === outcome && (completedAt === undefined || existing.completedAt !== undefined) && existing.seq === seq) return session
+      const updated = { ...existing, outcome, completedAt: existing.completedAt ?? completedAt, ...(seq !== undefined ? { seq } : {}) }
+      return followed({ ...session, turns: { ...session.turns, [turnId]: updated } }, marks ?? NO_MARKS)
     }
     // Cancelar a mano no es un resultado a revisar; terminales que solo
     // aparecen en historia/snapshot sin haber sido rastreados son baseline.
     const isNew = source === 'live' || tracked
     const stateValue: ReceiptState = !isNew ? 'baseline' : outcome === 'cancelled' || options.quiet ? 'seen' : 'unread'
     const receipt: TurnReadReceipt = { turnId, state: stateValue, outcome, completedAt }
+    if (options.seq !== undefined) receipt.seq = options.seq
     if (stateValue === 'unread' && options.away) receipt.away = true
+    if (marks && receipt.seq !== undefined) {
+      // Con marcas del Engine, él dice qué está sin leer (E5).
+      const says = engineSays(marks, receipt)
+      if (says === 'seen' && receipt.state === 'unread') receipt.state = 'seen'
+      else if (says === 'unread' && receipt.state === 'baseline') {
+        receipt.state = 'unread'
+        receipt.notificationKey = 'engine'
+      }
+    }
     return {
       ...session,
       trackedActiveTurnIds: tracked ? session.trackedActiveTurnIds.filter((id) => id !== turnId) : session.trackedActiveTurnIds,
@@ -271,6 +333,13 @@ export const useBoardAttentionStore = create<AttentionState>((set, get) => ({
   }),
 
   markSessionResultsSeen: (sessionId, turnIds) => set((state) => withSession(state, sessionId, (session) => seen(session, turnIds))),
+
+  followReadMarks: (sessionId, marks) => set((state) => {
+    const current = state.sessions[sessionId]
+    if (!current) return state
+    const next = followed(current, marks)
+    return next === current ? state : { sessions: { ...state.sessions, [sessionId]: next } }
+  }),
 
   markAllBoardResultsSeen: (snapshot) => set((state) => {
     let sessions = state.sessions

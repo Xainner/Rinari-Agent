@@ -136,7 +136,9 @@ export function useBoardNotifications(options: UseBoardNotificationsOptions): vo
 
     const flush = () => {
       timer.current = null
-      const items = batch.current
+      // Leído mientras tanto (aquí o en otra ventana, E5): ya no se avisa.
+      const receipts = useBoardAttentionStore.getState().sessions
+      const items = batch.current.filter((item) => receipts[item.sessionId]?.turns[item.turnId]?.state === 'unread')
       batch.current = []
       if (items.length === 0) return
       if (items.length === 1) {

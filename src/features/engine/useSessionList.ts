@@ -1,3 +1,4 @@
+import { rememberReadMarks } from '../notifications/readMarks'
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch } from 'react'
 import { useBranchNoticeStore } from '../../stores/branchNotice'
 import { toast } from 'sonner'
@@ -216,6 +217,8 @@ export function useSessionList(options: {
     // se recuerda aparte: session.list no la trae, y no por eso se fue.
     const agents = rows.filter((row) => row.agent_id).map((row) => row.id)
     if (agents.length > 0) useAgencyStore.getState().markAgentRows(agents)
+    // Las marcas de lectura de su Engine (E5), si las lleva.
+    rememberReadMarks(rows)
     setSessionsById((current) => {
       let changed = false
       const next = { ...current }

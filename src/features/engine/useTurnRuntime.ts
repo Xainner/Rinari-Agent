@@ -1,3 +1,4 @@
+import { applyReadMarks } from '../notifications/readMarks'
 import { useCallback, useEffect, useRef } from 'react'
 import { useStore } from 'zustand'
 import { toast } from 'sonner'
@@ -107,6 +108,8 @@ export function useTurnRuntime(options: { onSessionsChanged: () => void }) {
       applyFollowupEvent(event.event, event.payload)
       applyChildEvent(event.event, event.payload)
       if (event.event === 'session.renamed') markRenamedFromEvent(event.payload)
+      // «No leído» del Engine, para todas las ventanas (E5).
+      if (event.event === 'session.unread.changed') applyReadMarks(event.payload.items)
       if (TRIGGERS_SESSION_REFRESH.has(event.event)) scheduleSessionsChanged()
     }).then((stop) => {
       if (disposed) stop()

@@ -2267,7 +2267,9 @@
       "kind": "engine",
       "method": "session.read",
       "manual": false,
-      "callers": []
+      "callers": [
+        "src/services/engine.ts"
+      ]
     },
     {
       "command": "session_rename",
@@ -2975,6 +2977,6 @@
     "engine_backed": 349,
     "host_only": 6,
     "manual_adapters": 8,
-    "without_callers": 117
+    "without_callers": 116
   }
 }

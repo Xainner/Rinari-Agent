@@ -284,7 +284,7 @@ un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 | `session_permission_get` | engine | `session.permission.get` | `src/services/engine.ts` |
 | `session_permission_set` | engine | `session.permission.set` | `src/services/engine.ts` |
 | `session_pin` | engine | `session.pin` | `src/services/engine.ts` |
-| `session_read` | engine | `session.read` | **ninguno** |
+| `session_read` | engine | `session.read` | `src/services/engine.ts` |
 | `session_rename` | engine | `session.rename` | `src/services/engine.ts` |
 | `session_restore` | engine | `session.restore` | `src/services/engine.ts` |
 | `session_resume_arm` | engine | `session.resume.arm` | `src/services/engine.ts` |

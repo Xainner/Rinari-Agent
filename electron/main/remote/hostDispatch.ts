@@ -265,9 +265,11 @@ export class HostDispatch {
     const behind: string[] = []
     // Una entrega al dueño («mándalo a Telegram») sale por los chats del servidor,
     // de la conversación que sea: la ventana del puente la recibe aunque no la vigile.
-    const toOwner = frame.event === 'channel.requested' && record(frame.payload)?.binding_id === 'owner'
+    // Un encargo a otro entorno también (E6a): el servidor es quien lo enruta.
+    const binding = frame.event === 'channel.requested' ? record(frame.payload)?.binding_id : null
+    const toChannels = binding === 'owner' || binding === 'environment'
     for (const window of this.windowsById.values()) {
-      const forChannels = toOwner && window.via.window === CHANNELS_WINDOW
+      const forChannels = toChannels && window.via.window === CHANNELS_WINDOW
       if (window.sessions === null || window.sessions.has(summary.sessionId) || forChannels) {
         watching.push(window.id)
         continue

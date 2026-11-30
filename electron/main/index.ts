@@ -597,10 +597,13 @@ async function declareHost(server: OutsideServer | null): Promise<void> {
   if (!server && !hostDeclared) return
   if (localHello()?.capabilities?.host_declaration_v1 !== true) return
   try {
+    const errands = localHello()?.capabilities?.environment_errand_v1 === true
     await engine.request('host.declare', {
       kind: 'desktop',
       server: server ? { name: server.name, online: server.online, channels: server.channels } : null,
       browser: true,
+      // Adónde puede mandar un encargo (E6a): lo enruta ese servidor.
+      ...(errands ? { environments: server?.environments ?? [] } : {}),
     })
     hostDeclared = server !== null
   } catch (error) {

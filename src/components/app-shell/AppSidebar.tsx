@@ -15,6 +15,7 @@ import {
   FolderOpen,
   Layers,
   MessageSquare,
+  Inbox,
   MoreHorizontal,
   Plus,
   CornerDownRight,
@@ -133,6 +134,12 @@ export interface AppSidebarProps {
 
 function sessionLabel(session: SessionSummary, fallback: string): string {
   return session.title || fallback
+}
+
+/** «Encargos de <environment>»: where the errands this conversation does come from. */
+function errandLabel(session: SessionSummary, t: ReturnType<typeof useI18n>['t']): string {
+  const name = typeof session.brief?.environment_name === 'string' ? session.brief.environment_name.trim() : ''
+  return name ? t('errands.conversationFrom', { name }) : t('errands.conversation')
 }
 
 function RailButton({
@@ -371,6 +378,9 @@ export function AppSidebar({
     const working = busySessionIds?.has(session.id) === true
     const onBoard = boardSessionIds?.has(session.id) === true
     const signal = signalBySession?.[session.id] ?? null
+    // Errands between environments (E6a): the conversation another environment's errands run in.
+    const errandFrom = session.lineage_kind === 'errand' ? errandLabel(session, t) : null
+    const errandPlace = session.lineage_kind === 'errand' && typeof session.brief?.environment_name === 'string' ? session.brief.environment_name.trim() : ''
     const signalLabel = signal === 'needs_you' ? t('sidebar.sessionNeedsYou') : signal === 'failed' ? t('sidebar.sessionFailed') : signal === 'unread' ? t('sidebar.sessionUnread') : null
     return (
       <li key={session.id} data-entering={opts?.child && childMotion.entering(session.id) ? '' : undefined} ref={opts?.travel ? (element) => { if (element) travelerRowRefs.current.set(session.id, element); else travelerRowRefs.current.delete(session.id) } : undefined} className="group relative" onContextMenu={e => { e.preventDefault(); setSessionMenu(session.id) }}>
@@ -407,7 +417,13 @@ export function AppSidebar({
               aria-hidden="true"
               data-testid="session-child-icon"
               className={cn('shrink-0 transition-colors', active ? 'text-[var(--accent)]' : 'text-[var(--text-subtle)]')}
-            /> : <MessageSquare
+            /> : errandFrom !== null ? <span role="img" aria-label={errandFrom} title={errandFrom} data-testid="session-errand-icon" className="shrink-0">
+              <Inbox
+                size={14}
+                aria-hidden="true"
+                className={cn('transition-colors', active ? 'text-[var(--accent)]' : 'text-[var(--text-subtle)]')}
+              />
+            </span> : <MessageSquare
               size={14}
               aria-hidden="true"
               className={cn('shrink-0 transition-colors', active ? 'text-[var(--accent)]' : 'text-[var(--text-subtle)]')}
@@ -426,6 +442,11 @@ export function AppSidebar({
               </span>
             )}
             <EnvironmentBadge engine={session.engine} />
+            {errandFrom !== null && errandPlace && !opts?.projectName && (
+              <span title={errandFrom} data-testid="session-errand-from" className="max-w-[40%] shrink-0 truncate text-[11px] text-[var(--text-subtle)]">
+                {errandPlace}
+              </span>
+            )}
             {opts?.projectName && (
               <span title={opts.projectName} className="max-w-[40%] shrink-0 truncate text-[11px] text-[var(--text-subtle)]">
                 {opts.projectName}

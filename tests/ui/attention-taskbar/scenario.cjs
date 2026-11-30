@@ -29,5 +29,31 @@ scenario(async () => {
   await clickText('Informe largo', 'aside button', { includes: true })
   await wait(`document.body.innerText.includes('Listo, ya revisé el informe.')`)
   await wait(`document.title === 'Rinari Agent'`)
-  report({ passed: ['a result finished in another Normal chat counts as pending', 'a working chat does not count', 'reading the result clears the count'] })
+
+  // «No leído» vive en el Engine (E5): lo leído aquí queda leído allí.
+  const row = async () => (await command('session_list', {})).sessions.find((item) => item.title === 'Informe largo')
+  await until(async () => (await row())?.unread === false, 'the Engine has the result read')
+  const read = await row()
+  assert.ok(read.result_seq > 0 && read.read_seq >= read.result_seq, `read marks: ${JSON.stringify(read)}`)
+
+  // Otra ventana (otro dispositivo, un chat) escribe y luego lee el resultado:
+  // aquí baja sin abrir la conversación.
+  await clickText('Otra conversación', 'aside button', { includes: true })
+  await delay(300)
+  await command('turn_start', { session_id: read.id, message: '¿Algo más?' })
+  await wait(`document.title === '(1) Rinari Agent'`)
+  const unread = await row()
+  assert.equal(unread.unread, true, 'the new result is unread in the Engine')
+  await command('session_read', { items: [{ session_id: read.id, seq: unread.result_seq }] })
+  await wait(`document.title === 'Rinari Agent'`)
+  await screenshot('read-elsewhere')
+  report({
+    passed: [
+      'a result finished in another Normal chat counts as pending',
+      'a working chat does not count',
+      'reading the result clears the count',
+      'the result read here is read in the Engine',
+      'a result read in another window clears the count here without opening the chat',
+    ],
+  })
 }, { width: 1400, height: 900 })

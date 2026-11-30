@@ -2263,6 +2263,13 @@
       ]
     },
     {
+      "command": "session_read",
+      "kind": "engine",
+      "method": "session.read",
+      "manual": false,
+      "callers": []
+    },
+    {
       "command": "session_rename",
       "kind": "engine",
       "method": "session.rename",
@@ -2964,10 +2971,10 @@
     }
   ],
   "summary": {
-    "commands": 354,
-    "engine_backed": 348,
+    "commands": 355,
+    "engine_backed": 349,
     "host_only": 6,
     "manual_adapters": 8,
-    "without_callers": 116
+    "without_callers": 117
   }
 }

@@ -69,22 +69,39 @@ interface SessionState {
   running: boolean
   approvals: Set<string>
   questions: Set<string>
+  /** De `session.unread.changed` (E5): el siguiente resumen lo lleva. */
+  unread: boolean
 }
 
-/** Estado y «te espera» de una conversación, de sus propios eventos. */
+const UNREAD_CHANGED = 'session.unread.changed'
+
+/** Estado, «te espera» y «sin leer» de una conversación, de sus propios eventos. */
 export class SessionSummaries {
   private readonly state = new Map<string, SessionState>()
+
+  private entry(sessionId: string): SessionState {
+    let state = this.state.get(sessionId)
+    if (!state) {
+      state = { running: false, approvals: new Set(), questions: new Set(), unread: false }
+      this.state.set(sessionId, state)
+    }
+    return state
+  }
 
   /** Aplica un evento; devuelve la conversación y su resumen, o `null` si no es de una. */
   apply(frame: Frame): { sessionId: string; key: string; payload: Frame } | null {
     const payload = record(frame.payload)
+    if (frame.event === UNREAD_CHANGED) {
+      // Sin resumen propio: el evento llega tal cual a todas las ventanas.
+      for (const item of Array.isArray(payload?.items) ? payload.items : []) {
+        const row = record(item)
+        if (typeof row?.session_id === 'string' && row.session_id) this.entry(row.session_id).unread = row.unread === true
+      }
+      return null
+    }
     const sessionId = payload?.session_id
     if (typeof sessionId !== 'string' || !sessionId) return null
-    let state = this.state.get(sessionId)
-    if (!state) {
-      state = { running: false, approvals: new Set(), questions: new Set() }
-      this.state.set(sessionId, state)
-    }
+    const state = this.entry(sessionId)
     const name = frame.event
     if (name === 'turn.started') state.running = true
     else if (typeof name === 'string' && TURN_ENDS.has(name)) {
@@ -103,10 +120,11 @@ export class SessionSummaries {
       session_id: sessionId,
       running: state.running,
       waiting: { approvals: state.approvals.size, questions: state.questions.size },
+      unread: state.unread,
     }
     return {
       sessionId,
-      key: `${summary.running ? 1 : 0}:${summary.waiting.approvals}:${summary.waiting.questions}`,
+      key: `${summary.running ? 1 : 0}:${summary.waiting.approvals}:${summary.waiting.questions}:${summary.unread ? 1 : 0}`,
       payload: summary,
     }
   }

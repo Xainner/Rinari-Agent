@@ -1,6 +1,7 @@
 import { useBoardStore, type CollapsibleStatus } from '../../stores/board'
 import { unreadTurnIds, useBoardAttentionStore } from '../../stores/boardAttention'
 import { useBoardStatusStore } from '../../stores/boardStatus'
+import { readAllUnread } from '../notifications/readMarks'
 
 /**
  * Comandos del board con destino estable (los stores). Toolbar, menú, paleta y
@@ -97,6 +98,7 @@ export function markAllBoardResultsRead(): number {
     total += ids.length
   }
   if (total > 0) useBoardAttentionStore.getState().markAllBoardResultsSeen(snapshot)
+  readAllUnread(useBoardStore.getState().panes.map((pane) => pane.sessionId))
   return total
 }
 

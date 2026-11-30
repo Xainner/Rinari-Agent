@@ -10987,6 +10987,29 @@
       ],
       "passthrough": null,
       "host_effects": []
+    },
+    {
+      "command": "session_read",
+      "module": "sessions",
+      "args": [
+        {
+          "name": "items",
+          "type": "serde_json::Value",
+          "optional": false
+        }
+      ],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "session.read",
+      "engine_params": [
+        {
+          "key": "items",
+          "from": "items",
+          "optional": false
+        }
+      ],
+      "passthrough": null,
+      "host_effects": []
     }
   ]
 }

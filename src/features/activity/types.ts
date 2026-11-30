@@ -338,6 +338,8 @@ export interface TurnTimeline {
   errorRetryable?: boolean
   /** Procedencia del turno (peer / reenvío); `undefined` = petición del usuario. */
   origin?: MessageOrigin | null
+  /** El `seq` de su evento final en la conversación: hasta ahí se lee (E5). */
+  terminalSeq?: number
 }
 
 export interface TurnTimelineState {

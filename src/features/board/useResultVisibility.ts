@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef } from 'react'
 import { useWindowAttention } from '../../hooks/useWindowAttention'
 import { useBoardAttentionStore } from '../../stores/boardAttention'
+import { readUpTo } from '../notifications/readMarks'
 
 export const RESULT_READ_DWELL_MS = 500
 /**
@@ -70,6 +71,7 @@ export function useResultVisibility(turnId: string, enabled: boolean) {
   const receipt = useBoardAttentionStore((state) => (sessionId ? state.sessions[sessionId]?.turns[turnId] : undefined))
   const markSeenThrough = useBoardAttentionStore((state) => state.markSeenThrough)
   const away = receipt?.away === true
+  const seq = receipt?.seq
   const shouldTrack = enabled && sessionId !== null && surfaceVisible && attention.attended && receipt?.state === 'unread'
 
   useEffect(() => {
@@ -84,7 +86,11 @@ export function useResultVisibility(turnId: string, enabled: boolean) {
     const modalOpen = () => document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"]') !== null
     const mark = () => {
       clear()
-      if (document.visibilityState !== 'hidden' && !modalOpen()) markSeenThrough(sessionId, turnId)
+      if (document.visibilityState !== 'hidden' && !modalOpen()) {
+        markSeenThrough(sessionId, turnId)
+        // En un entorno con marcas, queda leído en todas las ventanas (E5).
+        if (seq !== undefined) readUpTo([{ sessionId, seq }])
+      }
     }
     // Al volver a la ventana: cualquier gesto con el resultado a la vista lo da por visto.
     const onActivity = () => {
@@ -107,7 +113,7 @@ export function useResultVisibility(turnId: string, enabled: boolean) {
       if (away) for (const name of ACTIVITY_EVENTS) window.removeEventListener(name, onActivity)
       clear()
     }
-  }, [shouldTrack, sessionId, turnId, away, markSeenThrough])
+  }, [shouldTrack, sessionId, turnId, away, seq, markSeenThrough])
 
   return ref
 }

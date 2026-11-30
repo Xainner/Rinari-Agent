@@ -183,6 +183,8 @@ export interface TimelineTurn {
   items: TimelineEvent[];
   final_response: string;
   terminal?: Record<string, unknown>;
+  /** El `seq` de su evento final: hasta ahí se lee su resultado (E5). */
+  terminal_seq?: number;
   origin?: MessageOrigin | null;
 }
 
@@ -2289,6 +2291,12 @@ export const engineApi = {
    */
   approvalList: (engine?: string) =>
     platform().command<{ approvals: Array<Record<string, unknown>> }>("approval_list", {}, engine ? { engine } : undefined),
+  /**
+   * Lee conversaciones de un entorno hasta su `seq` (plan «Entornos», E5).
+   * Va siempre con `engine`: los ids viajan dentro de `items`.
+   */
+  sessionRead: (items: Array<{ session_id: string; seq: number }>, engine: string) =>
+    platform().command<{ items: unknown[] }>("session_read", { items }, { engine }),
 
   projectRecents: async (limit?: number, engine?: string) => {
     const target = engine ?? contextEngine()

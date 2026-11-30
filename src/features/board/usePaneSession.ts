@@ -18,6 +18,7 @@ import {
 } from '../engine/sessionSelectors'
 import { unreadResultCount, unreadTurnIds, useBoardAttentionStore } from '../../stores/boardAttention'
 import { useProjectRootWatch } from '../projects/useProjectRootWatch'
+import { readAllUnread } from '../notifications/readMarks'
 import { usePendingQuestions } from '../questions/usePendingQuestions'
 import { selectReasoning, useSessionUiStore } from '../../stores/sessionUi'
 import type { PrepareSessionResult } from '../engine/useSessionList'
@@ -176,6 +177,7 @@ export function usePaneSession(sessionId: string): PaneSession {
   const markAllSeen = useCallback(() => {
     const ids = unreadTurnIds(useBoardAttentionStore.getState().sessions[sessionId])
     if (ids.length > 0) markSessionResultsSeen(sessionId, ids)
+    readAllUnread([sessionId])
   }, [markSessionResultsSeen, sessionId])
 
   return useMemo<PaneSession>(() => ({

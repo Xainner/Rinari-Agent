@@ -281,6 +281,7 @@ export const COMMAND_MAP: Record<string, CommandTranslation> = {
   "session_permission_get": {"method":"session.permission.get","params":[{"key":"ref","from":"reference","optional":false}]},
   "session_permission_set": {"method":"session.permission.set","params":[{"key":"ref","from":"reference","optional":false},{"key":"permission_profile","from":"permission_profile","optional":false}]},
   "session_pin": {"method":"session.pin","params":[{"key":"ref","from":"reference","optional":false},{"key":"pinned","from":"pinned","optional":false}]},
+  "session_read": {"method":"session.read","params":[{"key":"items","from":"items","optional":false}]},
   "session_rename": {"method":"session.rename","params":[{"key":"ref","from":"reference","optional":false},{"key":"title","from":"title","optional":false}]},
   "session_restore": {"method":"session.restore","params":[{"key":"ref","from":"reference","optional":false}]},
   "session_resume_arm": {"method":"session.resume.arm","params":[{"key":"session_id","from":"sessionId","optional":false},{"key":"resets_at","from":"resets_at","optional":true}]},

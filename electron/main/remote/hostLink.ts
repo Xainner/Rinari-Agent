@@ -204,8 +204,9 @@ export class HostLink {
   serverInfo(): OutsideServer | null {
     if (!this.target || !this.server) return null
     const online = this.state === 'online'
-    // Sin la conexión, o sin ofrecer este equipo (D11), no hay adónde mandar un encargo.
-    const environments = this.offered ? this.server.environments.map((item) => ({ ...item, online: item.online && online })) : []
+    // Sin la conexión no hay adónde mandar un encargo. Sin ofrecer este equipo
+    // (D11) puede pedirlos igual; lo que no hace es recibirlos.
+    const environments = this.server.environments.map((item) => ({ ...item, online: item.online && online }))
     return { ...this.server, online, environments }
   }
 

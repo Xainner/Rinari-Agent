@@ -337,10 +337,11 @@ describe('HostLink', () => {
     const socket = sockets.at(-1) as GatewaySocket
     socket.open()
     expect(socket.sent[0]).toEqual({ type: 'register', hello: hello(), offered: false })
-    socket.frame({ type: 'registered', verdict: 'same', server: { name: 'Mi servidor', channels: ['telegram'] } })
+    socket.frame({ type: 'registered', verdict: 'same', server: { name: 'Mi servidor', channels: ['telegram'], environments: [{ id: 'env-srv', name: 'Mi servidor', online: true }] } })
     expect(link.status()).toEqual({ state: 'off', remote: null, windows: [], detail: null })
-    // Its Engine can still deliver through that server, but sends it no errand (D11).
-    expect(onServer).toHaveBeenLastCalledWith({ name: 'Mi servidor', online: true, channels: ['telegram'], environments: [] })
+    // Its Engine can still deliver through that server and ask it for errands;
+    // the server sends it none (D11).
+    expect(onServer).toHaveBeenLastCalledWith({ name: 'Mi servidor', online: true, channels: ['telegram'], environments: [{ id: 'env-srv', name: 'Mi servidor', online: true }] })
     // Offering it registers again, now offered.
     link.enable({ remote: 'srv', server: 'https://rinari.example.test', token: 'tok' }, true)
     const offered = sockets.at(-1) as GatewaySocket

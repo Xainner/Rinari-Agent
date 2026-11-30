@@ -25,6 +25,7 @@ function fakeWindow(state: { visible: boolean; minimized: boolean }) {
     },
     setOpacity: (value) => calls.push(`opacity:${value}`),
     setSkipTaskbar: (value) => calls.push(`skipTaskbar:${value}`),
+    setIgnoreMouseEvents: (value) => calls.push(`ignoreMouse:${value}`),
     on: (event, listener) => {
       ;(listeners[event] ??= []).push(listener)
     },
@@ -68,10 +69,11 @@ describe('HiddenWake', () => {
     const clock = fakeTimers()
     const wake = new HiddenWake(window, clock.timers)
     wake.wake()
-    expect(calls).toEqual(['skipTaskbar:true', 'opacity:0', 'showInactive'])
+    // It lets the mouse through before it is shown: it lands on top of other windows.
+    expect(calls).toEqual(['skipTaskbar:true', 'opacity:0', 'ignoreMouse:true', 'showInactive'])
     expect(wake.waking).toBe(true)
     clock.advance(WAKE_MS)
-    expect(calls.slice(3)).toEqual(['hide', 'opacity:1', 'skipTaskbar:false'])
+    expect(calls.slice(4)).toEqual(['hide', 'ignoreMouse:false', 'opacity:1', 'skipTaskbar:false'])
     expect(wake.waking).toBe(false)
   })
 
@@ -96,11 +98,11 @@ describe('HiddenWake', () => {
     const clock = fakeTimers()
     const wake = new HiddenWake(window, clock.timers)
     wake.wake()
-    expect(calls).toEqual(['opacity:0', 'showInactive'])
+    expect(calls).toEqual(['opacity:0', 'ignoreMouse:true', 'showInactive'])
     clock.advance(WAKE_MS)
-    expect(calls.slice(2)).toEqual(['minimize'])
+    expect(calls.slice(3)).toEqual(['minimize', 'ignoreMouse:false'])
     emit('restore')
-    expect(calls.slice(3)).toEqual(['opacity:1'])
+    expect(calls.slice(5)).toEqual(['opacity:1'])
   })
 
   it('stays visible when someone brings the window up meanwhile', () => {
@@ -109,7 +111,7 @@ describe('HiddenWake', () => {
     const wake = new HiddenWake(window, clock.timers)
     wake.wake()
     emit('focus')
-    expect(calls.slice(3)).toEqual(['opacity:1', 'skipTaskbar:false'])
+    expect(calls.slice(4)).toEqual(['ignoreMouse:false', 'opacity:1', 'skipTaskbar:false'])
     clock.advance(WAKE_MS)
     expect(calls).not.toContain('hide')
   })

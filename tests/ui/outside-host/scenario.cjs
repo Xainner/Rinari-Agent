@@ -8,12 +8,15 @@
 //   4. Una subida desde fuera queda en la carpeta de subidas de esta app.
 //   5. Con la ventana oculta, Rinari navega, hace clic y captura (R10); la
 //      captura se lee por rangos a través del Gateway y no sale en blanco.
+//      Mientras la ventana se muestra sin verse para el primer cuadro, un
+//      clic físico donde estaba Rinari llega a la ventana de debajo.
 //   6. «Cortar» cierra la ventana de fuera y el servidor la ve sin conexión.
 // Sin Gateway queda la parte de la app: el interruptor y su estado.
 const assert = require('node:assert/strict')
+const { spawn } = require('node:child_process')
 const { existsSync, readFileSync } = require('node:fs')
 const { join } = require('node:path')
-const { nativeImage } = require('electron')
+const { BrowserWindow, nativeImage, screen } = require('electron')
 const { click, clickText, delay, evaluate, input, menuShortcut, report, scenario, screenshot, useLocalModel, wait, ui } = require('../harness.cjs')
 
 const gatewayFile = join(ui.data, 'gateway.json')
@@ -26,6 +29,50 @@ async function openServers() {
   await menuShortcut('settings', 'CmdOrCtrl+,')
   await clickText('Entornos', 'nav button')
   await wait(`Boolean(document.querySelector('[data-testid="outside-settings"]'))`)
+}
+
+/**
+ * Clics físicos del sistema con PowerShell ya preparado (`clicker.ps1`): la
+ * aparición del primer cuadro dura menos de un segundo, y compilar el tipo de
+ * C# en cada clic llegaría tarde. `sendInputEvent` no sirve aquí: va directo a
+ * un webContents y se salta el orden de las ventanas.
+ */
+function physicalClicker() {
+  const child = spawn(
+    'powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(__dirname, 'clicker.ps1')],
+    { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true },
+  )
+  let buffer = ''
+  const waiters = []
+  child.stdout.on('data', (chunk) => {
+    buffer += chunk.toString()
+    for (let index = buffer.indexOf('\n'); index >= 0; index = buffer.indexOf('\n')) {
+      const line = buffer.slice(0, index).trim()
+      buffer = buffer.slice(index + 1)
+      waiters.shift()?.(line)
+    }
+  })
+  const nextLine = (label, ms = 30_000) =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`clicker: ${label} timed out`)), ms)
+      waiters.push((line) => {
+        clearTimeout(timer)
+        resolve(line)
+      })
+    })
+  return {
+    ready: nextLine('ready'),
+    click(x, y) {
+      const done = nextLine('click', 5_000)
+      child.stdin.write(`${x} ${y}\n`)
+      return done
+    },
+    close() {
+      child.stdin.end()
+      child.kill()
+    },
+  }
 }
 
 async function panelCookie() {
@@ -196,8 +243,46 @@ async function exercise() {
   // RINARI_UI_OUTSIDE_WINDOW=minimize, minimizada; con =visible, a la vista
   // (el control: si falla también así, el problema no es la ventana oculta).
   const away = process.env.RINARI_UI_OUTSIDE_WINDOW ?? 'hide'
+  // Mostrarla para el primer cuadro la sube encima de las demás: en ese rato
+  // tiene que dejar pasar el ratón. Una ventana de prueba fija encima cubre la
+  // zona de Rinari (así un clic nunca cae en otra app del equipo), y Rinari
+  // también se fija encima para que su aparición quede sobre ella.
+  const rect = ui.win.isMaximized() ? screen.getDisplayMatching(ui.win.getBounds()).workArea : ui.win.getBounds()
+  const point = { x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) }
+  let below = null
+  let clicker = null
+  let ghost = null
+  let ghostClick = null
+  let watcher = null
+  if (away !== 'visible') {
+    await ui.win.webContents.executeJavaScript(`window.__outsideHits = 0; addEventListener('mousedown', () => window.__outsideHits++, true); true`)
+    clicker = physicalClicker()
+    await clicker.ready
+  }
   if (away === 'hide') ui.win.hide()
   else if (away === 'minimize') ui.win.minimize()
+  if (away !== 'visible') {
+    below = new BrowserWindow({
+      ...rect,
+      show: false,
+      frame: false,
+      alwaysOnTop: true,
+      skipTaskbar: true,
+      focusable: false,
+      backgroundColor: '#20303a',
+      webPreferences: { partition: 'outside-host-below' },
+    })
+    await below.loadURL(`data:text/html,${encodeURIComponent('<body style="margin:0;height:100vh"></body>')}`)
+    // Por `executeJavaScript`, como en la ventana de Rinari: no depende de la política de scripts de la página.
+    await below.webContents.executeJavaScript(`window.hits = 0; addEventListener('mousedown', () => window.hits++, true); true`)
+    below.showInactive()
+    ui.win.setAlwaysOnTop(true)
+    watcher = setInterval(() => {
+      if (ghost || !ui.win.isVisible()) return
+      ghost = { opacity: ui.win.getOpacity(), bounds: ui.win.getBounds() }
+      ghostClick = clicker.click(point.x, point.y)
+    }, 10)
+  }
   await delay(1500)
   const mark = win.frames.length
   await win.call('session.turn.start', { session_id: sessionId, message: 'NAVEGA' })
@@ -218,6 +303,30 @@ async function exercise() {
       approved.add(frame.payload.approval_id)
       await win.call('approval.resolve', { approval_id: frame.payload.approval_id, decision: 'allow_once' })
     }
+  }
+  if (watcher) {
+    clearInterval(watcher)
+    const clicked = ghostClick ? await ghostClick.catch((error) => String(error)) : null
+    const belowHits = await below.webContents.executeJavaScript('window.hits')
+    const rinariHits = await ui.win.webContents.executeJavaScript('window.__outsideHits')
+    const handle = (window) => window.getNativeWindowHandle().readBigUInt64LE(0).toString()
+    const where = {
+      clicked,
+      below: { handle: handle(below), bounds: below.getBounds(), visible: below.isVisible(), onTop: below.isAlwaysOnTop() },
+      rinari: { handle: handle(ui.win), pid: process.pid },
+      ghost,
+      point,
+      belowHits,
+      rinariHits,
+    }
+    below.destroy()
+    ui.win.setAlwaysOnTop(false)
+    clicker.close()
+    assert.ok(ghost, 'the window was shown for a first frame during the hidden browser turn')
+    assert.equal(ghost.opacity, 0, `shown without being seen: ${JSON.stringify(ghost)}`)
+    assert.match(String(clicked), /^clicked /, `the physical click ran: ${JSON.stringify(where)}`)
+    assert.equal(rinariHits, 0, `the invisible window let the click through: ${JSON.stringify(where)}`)
+    assert.equal(belowHits, 1, `the click reached the window under it: ${JSON.stringify(where)}`)
   }
   // Al terminar sigue como la dejaron: oculta o minimizada.
   if (away === 'hide') assert.equal(ui.win.isVisible(), false, 'the window stayed hidden during the browser turn')

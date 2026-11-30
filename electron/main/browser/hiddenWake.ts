@@ -10,7 +10,9 @@
  *
  * Para ese primer cuadro la ventana se muestra un instante sin verse
  * (opacidad 0), sin activarse y, si estaba en la bandeja, sin botón en la
- * barra de tareas; luego vuelve a como estaba. Quien la trae al frente
+ * barra de tareas; luego vuelve a como estaba. Mostrarla la sube por encima
+ * de las demás, así que en ese rato deja pasar el ratón: quien usa el equipo
+ * no pierde un clic en una ventana que no ve. Quien la trae al frente
  * mientras tanto (la bandeja, una notificación) la recibe visible y no se
  * vuelve a esconder. Sin foco, la interfaz no da nada por visto en ese rato.
  */
@@ -29,6 +31,7 @@ export interface WakeWindow {
   minimize(): void
   setOpacity(opacity: number): void
   setSkipTaskbar(skip: boolean): void
+  setIgnoreMouseEvents(ignore: boolean): void
   on(event: 'focus' | 'restore', listener: () => void): unknown
 }
 
@@ -75,6 +78,7 @@ export class HiddenWake {
     this.active = { minimized, startedAt: this.timers.now() }
     if (!minimized) window.setSkipTaskbar(true)
     window.setOpacity(0)
+    window.setIgnoreMouseEvents(true)
     window.showInactive()
     this.schedule()
   }
@@ -110,10 +114,12 @@ export class HiddenWake {
       // Minimizar anima la ventana hacia la barra: con opacidad 0 no se ve, y
       // se repone cuando alguien la restaura.
       window.minimize()
+      window.setIgnoreMouseEvents(false)
       this.faded = true
       return
     }
     if (back) window.hide()
+    window.setIgnoreMouseEvents(false)
     window.setOpacity(1)
     if (!active.minimized) window.setSkipTaskbar(false)
   }

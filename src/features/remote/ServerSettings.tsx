@@ -47,9 +47,30 @@ export default function ServerSettings() {
 
   useEffect(() => {
     load()
-    // El estado de la conexión cambia solo (conectando, reconectando).
+    // El estado de la conexión cambia solo (conectando, reconectando): cada
+    // aviso de un entorno se pinta al momento y el repaso es el respaldo.
     const timer = setInterval(load, 3000)
-    return () => clearInterval(timer)
+    let alive = true
+    let stop: (() => void) | null = null
+    void platform()
+      .events.onEnvironmentStatus((next) => {
+        const engine = next.engine ?? LOCAL
+        if (engine === LOCAL) setStatus(next)
+        setView((current) => current && {
+          ...current,
+          statuses: [...(current.statuses ?? []).filter((item) => (item.engine ?? LOCAL) !== engine), next as NonNullable<EnginesView['statuses']>[number]],
+        })
+      })
+      .then((unsubscribe) => {
+        if (alive) stop = unsubscribe
+        else unsubscribe()
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+      clearInterval(timer)
+      stop?.()
+    }
   }, [load])
 
   async function use(id: string) {

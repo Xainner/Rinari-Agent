@@ -124,3 +124,24 @@ it('shows why the list could not be read and retries on demand', async () => {
   await screen.findByRole('list', { name: 'Entornos' })
   expect(screen.queryByRole('alert')).toBeNull()
 })
+
+it('paints a server that connects as soon as main says so', async () => {
+  const bridge = createTestBridge()
+  const remote = {
+    id: '00000000-0000-4000-8000-000000000007',
+    name: 'rinari.example.test',
+    server: 'https://rinari.example.test',
+    device_id: 'dev_7',
+    paired_at: '2026-11-06T00:00:00.000Z',
+  }
+  bridge.engineTargets = { active: 'local', remotes: [remote] }
+  const connecting = { ...bridge.engineStatus, engine: remote.id, state: 'starting' as const, remote: { id: remote.id, name: remote.name, server: remote.server } }
+  bridge.remoteStatuses[remote.id] = connecting
+  setPlatformForTests(bridge)
+  view()
+  const list = await screen.findByRole('list', { name: 'Entornos' })
+  const row = () => within(list).getByText('rinari.example.test').closest('li') as HTMLElement
+  await waitFor(() => expect(within(row()).getByRole('status').textContent).toBe('Conectando…'))
+  bridge.emitEngineStatus({ ...connecting, state: 'ready' })
+  await waitFor(() => expect(within(row()).getByRole('status').textContent).toBe('Conectado'))
+})

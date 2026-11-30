@@ -1078,6 +1078,7 @@ export const en: Record<I18nKey, string> = {
   'outside.log.closed': '{label} disconnected',
   'outside.log.message': '{label} wrote in a conversation',
   'outside.window.desktop': 'desktop',
+  'outside.window.channels': 'server chats',
   'outside.window.mobile': 'phone',
   'outside.window.web': 'web',
   'outside.window.telegram': 'Telegram',

@@ -41,6 +41,8 @@ export interface HostDispatchOptions {
 }
 
 export const TURN_ENDS = new Set(['turn.completed', 'turn.failed', 'turn.cancelled', 'turn.stopped'])
+/** La ventana del puente de canales del servidor (plan «Entornos», E4). */
+export const CHANNELS_WINDOW = 'channels'
 const DELTA = 'model.content.delta'
 export const DELTA_FLUSH_MS = 200
 
@@ -243,8 +245,12 @@ export class HostDispatch {
     }
     const watching: string[] = []
     const behind: string[] = []
+    // Una entrega al dueño («mándalo a Telegram») sale por los chats del servidor,
+    // de la conversación que sea: la ventana del puente la recibe aunque no la vigile.
+    const toOwner = frame.event === 'channel.requested' && record(frame.payload)?.binding_id === 'owner'
     for (const window of this.windowsById.values()) {
-      if (window.sessions === null || window.sessions.has(summary.sessionId)) {
+      const forChannels = toOwner && window.via.window === CHANNELS_WINDOW
+      if (window.sessions === null || window.sessions.has(summary.sessionId) || forChannels) {
         watching.push(window.id)
         continue
       }

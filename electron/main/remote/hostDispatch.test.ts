@@ -104,6 +104,20 @@ describe('HostDispatch', () => {
     expect(sent.map((frame) => (frame.frame as { payload: { delta: string } }).payload.delta)).toEqual(['uno', 'dos'])
   })
 
+  it('sends a delivery to the owner to the server chats window, whatever it watches', () => {
+    const { sent, dispatch } = setup()
+    dispatch.open('bridge', { window: 'channels' }, new Set(['s-chat']))
+    dispatch.open('phone', { window: 'mobile' }, new Set(['s-other']))
+    const owner = ev('channel.requested', { session_id: 's-app', binding_id: 'owner', request_id: 'r1' })
+    dispatch.event(owner)
+    expect(sent[0]).toEqual({ type: 'event', to: ['bridge'], frame: owner })
+    // A chat's own call of another conversation is not the bridge's.
+    sent.length = 0
+    const chat = ev('channel.requested', { session_id: 's-app', binding_id: 'telegram:1', request_id: 'r2' })
+    dispatch.event(chat)
+    expect(sent.every((frame) => frame.frame !== chat)).toBe(true)
+  })
+
   it('forgets every window when the connection resets', () => {
     const { dispatch } = setup()
     dispatch.open('a', { window: 'mobile' }, null)

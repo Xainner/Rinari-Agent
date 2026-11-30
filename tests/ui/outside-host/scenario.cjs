@@ -212,6 +212,17 @@ async function exercise() {
   const win = remoteWindow(token, environment)
   const hello = await win.next((frame) => frame.type === 'hello', 'hello')
   assert.equal(hello.environment?.id, environment, 'the window talks to this computer')
+  // E4: the Rinari of this computer knows the server it is offered through and
+  // its chats (host.declare), so a conversation here can deliver through them.
+  let declared = null
+  for (let tries = 0; tries < 50 && declared?.host?.server?.online !== true; tries++) {
+    declared = await win.call('environment.get', {})
+    if (declared?.host?.server?.online !== true) await delay(200)
+  }
+  assert.equal(declared?.host?.kind, 'desktop', `declared host: ${JSON.stringify(declared?.host)}`)
+  assert.equal(declared.host.server?.online, true, `the server is connected: ${JSON.stringify(declared.host)}`)
+  assert.ok(declared.host.server.name, 'the server says its name')
+  assert.ok(Array.isArray(declared.host.server.channels), 'and its chats')
   await wait(`Boolean(document.querySelector('[data-testid="outside-indicator"]')?.innerText.includes('Portátil'))`, 30_000)
   await wait(`document.querySelector('[data-testid="outside-windows"]')?.innerText.includes('Portátil')`)
   await screenshot('in-use')

@@ -15,7 +15,7 @@
 import type { OutsideLinkStatus, OutsideState, OutsideUse } from '../../shared/contracts'
 import type { EnvironmentIdentity, Hello } from '../../shared/protocol'
 import type { SocketFactory, SocketLike } from '../engine/WebSocketTransport'
-import { HostDispatch, TURN_ENDS, toSessions, toVia, type WindowVia } from './hostDispatch'
+import { CHANNELS_WINDOW, HostDispatch, TURN_ENDS, toSessions, toVia, type RemoteWindow, type WindowVia } from './hostDispatch'
 import { HostFileError, type HostFiles } from './hostFiles'
 
 /** Cierres del Gateway en la conexión de host. */
@@ -44,6 +44,26 @@ export interface HostLinkTarget {
   token: string
 }
 
+/** El servidor por el que se ofrece este equipo, para `host.declare` de su Engine (E4). */
+export interface OutsideServer {
+  name: string
+  online: boolean
+  /** Los chats del dueño que tiene ese servidor: el Engine entrega por ellos. */
+  channels: string[]
+}
+
+function serverCard(value: unknown): { name: string; channels: string[] } | null {
+  const raw = value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
+  if (!raw || typeof raw.name !== 'string' || !raw.name.trim()) return null
+  const channels = Array.isArray(raw.channels) ? raw.channels.filter((item): item is string => typeof item === 'string' && item !== '') : []
+  return { name: raw.name.trim().slice(0, 120), channels: [...new Set(channels)].sort() }
+}
+
+/** La ventana del puente se abre siempre; cuenta como uso solo con chats atados aquí. */
+function inUse(window: RemoteWindow): boolean {
+  return window.via.window !== CHANNELS_WINDOW || window.sessions === null || window.sessions.size > 0
+}
+
 export interface HostLinkDeps {
   socket: SocketFactory
   /** El `hello` del Engine de este equipo, con su identidad actual; `null` si no está listo. */
@@ -54,6 +74,8 @@ export interface HostLinkDeps {
   files: HostFiles
   onStatus(status: OutsideLinkStatus): void
   onUse(entry: OutsideUse): void
+  /** El servidor (o nada) cambió: el Engine de este equipo lo sabe por `host.declare`. */
+  onServer?(server: OutsideServer | null): void
   log(level: 'info' | 'warn', message: string): void
   now?: () => Date
   setTimer?: (callback: () => void, ms: number) => unknown
@@ -102,8 +124,18 @@ export class HostLink {
   private renewed = false
   /** El id con el que se registró la conexión viva. */
   private registeredId: string | null = null
+  /**
+   * Si además de vinculada se ofrece este equipo (D11). Sin ofrecerlo, la
+   * conexión solo sirve para entregar a los chats del dueño por ese servidor:
+   * no es un entorno y fuera se ve «apagado».
+   */
+  private offered = true
   private retryDelay = RETRY_MIN_MS
   private retryTimer: unknown = null
+  /** Lo que el servidor dijo de sí mismo al registrarse (`registered.server`). */
+  private server: { name: string; channels: string[] } | null = null
+  /** Lo último que se contó con `onServer`; nunca ofrecido, no se cuenta nada. */
+  private reportedServer = 'null'
   private readonly dispatch: HostDispatch
   private readonly setTimer: (callback: () => void, ms: number) => unknown
   private readonly clearTimer: (handle: unknown) => void
@@ -122,10 +154,11 @@ export class HostLink {
   }
 
   status(): OutsideLinkStatus {
+    if (!this.offered) return { state: 'off', remote: null, windows: [], detail: null }
     return {
       state: this.state,
       remote: this.target?.remote ?? null,
-      windows: this.dispatch.windows().map((window) => ({
+      windows: this.dispatch.windows().filter(inUse).map((window) => ({
         id: window.id,
         label: window.via.label || window.via.device || window.via.window,
         window: window.via.window,
@@ -138,12 +171,32 @@ export class HostLink {
     this.state = state
     this.detail = detail
     this.deps.onStatus(this.status())
+    this.reportServer()
   }
 
-  /** Ofrece este equipo por `target`. Si ya se ofrecía por otro, cambia. */
-  enable(target: HostLinkTarget): void {
-    const same = this.target && this.target.remote === target.remote && this.target.server === target.server
+  /** El servidor por el que se ofrece este equipo, y si está conectado ahora; `null` sin ofrecerlo. */
+  serverInfo(): OutsideServer | null {
+    if (!this.target || !this.server) return null
+    return { ...this.server, online: this.state === 'online' }
+  }
+
+  private reportServer(): void {
+    const info = this.serverInfo()
+    const key = JSON.stringify(info)
+    if (key === this.reportedServer) return
+    this.reportedServer = key
+    this.deps.onServer?.(info)
+  }
+
+  /**
+   * Se vincula con `target`; con `offered`, además ofrece este equipo. Si ya
+   * estaba con otro servidor, o cambia lo de ofrecerlo, se registra otra vez.
+   */
+  enable(target: HostLinkTarget, offered = true): void {
+    const same =
+      this.target && this.target.remote === target.remote && this.target.server === target.server && this.offered === offered
     this.target = target
+    this.offered = offered
     if (same && (this.state === 'online' || this.state === 'connecting')) return
     this.renewed = false
     this.retryDelay = RETRY_MIN_MS
@@ -153,6 +206,7 @@ export class HostLink {
   /** «Cortar» o apagar el interruptor: se cierra y no vuelve. */
   disable(): void {
     this.target = null
+    this.server = null
     this.drop(1000, 'turned off')
     this.setState('off')
   }
@@ -263,7 +317,7 @@ export class HostLink {
     socket.addEventListener('open', () => {
       if (generation !== this.generation) return
       this.registeredId = hello.environment?.id ?? null
-      this.sendRaw({ type: 'register', hello })
+      this.sendRaw({ type: 'register', hello, offered: this.offered })
     })
     socket.addEventListener('message', (event) => {
       if (generation !== this.generation) return
@@ -391,8 +445,15 @@ export class HostLink {
     if (kind === 'registered') {
       this.renewed = false
       this.retryDelay = RETRY_MIN_MS
+      this.server = serverCard(frame.server) ?? this.server
       this.setState('online')
       this.deps.log('info', `outside: registered (${String(frame.verdict ?? 'ok')})`)
+      return
+    }
+    if (kind === 'server.changed') {
+      const server = serverCard(frame.server)
+      if (server) this.server = server
+      this.reportServer()
       return
     }
     if (kind === 'window.open') {
@@ -400,19 +461,21 @@ export class HostLink {
       if (!id) return
       const via = toVia(frame.via)
       this.dispatch.open(id, via, toSessions(frame.sessions))
-      this.use('opened', via)
+      // El puente de canales vuelve a abrirse con cada conexión: no es un uso.
+      if (via.window !== CHANNELS_WINDOW) this.use('opened', via)
       this.deps.onStatus(this.status())
       return
     }
     if (kind === 'window.update') {
       this.dispatch.update(String(frame.window ?? ''), toSessions(frame.sessions))
+      this.deps.onStatus(this.status())
       return
     }
     if (kind === 'window.close') {
       const id = String(frame.window ?? '')
       const window = this.dispatch.get(id)
       this.dispatch.close(id)
-      if (window) this.use('closed', window.via)
+      if (window && window.via.window !== CHANNELS_WINDOW) this.use('closed', window.via)
       this.deps.onStatus(this.status())
       return
     }

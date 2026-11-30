@@ -41,6 +41,15 @@ jobs:
           repository: Xainner/Rinari-CLI
           ref: ${{ steps.engine-pin.outputs.sha }}
           path: Rinari-CLI
+          fetch-depth: 0
+      # A work branch may pin an Engine commit of a CLI work branch (plan
+      # «Entornos», feat/entornos); a release never ships one (R35).
+      - name: Pinned Engine is on Rinari-CLI main
+        shell: pwsh
+        run: |
+          git -C Rinari-CLI fetch --quiet origin main
+          git -C Rinari-CLI merge-base --is-ancestor "${{ steps.engine-pin.outputs.sha }}" origin/main
+          if ($LASTEXITCODE -ne 0) { throw 'The pinned Engine is not on Rinari-CLI main: pin a commit of main before releasing' }
       - run: npm ci
       - run: npm ci --prefix installer/setup
       - name: Build unsigned Electron release candidate

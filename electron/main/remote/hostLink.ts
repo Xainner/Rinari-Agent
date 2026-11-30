@@ -124,6 +124,12 @@ export class HostLink {
   private renewed = false
   /** El id con el que se registró la conexión viva. */
   private registeredId: string | null = null
+  /**
+   * Si además de vinculada se ofrece este equipo (D11). Sin ofrecerlo, la
+   * conexión solo sirve para entregar a los chats del dueño por ese servidor:
+   * no es un entorno y fuera se ve «apagado».
+   */
+  private offered = true
   private retryDelay = RETRY_MIN_MS
   private retryTimer: unknown = null
   /** Lo que el servidor dijo de sí mismo al registrarse (`registered.server`). */
@@ -148,6 +154,7 @@ export class HostLink {
   }
 
   status(): OutsideLinkStatus {
+    if (!this.offered) return { state: 'off', remote: null, windows: [], detail: null }
     return {
       state: this.state,
       remote: this.target?.remote ?? null,
@@ -181,10 +188,15 @@ export class HostLink {
     this.deps.onServer?.(info)
   }
 
-  /** Ofrece este equipo por `target`. Si ya se ofrecía por otro, cambia. */
-  enable(target: HostLinkTarget): void {
-    const same = this.target && this.target.remote === target.remote && this.target.server === target.server
+  /**
+   * Se vincula con `target`; con `offered`, además ofrece este equipo. Si ya
+   * estaba con otro servidor, o cambia lo de ofrecerlo, se registra otra vez.
+   */
+  enable(target: HostLinkTarget, offered = true): void {
+    const same =
+      this.target && this.target.remote === target.remote && this.target.server === target.server && this.offered === offered
     this.target = target
+    this.offered = offered
     if (same && (this.state === 'online' || this.state === 'connecting')) return
     this.renewed = false
     this.retryDelay = RETRY_MIN_MS
@@ -305,7 +317,7 @@ export class HostLink {
     socket.addEventListener('open', () => {
       if (generation !== this.generation) return
       this.registeredId = hello.environment?.id ?? null
-      this.sendRaw({ type: 'register', hello })
+      this.sendRaw({ type: 'register', hello, offered: this.offered })
     })
     socket.addEventListener('message', (event) => {
       if (generation !== this.generation) return

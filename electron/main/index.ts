@@ -633,14 +633,30 @@ const hostLink: HostLink | null = new HostLink({
   log: (level, message) => diagnostics.log(level, message),
 })
 
-/** Lo que dice el ajuste: ofrecer este equipo por ese servidor, o nada. */
+/**
+ * El servidor por el que este equipo entrega a los chats del dueño cuando no
+ * se ofrece (D11): el entorno activo si es un servidor; si no, el primero
+ * emparejado.
+ */
+function linkedTarget(): EngineTarget | null {
+  const view = engineTargets.view()
+  const id = view.remotes.some((remote) => remote.id === view.active) ? view.active : view.remotes[0]?.id
+  return id ? engineTargets.targetFor(id) : null
+}
+
+/**
+ * Lo que dice el ajuste: ofrecer este equipo por ese servidor. Sin ofrecerlo,
+ * con un servidor emparejado igual se vincula, para que «mándalo a Telegram»
+ * funcione (D11).
+ */
 function applyOutside(): void {
   const settings = engineTargets.outside()
-  const target = settings.remote ? engineTargets.targetFor(settings.remote) : null
-  if (target?.kind === 'remote') hostLink?.enable({ remote: target.id, server: target.server, token: target.token })
+  const offered = settings.remote ? engineTargets.targetFor(settings.remote) : null
+  const target = offered?.kind === 'remote' ? offered : linkedTarget()
+  if (target?.kind === 'remote') hostLink?.enable({ remote: target.id, server: target.server, token: target.token }, offered?.kind === 'remote')
   else hostLink?.disable()
   // El navegador sigue funcionando con la ventana oculta mientras se ofrezca (R10).
-  browserRegistry?.keepPainting(target?.kind === 'remote')
+  browserRegistry?.keepPainting(offered?.kind === 'remote')
   updateKeepAwake()
 }
 
@@ -1119,6 +1135,7 @@ function buildServices(): HostServices {
         // Un entorno más en el grupo: se conecta ya, junto a los demás.
         diagnostics.log('info', 'environment paired: connecting')
         await syncPool()
+        applyOutside() // vinculado: ya puede entregar a sus chats (D11)
         return remote
       },
       use: async (id) => {
@@ -1129,6 +1146,8 @@ function buildServices(): HostServices {
           throw remoteError(error)
         }
         // Solo el entorno propuesto para conversaciones nuevas: nadie se desconecta.
+        // Sin ofrecer el equipo, se entrega por el servidor activo (D11).
+        applyOutside()
         return { ...view, pcs: pcEnvironments.views(), statuses: engines.statuses() }
       },
       forget: async (id) => {

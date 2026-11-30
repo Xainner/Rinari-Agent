@@ -119,7 +119,7 @@ describe('HostLink', () => {
     expect(hostSocketUrl('https://rinari.example.test')).toBe('wss://rinari.example.test/remote/v1/host')
     expect(socket.url).toBe('wss://rinari.example.test/remote/v1/host')
     expect(socket.headers).toEqual({ authorization: 'Bearer tok' })
-    expect(socket.sent[0]).toEqual({ type: 'register', hello: hello() })
+    expect(socket.sent[0]).toEqual({ type: 'register', hello: hello(), offered: true })
     expect(link.status()).toMatchObject({ state: 'online', remote: 'srv', windows: [] })
   })
 
@@ -303,6 +303,25 @@ describe('HostLink', () => {
     link.disable()
     expect(onServer).toHaveBeenLastCalledWith(null)
     expect(link.serverInfo()).toBeNull()
+  })
+
+  it('links without offering this computer: it registers so, and outside it reads off', () => {
+    const onServer = vi.fn()
+    const { link, sockets } = setup({ onServer })
+    link.enable({ remote: 'srv', server: 'https://rinari.example.test', token: 'tok' }, false)
+    const socket = sockets.at(-1) as GatewaySocket
+    socket.open()
+    expect(socket.sent[0]).toEqual({ type: 'register', hello: hello(), offered: false })
+    socket.frame({ type: 'registered', verdict: 'same', server: { name: 'Mi servidor', channels: ['telegram'] } })
+    expect(link.status()).toEqual({ state: 'off', remote: null, windows: [], detail: null })
+    // Its Engine can still deliver through that server.
+    expect(onServer).toHaveBeenLastCalledWith({ name: 'Mi servidor', online: true, channels: ['telegram'] })
+    // Offering it registers again, now offered.
+    link.enable({ remote: 'srv', server: 'https://rinari.example.test', token: 'tok' }, true)
+    const offered = sockets.at(-1) as GatewaySocket
+    expect(offered).not.toBe(socket)
+    offered.open()
+    expect(offered.sent[0]).toEqual({ type: 'register', hello: hello(), offered: true })
   })
 
   it('shows the server chats window as a use only while a chat is bound here', () => {

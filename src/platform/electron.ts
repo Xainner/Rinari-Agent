@@ -45,7 +45,7 @@ import type {
   DiagnosticsPreview,
   CommandOptions,
 } from './contract'
-import type { EnginesView, PairServerRequest, RemoteEngine } from '../../electron/shared/contracts'
+import type { EnginesView, OutsidePatch, OutsideView, PairServerRequest, RemoteEngine } from '../../electron/shared/contracts'
 import { LOCAL_ENGINE, engineForCall } from './environments'
 
 /** Superficie que expone el preload. Debe coincidir con `electron/preload`. */
@@ -65,6 +65,9 @@ interface DesktopHostApi {
     pair(request: PairServerRequest): Promise<RemoteEngine>
     use(id: string): Promise<EnginesView>
     forget(id: string): Promise<EnginesView>
+    outside(): Promise<OutsideView>
+    setOutside(patch: OutsidePatch): Promise<OutsideView>
+    onOutside(callback: (view: OutsideView) => void): Unsubscribe
   }
   command<T>(name: string, params?: Record<string, unknown>, engine?: string): Promise<T>
   window: {
@@ -275,6 +278,9 @@ export const electronBridge: DesktopBridge = {
     pair: (request) => required().engines.pair(request),
     use: (id) => required().engines.use(id),
     forget: (id) => required().engines.forget(id),
+    outside: () => required().engines.outside(),
+    setOutside: (patch) => required().engines.setOutside(patch),
+    onOutside: (callback) => ready(required().engines.onOutside(callback)),
   },
 
   handoff: {

@@ -11,7 +11,7 @@
 
 import { locateEngine, EngineNotFound, type EngineCommand } from './engineLocator'
 import { NdjsonTransport, TransportError } from './NdjsonTransport'
-import { CLOSE_UNPAIRED, WebSocketTransport, type SocketFactory } from './WebSocketTransport'
+import { CLOSE_ENVIRONMENT_OFFLINE, CLOSE_UNPAIRED, WebSocketTransport, type SocketFactory } from './WebSocketTransport'
 import type { EngineTarget } from '../remote/engineTargets'
 import type { EngineEvent, Hello } from '../../shared/protocol'
 import type { EngineState, EngineStatus } from '../../shared/contracts'
@@ -276,6 +276,7 @@ export class EngineSupervisor {
       transport = await WebSocketTransport.connect({
         server: target.server,
         token: target.token,
+        environment: target.environment,
         epoch,
         handshakeTimeoutMs: this.options.handshakeTimeoutMs?.(),
         socket: this.options.socket,
@@ -292,8 +293,9 @@ export class EngineSupervisor {
       const error = toCommandError(reason)
       this.setState('failed', error.message)
       // Con varios entornos a la vez (E2), un servidor apagado al abrir la app
-      // vuelve solo cuando responda; uno que revocó este equipo, no.
-      if (error.code !== 'REMOTE_UNPAIRED') this.scheduleReconnect()
+      // vuelve solo cuando responda; uno que revocó este equipo, no. Una PC
+      // sin conexión (E3) vuelve cuando la lista del servidor dice que volvió.
+      if (error.code !== 'REMOTE_UNPAIRED' && error.code !== 'ENVIRONMENT_OFFLINE') this.scheduleReconnect()
       throw error
     }
     return this.accept(transport, Date.now())
@@ -303,6 +305,10 @@ export class EngineSupervisor {
   private remoteClosed(code: number): void {
     if (code === CLOSE_UNPAIRED) {
       this.setState('failed', 'REMOTE_UNPAIRED: this computer is no longer paired with the server')
+      return
+    }
+    if (code === CLOSE_ENVIRONMENT_OFFLINE) {
+      this.setState('failed', 'ENVIRONMENT_OFFLINE: that computer is not connected now')
       return
     }
     if (this.state === 'ready') this.setState('degraded', 'server connection lost')
@@ -321,7 +327,7 @@ export class EngineSupervisor {
           this.reconnectDelay = 1_000
         },
         (error: unknown) => {
-          if (error instanceof EngineCommandError && error.code === 'REMOTE_UNPAIRED') return
+          if (error instanceof EngineCommandError && (error.code === 'REMOTE_UNPAIRED' || error.code === 'ENVIRONMENT_OFFLINE')) return
           this.scheduleReconnect()
         },
       )

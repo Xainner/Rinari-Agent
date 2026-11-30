@@ -96,6 +96,7 @@ export default function AboutSettings({ version }: { version: string }) {
     phase === 'checking' ? t('update.checking')
     : phase === 'available' ? t('update.available', { v: update?.available_version ?? '' })
     : phase === 'downloading' ? t('update.downloading', { percent: Math.round(update?.progress?.percent ?? 0) })
+    : phase === 'applying' && update?.message ? update.message
     : phase === 'downloaded' || phase === 'applying' ? t('update.ready', { v: update?.available_version ?? '' })
     : phase === 'error' ? t('update.failed', { detail: update?.message ?? t('update.unknownError') })
     : t('settings.about.updatesHint')

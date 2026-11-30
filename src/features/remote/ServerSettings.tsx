@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { AlertCircle, CheckCircle2, Info, KeyRound, Laptop, Server } from 'lucide-react'
+import { AlertCircle, CheckCircle2, Info, KeyRound, Laptop, Monitor, Server } from 'lucide-react'
 import { toast } from 'sonner'
 import { useI18n } from '../../i18n'
 import { platform } from '../../platform'
@@ -10,6 +10,7 @@ import { ProgressBar } from '../../components/ui/progress-bar'
 import { Section, inputClass, labelClass } from '../../components/settings/parts'
 import type { EnginesView, RemoteEngine } from '../../../electron/shared/contracts'
 import { useEnvironments } from '../../stores/environments'
+import OutsideSettings from './OutsideSettings'
 
 const LOCAL = 'local'
 
@@ -191,6 +192,24 @@ export default function ServerSettings() {
               onForget={() => void forget(remote)}
             />
           ))}
+          {(view.pcs ?? []).map((pc) => {
+            const via = view.remotes.find((remote) => remote.id === pc.remote)
+            const pcStatus = statusOf(pc.id)
+            return (
+              <EngineRow
+                key={pc.id}
+                icon={<Monitor size={16} aria-hidden="true" />}
+                name={pc.name}
+                detail={t('servers.pcVia', { name: via?.name ?? pc.remote })}
+                plainDetail
+                active={view.active === pc.id}
+                busy={busy === pc.id}
+                disabled={busy !== null || pc.state !== 'online'}
+                status={pc.state !== 'online' ? { text: t('servers.state.offline'), tone: 'bad' } : pcStatus ? connectionText(pcStatus, t) : null}
+                onUse={() => void use(pc.id)}
+              />
+            )
+          })}
           {view.remotes.length === 0 && (
             <li className="server-empty" data-testid="server-empty">
               <Server size={15} aria-hidden="true" />
@@ -205,6 +224,8 @@ export default function ServerSettings() {
           </p>
         )}
       </Section>
+
+      <OutsideSettings remotes={view.remotes} />
 
       <Section title={t('servers.pairTitle')} desc={t('servers.pairDesc')}>
         <div>
@@ -292,6 +313,7 @@ function connectionText(status: EngineStatus, t: ReturnType<typeof useI18n>['t']
   if (status.state === 'ready') return { text: t('servers.state.ready'), tone: 'ok' }
   if (status.state === 'failed') {
     if (status.detail?.startsWith('REMOTE_UNPAIRED')) return { text: t('servers.state.unpaired'), tone: 'bad' }
+    if (status.detail?.startsWith('ENVIRONMENT_OFFLINE')) return { text: t('servers.state.offline'), tone: 'bad' }
     return { text: t('servers.state.failed'), tone: 'bad' }
   }
   if (status.state === 'degraded') return { text: t('servers.state.reconnecting'), tone: 'wait' }

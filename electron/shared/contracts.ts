@@ -20,6 +20,9 @@ export const CHANNEL = {
   enginesPair: 'rinari:engines.pair',
   enginesUse: 'rinari:engines.use',
   enginesForget: 'rinari:engines.forget',
+  /** «Usar este equipo desde fuera» (E3): por qué servidor, mantener despierto y el registro. */
+  enginesOutsideGet: 'rinari:engines.outside.get',
+  enginesOutsideSet: 'rinari:engines.outside.set',
   /** Despachador de dominio: método de la allowlist + parámetros. */
   command: 'rinari:command',
   windowMinimize: 'rinari:window.minimize',
@@ -127,6 +130,8 @@ export const PUSH = {
   browserShortcut: 'rinari:push.browserShortcut',
   /** Progreso y estados del updater Electron; nunca contiene rutas ni tokens. */
   updateState: 'rinari:push.updateState',
+  /** «Usar este equipo desde fuera»: estado de la conexión, ventanas y registro (E3). */
+  outsideChanged: 'rinari:push.outside',
 } as const
 
 export type RequestChannel = (typeof CHANNEL)[keyof typeof CHANNEL]
@@ -183,13 +188,89 @@ export interface RemoteEngine {
   paired_at: string
 }
 
+/**
+ * Una PC que se ofrece desde fuera a través de un servidor emparejado (E3).
+ * `id` es su lugar en el grupo de Engines; `remote`, el servidor por el que llega.
+ */
+export interface PcEnvironmentView {
+  id: string
+  remote: string
+  environment_id: string
+  name: string
+  state: 'online' | 'offline'
+  engine_version: string | null
+  /** Última vez que se vio conectada, en segundos epoch. */
+  last_seen: number | null
+}
+
 /** Con qué Engine trabaja la app: `active` es `local` o el id de un servidor. */
 export interface EnginesView {
   /** El entorno propuesto para una conversación nueva (`local` o un servidor). */
   active: string
   remotes: RemoteEngine[]
+  /** Las PCs de esos servidores que se ofrecen desde fuera (E3). */
+  pcs?: PcEnvironmentView[]
   /** El estado de cada Engine del grupo, el de este equipo incluido (E2). */
   statuses?: EngineStatus[]
+}
+
+/** La conexión de salida de este equipo hacia su servidor (E3). */
+export type OutsideState =
+  | 'off'
+  | 'waiting-engine'
+  | 'connecting'
+  | 'online'
+  | 'retrying'
+  | 'duplicate'
+  | 'removed'
+  | 'unpaired'
+
+/** Una ventana de fuera que usa este equipo ahora. */
+export interface OutsideWindow {
+  id: string
+  label: string
+  /** desktop, mobile, web, telegram… */
+  window: string
+}
+
+export interface OutsideLinkStatus {
+  state: OutsideState
+  /** El servidor emparejado por el que se ofrece este equipo. */
+  remote: string | null
+  windows: OutsideWindow[]
+  /** Por qué no está conectado, con un código delante (`DUPLICATE_ENVIRONMENT: …`). */
+  detail: string | null
+}
+
+/** Una línea del registro de lo hecho desde fuera. */
+export interface OutsideUse {
+  at: string
+  kind: 'opened' | 'closed' | 'message'
+  label: string
+  window: string
+  session_id?: string
+}
+
+/** Lo que guarda este equipo de «Usar este equipo desde fuera»; apagado por defecto. */
+export interface OutsideSettings {
+  /** El servidor emparejado por el que se ofrece; `null` = apagado. */
+  remote: string | null
+  /** Enchufado, evita que se suspenda por inactividad (encendido por defecto). */
+  keepAwake: boolean
+}
+
+export interface OutsideView extends OutsideSettings {
+  status: OutsideLinkStatus
+  /** Lo último hecho desde fuera, lo más reciente primero. */
+  log: OutsideUse[]
+  /** Ahora mismo se evita la suspensión (encendido, conectado y enchufado). */
+  keepingAwake: boolean
+  onBattery: boolean
+}
+
+export interface OutsidePatch {
+  remote?: string | null
+  keepAwake?: boolean
 }
 
 /** Emparejar: el enlace del panel o la dirección y el código. */

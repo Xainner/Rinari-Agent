@@ -38,7 +38,8 @@ async function checkLayout() {
     const empty = document.querySelector('[data-testid="server-empty"]')?.getBoundingClientRect()
     return { cards: cards.map((r) => ({ top: r.top, bottom: r.bottom })), footer: footer && { top: footer.top, bottom: footer.bottom }, button: button && { top: button.top, bottom: button.bottom }, empty: empty && { height: empty.height } }
   })()`)
-  assert.equal(layout.cards.length, 2, `two cards: ${JSON.stringify(layout)}`)
+  // Entornos, «Usar este equipo desde fuera» (E3) y emparejar.
+  assert.equal(layout.cards.length, 3, `three cards: ${JSON.stringify(layout)}`)
   assert.ok(layout.cards[1].top - layout.cards[0].bottom >= 16, `the cards are apart: ${JSON.stringify(layout.cards)}`)
   assert.ok(layout.empty && layout.empty.height > 0, 'the list says there is no server yet')
   assert.ok(layout.footer && layout.button && layout.button.top >= layout.footer.top && layout.button.bottom <= layout.footer.bottom, `«Emparejar» sits in the footer: ${JSON.stringify(layout)}`)

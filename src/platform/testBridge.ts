@@ -8,7 +8,7 @@
  */
 
 import type { AttentionIndicators } from '../../electron/shared/indicators'
-import type { EnginesView, PairServerRequest } from '../../electron/shared/contracts'
+import type { EnginesView, OutsidePatch, OutsideView, PairServerRequest } from '../../electron/shared/contracts'
 import type { FlowResult } from '../types/protocol.generated'
 import type {
   ContextMenuItem,
@@ -75,6 +75,11 @@ export interface TestBridge extends DesktopBridge {
    * conectados a la vez). Sin entrada, el servidor está `ready`.
    */
   remoteStatuses: Record<string, EngineStatus>
+  /** «Usar este equipo desde fuera» del host de prueba y los cambios pedidos. */
+  outside: OutsideView
+  readonly outsidePatches: OutsidePatch[]
+  /** Simula un cambio de estado de la conexión de salida. */
+  emitOutside(view: OutsideView): void
   initialHandoff: OpenRequest
   /** Archivos que se pidió abrir con la aplicación del sistema. */
   readonly openedFiles: Array<{ session_id: string; path: string; turn_id?: string }>
@@ -155,6 +160,7 @@ export function createTestBridge(): TestBridge {
   const handlers = new Map<DesktopCommand, CommandHandler>()
   const engineListeners = new Set<(event: EngineEventMessage) => void>()
   const statusListeners = new Set<(status: EngineStatus) => void>()
+  const outsideListeners = new Set<(view: OutsideView) => void>()
   const menuListeners = new Set<(action: string) => void>()
   const openListeners = new Set<(request: OpenRequest) => void>()
   const notificationListeners = new Set<(target: NotificationTarget) => void>()
@@ -215,6 +221,19 @@ function emptyFlow(scope: FlowScopeRequest): FlowResult {
       home_id: null,
     },
     remoteStatuses: {},
+    outside: {
+      remote: null,
+      keepAwake: true,
+      status: { state: 'off', remote: null, windows: [], detail: null },
+      log: [],
+      keepingAwake: false,
+      onBattery: false,
+    },
+    outsidePatches: [],
+    emitOutside(view) {
+      bridge.outside = view
+      for (const listener of outsideListeners) listener(view)
+    },
     initialHandoff: { project: null, session: null },
     openedFiles: [],
     revealedFiles: [],
@@ -336,6 +355,25 @@ function emptyFlow(scope: FlowScopeRequest): FlowResult {
         const remotes = bridge.engineTargets.remotes.filter((item) => item.id !== id)
         bridge.engineTargets = { active: bridge.engineTargets.active === id ? 'local' : bridge.engineTargets.active, remotes }
         return bridge.engineTargets
+      },
+      async outside() {
+        return bridge.outside
+      },
+      async setOutside(patch) {
+        bridge.outsidePatches.push(patch)
+        const remote = patch.remote === undefined ? bridge.outside.remote : patch.remote
+        const keepAwake = patch.keepAwake ?? bridge.outside.keepAwake
+        bridge.outside = {
+          ...bridge.outside,
+          remote,
+          keepAwake,
+          status: { ...bridge.outside.status, state: remote ? 'connecting' : 'off', remote },
+        }
+        return bridge.outside
+      },
+      async onOutside(callback) {
+        outsideListeners.add(callback)
+        return () => outsideListeners.delete(callback)
       },
     },
 

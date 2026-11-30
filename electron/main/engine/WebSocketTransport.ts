@@ -21,6 +21,8 @@ export const CLOSE_UNPAIRED = 4401
 export const CLOSE_TOO_SLOW = 4429
 export const CLOSE_ENGINE_RESTART = 1012
 export const CLOSE_ENGINE_UNAVAILABLE = 1013
+/** Ese entorno (una PC registrada en el Gateway) no está conectado ahora (E3). */
+export const CLOSE_ENVIRONMENT_OFFLINE = 4410
 
 /** Lo mínimo de un WebSocket que usamos: el global de Node/Electron o uno falso en pruebas. */
 export interface SocketLike {
@@ -43,6 +45,8 @@ export interface RemoteConnectOptions extends Omit<TransportHandlers, 'onExit'> 
   /** Dirección del servidor, p. ej. `https://rinari.example.com`. */
   server: string
   token: string
+  /** Una PC registrada en ese Gateway (plan «Entornos», E3); sin él, el Engine del servidor. */
+  environment?: string
   epoch: number
   handshakeTimeoutMs?: number
   /** El socket se cerró: con su código, para distinguir revocado de reinicio. */
@@ -50,14 +54,25 @@ export interface RemoteConnectOptions extends Omit<TransportHandlers, 'onExit'> 
   socket?: SocketFactory
 }
 
-/** `https://host` → `wss://host/remote/v1/engine` (y `http` → `ws` en la red privada). */
-export function engineSocketUrl(server: string): string {
+/**
+ * `https://host` → `wss://host/remote/v1/engine` (y `http` → `ws` en la red
+ * privada); con `environment`, el de esa PC (`?environment=<id>`).
+ */
+export function engineSocketUrl(server: string, environment?: string): string {
   const url = new URL(server)
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
   url.pathname = '/remote/v1/engine'
   url.search = ''
   url.hash = ''
+  if (environment) url.searchParams.set('environment', environment)
   return url.toString()
+}
+
+/** El código con el que se explica un cierre del Gateway. */
+function closeCode(code: number): string | undefined {
+  if (code === CLOSE_UNPAIRED) return 'REMOTE_UNPAIRED'
+  if (code === CLOSE_ENVIRONMENT_OFFLINE) return 'ENVIRONMENT_OFFLINE'
+  return undefined
 }
 
 interface PendingRequest {
@@ -72,6 +87,7 @@ export class WebSocketTransport {
   private nextId = 1
   private readonly pending = new Map<string, PendingRequest>()
   private closed = false
+  private exited = false
   private dead: TransportError | null = null
   private hello: Hello | null = null
   private settleHandshake: ((result: { ok: true; hello: Hello } | { ok: false; error: TransportError }) => void) | null =
@@ -94,7 +110,7 @@ export class WebSocketTransport {
   static async connect(options: RemoteConnectOptions): Promise<WebSocketTransport> {
     let socket: SocketLike
     try {
-      socket = (options.socket ?? nodeSocket)(engineSocketUrl(options.server), {
+      socket = (options.socket ?? nodeSocket)(engineSocketUrl(options.server, options.environment), {
         authorization: `Bearer ${options.token}`,
       })
     } catch (reason) {
@@ -145,13 +161,17 @@ export class WebSocketTransport {
       // El detalle llega con `close`; un error sin cierre no existe en la API.
     })
     this.socket.addEventListener('close', (event) => {
+      // Un solo cierre por socket: uno repetido no puede pasar por una caída nueva.
+      if (this.exited) return
+      this.exited = true
+      const known = closeCode(event.code)
       const error = new TransportError('io', `server connection closed (${event.code}${event.reason ? `: ${event.reason}` : ''})`, {
-        code: event.code === CLOSE_UNPAIRED ? 'REMOTE_UNPAIRED' : 'ENGINE_EOF',
+        code: known ?? 'ENGINE_EOF',
         message: event.reason || 'server connection closed',
-        retryable: event.code !== CLOSE_UNPAIRED,
+        retryable: known === undefined,
         details: { close_code: event.code },
       })
-      this.fail(error, event.code === CLOSE_UNPAIRED ? 'REMOTE_UNPAIRED' : undefined)
+      this.fail(error, known)
       this.markClosed()
       this.options.onExit?.({ code: null, signal: null, epoch: this.epoch, closeCode: event.code })
     })

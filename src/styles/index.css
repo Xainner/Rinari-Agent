@@ -3096,6 +3096,14 @@ li[data-state='active'] .startup-step-mark { border: 2px solid rgb(167 139 250 /
 .server-empty svg { flex-shrink: 0; color: var(--violet-300); }
 .server-hint { display: flex; align-items: flex-start; gap: 7px; font-size: 11.5px; line-height: 1.5; color: var(--text-subtle); }
 .server-hint svg { flex-shrink: 0; margin-top: 2px; }
+/* «Usar este equipo desde fuera» (Entornos E3): estado, registro e indicador. */
+.outside-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 12px; border-radius: var(--r-md); border: 1px solid var(--line-1); background: var(--bg-inset); animation: rinari-fade-in var(--dur-base) var(--ease-out) both; }
+.outside-status .r-chip svg { margin-right: 2px; }
+.outside-log ul { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.outside-log li { display: flex; gap: 10px; font-size: 12px; color: var(--text-muted); }
+.outside-log time { flex-shrink: 0; min-width: 7.5rem; font-variant-numeric: tabular-nums; color: var(--text-subtle); }
+.outside-indicator { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 22rem; animation: rinari-fade-in var(--dur-base) var(--ease-out) both; }
+.outside-indicator .r-chip { min-width: 0; gap: 5px; }
 /* «o escribe la dirección y el código»: un divisor con su texto, no una etiqueta suelta. */
 .server-or { display: flex; align-items: center; gap: 12px; font-size: 11.5px; color: var(--text-subtle); }
 .server-or::before, .server-or::after { content: ''; flex: 1 1 0; height: 1px; background: var(--line-1); }

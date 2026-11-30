@@ -37,6 +37,7 @@ import { buildWorkspaceModel, projectDisplayName, groupRecentChats, nestSessions
 import { useChildMotion } from './useChildMotion'
 import { useChildrenStore } from '../../features/children/childrenStore'
 import { useI18n } from '../../i18n'
+import { LOCAL_ENGINE } from '../../platform/environments'
 import { useUIStore } from '../../stores/ui'
 import { cn } from '../../lib/utils'
 import { copyText } from '../../lib/clipboard'
@@ -380,7 +381,9 @@ export function AppSidebar({
     const signal = signalBySession?.[session.id] ?? null
     // Errands between environments (E6a): the conversation another environment's errands run in.
     const errandFrom = session.lineage_kind === 'errand' ? errandLabel(session, t) : null
-    const errandPlace = session.lineage_kind === 'errand' && typeof session.brief?.environment_name === 'string' ? session.brief.environment_name.trim() : ''
+    // The name goes next to the title only on this computer's rows: a server's row
+    // already carries its badge, and both would leave the title no room.
+    const errandPlace = session.lineage_kind === 'errand' && (session.engine ?? LOCAL_ENGINE) === LOCAL_ENGINE && typeof session.brief?.environment_name === 'string' ? session.brief.environment_name.trim() : ''
     const signalLabel = signal === 'needs_you' ? t('sidebar.sessionNeedsYou') : signal === 'failed' ? t('sidebar.sessionFailed') : signal === 'unread' ? t('sidebar.sessionUnread') : null
     return (
       <li key={session.id} data-entering={opts?.child && childMotion.entering(session.id) ? '' : undefined} ref={opts?.travel ? (element) => { if (element) travelerRowRefs.current.set(session.id, element); else travelerRowRefs.current.delete(session.id) } : undefined} className="group relative" onContextMenu={e => { e.preventDefault(); setSessionMenu(session.id) }}>

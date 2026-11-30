@@ -64,6 +64,22 @@ export function rememberSessionEngine(id: string | null | undefined, engine: str
   sessionEngines.set(id, engine || LOCAL_ENGINE)
 }
 
+/**
+ * Un evento de un entorno: la conversación que nombra es de allí. Las que
+ * nacen dentro de un Engine (encargos de otro entorno, hijas, tareas) llegan
+ * por un evento antes que por una lista; sin esto, una llamada suya iría al
+ * entorno de contexto. Lo que ya se sabe por una lista no cambia.
+ */
+export function rememberEventEngine(event: { engine?: unknown; payload?: unknown } | null | undefined): void {
+  const engine = typeof event?.engine === 'string' && event.engine ? event.engine : null
+  const payload = event?.payload && typeof event.payload === 'object' ? event.payload as Record<string, unknown> : null
+  if (!engine || !payload) return
+  const nested = payload.session && typeof payload.session === 'object' ? (payload.session as Record<string, unknown>).id : null
+  for (const id of [payload.session_id, nested]) {
+    if (typeof id === 'string' && id && !sessionEngines.has(id)) sessionEngines.set(id, engine)
+  }
+}
+
 export function engineOfSession(sessionId: string | null | undefined): string | null {
   return sessionId ? (sessionEngines.get(sessionId) ?? null) : null
 }

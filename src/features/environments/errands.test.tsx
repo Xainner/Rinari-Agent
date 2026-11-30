@@ -5,6 +5,7 @@ import { I18nProvider } from '../../i18n'
 import MessageBubble from '../../components/MessageBubble'
 import { AppSidebar, type AppSidebarProps } from '../../components/app-shell/AppSidebar'
 import type { SessionSummary } from '../../services/engine'
+import { engineForCall, rememberEventEngine, rememberSessionEngine, resetEnvironmentsForTests, setContextEngine } from '../../platform/environments'
 import { SteerBubble } from '../activity/SteerBubble'
 import { createInitialTimelineState, engineEventAction, turnTimelineReducer } from '../activity/turnTimelineReducer'
 
@@ -130,6 +131,7 @@ describe('errands between environments (E6a)', () => {
       sessions: [
         { ...base, lineage_kind: 'errand', brief: { environment_id: 'env-server', environment_name: 'Servidor', session_id: 'ses-remote' } },
         { ...base, id: 'ses-plain', title: 'Charla' },
+        { ...base, id: 'ses-remote-errand', title: 'Registros', engine: 'server-1', lineage_kind: 'errand', brief: { environment_id: 'env-pc', environment_name: 'PC de casa', session_id: 'ses-pc' } },
       ],
       closedSessions: [],
       archivedSessions: [],
@@ -152,6 +154,27 @@ describe('errands between environments (E6a)', () => {
     const icon = screen.getByText('Informes').closest('li')?.querySelector('[data-testid="session-errand-icon"]')
     expect(icon?.getAttribute('title')).toBe('Encargos de Servidor')
     expect(screen.getByTestId('session-errand-from').textContent).toBe('Servidor')
+    // A server's row keeps its badge and the icon; the name would leave the title no room.
+    const remote = screen.getByText('Registros').closest('li')
+    expect(remote?.querySelector('[data-testid="session-errand-icon"]')?.getAttribute('title')).toBe('Encargos de PC de casa')
+    expect(remote?.querySelector('[data-testid="session-errand-from"]')).toBeNull()
     expect(screen.getByText('Charla').closest('li')?.querySelector('[data-testid="session-errand-icon"]')).toBeNull()
+  })
+
+  it('a conversation born in an Engine routes to it from its first event, not to the one in context', () => {
+    resetEnvironmentsForTests()
+    // Looking at a conversation of the server: calls without a known conversation go there.
+    setContextEngine('server-1')
+    expect(engineForCall({ session_id: 'ses_errand' })).toBe('server-1')
+    // The errand conversation is born on this computer: its first event says so.
+    rememberEventEngine({ engine: 'local', payload: { session_id: 'ses_errand', turn_id: 't1' } })
+    expect(engineForCall({ session_id: 'ses_errand' })).toBe('local')
+    rememberEventEngine({ engine: 'server-1', payload: { session: { id: 'ses_child' } } })
+    expect(engineForCall({ session_id: 'ses_child' })).toBe('server-1')
+    // What a list said is not changed by an event.
+    rememberSessionEngine('ses_listed', 'server-1')
+    rememberEventEngine({ engine: 'local', payload: { session_id: 'ses_listed' } })
+    expect(engineForCall({ session_id: 'ses_listed' })).toBe('server-1')
+    resetEnvironmentsForTests()
   })
 })

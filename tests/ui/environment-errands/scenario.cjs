@@ -61,7 +61,7 @@ async function serverSees(environment) {
  * one that asked, so `errand` says which of the two rows it is.
  */
 async function openConversation(title, { errand = false } = {}) {
-  const pick = `[...document.querySelectorAll('aside li')].find((row) => row.innerText.includes(${JSON.stringify(title)}) && Boolean(row.querySelector('[data-testid="session-errand-icon"]')) === ${errand})`
+  const pick = `[...document.querySelectorAll('aside li.group')].find((row) => row.innerText.includes(${JSON.stringify(title)}) && Boolean(row.querySelector('[data-testid="session-errand-icon"]')) === ${errand})`
   await wait(`Boolean(${pick})`, 30_000)
   await evaluate(`${pick}.querySelector('button').click()`)
   await delay(600)

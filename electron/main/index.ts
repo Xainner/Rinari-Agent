@@ -26,6 +26,7 @@ import { ViewLayoutCoordinator } from './browser/ViewLayoutCoordinator'
 import { ENGINE_BROKER_CAPABILITY, NativeBrowserHost } from './browser/NativeBrowserHost'
 import { bundleFileName, createDiagnostics, logsDirFor } from './diagnostics'
 import { EngineCommandError, EngineSupervisor } from './engine/EngineSupervisor'
+import { EnginePool, EngineRoutes, LOCAL_ENGINE } from './engine/EnginePool'
 import { translateCommand } from './engine/translateCommand'
 import { EngineTargets, RemoteSetupError, enginesFile, type EnginesView } from './remote/engineTargets'
 import { RemoteFileError, createRemoteFiles, uploadLocalPaths } from './remote/remoteFiles'
@@ -265,12 +266,23 @@ const engineTargets = new EngineTargets({
 const remoteFilesDir = join(app.getPath('userData'), 'remote-files')
 const remoteFiles = createRemoteFiles({ cacheDir: remoteFilesDir, fetch: (input, init) => fetch(input, init) })
 
-/** El servidor activo con su token, o `null` si la app usa el Engine de este equipo. */
-function activeRemote(): { id: string; server: string; token: string } | null {
-  if (!engine.remoteTarget()) return null
-  const target = engineTargets.target()
-  return target.kind === 'remote' ? { id: target.id, server: target.server, token: target.token } : null
+/** El servidor de un Engine del grupo con su token, o `null` con el de este equipo. */
+function remoteFor(engineId: string | null | undefined): { id: string; server: string; token: string } | null {
+  if (!engineId || engineId === LOCAL_ENGINE) return null
+  const target = engineTargets.targetFor(engineId)
+  return target?.kind === 'remote' ? { id: target.id, server: target.server, token: target.token } : null
 }
+
+/** Los servidores emparejados que se pueden conectar (su token se descifra). */
+function pairedRemoteIds(): string[] {
+  return engineTargets.remoteIds().filter((id) => engineTargets.targetFor(id) !== null)
+}
+
+/**
+ * De qué entorno es cada conversación, aprobación y pregunta (plan
+ * «Entornos», E2): un comando o un archivo de una conversación va a su Engine.
+ */
+const engineRoutes = new EngineRoutes()
 
 function remoteError(error: unknown): unknown {
   if (error instanceof RemoteFileError || error instanceof RemoteSetupError) {
@@ -279,9 +291,35 @@ function remoteError(error: unknown): unknown {
   return error
 }
 
+/**
+ * El Engine de un servidor emparejado, en el grupo. Sus eventos y su estado
+ * van al renderer con su id; lo privado del broker de este equipo no aplica.
+ */
+function remoteEngine(id: string): EngineSupervisor {
+  return new EngineSupervisor({
+    id,
+    // Ya olvidado o con un token ilegible: la conexión falla y se dice.
+    target: () => engineTargets.targetFor(id) ?? { kind: 'remote', id, name: '', server: '', token: '' },
+    handshakeTimeoutMs: () => handshakeLimitMs(hostSettings),
+    onEvent: (event) => {
+      if (isHostChannelEvent(event)) return
+      engineRoutes.learnEvent(id, event)
+      send(PUSH.engineEvent, { ...event, engine: id })
+    },
+    onStatus: (status: EngineStatus) => {
+      if (status.state === 'ready' || status.state === 'failed') {
+        diagnostics.log('info', `environment ${id}: ${status.state}${status.detail ? ` (${status.detail})` : ''}`)
+      }
+      send(PUSH.engineStatus, status)
+    },
+    onStderr: (line) => diagnostics.engineStderr(line),
+  })
+}
+
 const engine = new EngineSupervisor({
-  // Con qué Engine trabajar: el de este equipo o el de un servidor emparejado.
-  target: () => engineTargets.target(),
+  id: LOCAL_ENGINE,
+  // El de este equipo. Los servidores emparejados tienen el suyo en el grupo.
+  target: () => ({ kind: 'local' }),
   // El plazo del saludo se adapta a lo que tardó la última vez (#70).
   handshakeTimeoutMs: () => handshakeLimitMs(hostSettings),
   // Registros detallados: el Engine también escribe sus avisos de detalle.
@@ -314,7 +352,8 @@ const engine = new EngineSupervisor({
       }
     }
     for (const tap of engineEventTaps) tap(event as unknown as Record<string, unknown>)
-    send(PUSH.engineEvent, event)
+    engineRoutes.learnEvent(LOCAL_ENGINE, event)
+    send(PUSH.engineEvent, { ...event, engine: LOCAL_ENGINE })
   },
   onStatus: (status: EngineStatus) => {
     diagnostics.engineStatus(status)
@@ -348,6 +387,13 @@ const engine = new EngineSupervisor({
   packaged: app.isPackaged,
 })
 
+/**
+ * Todos los Engines a la vez (plan «Entornos», E2): el de este equipo
+ * (`engine`, que conserva el navegador nativo, los procesos y el
+ * diagnóstico) y uno por servidor emparejado.
+ */
+const engines = new EnginePool((id) => (id === LOCAL_ENGINE ? engine : remoteEngine(id)))
+
 const notifications = createNotifications({
   onActivate: (target) => send(PUSH.notificationActivated, target),
   onReply: (reply) => send(PUSH.notificationReplied, reply),
@@ -376,7 +422,8 @@ interface ResolvedFile {
 async function resolveWorkspaceFile(request: { session_id: string; path: string; turn_id?: string }): Promise<ResolvedFile> {
   // Con el Engine de un servidor, su Gateway sirve el archivo que el Engine
   // autoriza; se baja a una caché de este equipo y desde ahí se abre.
-  const remote = activeRemote()
+  const owner = engineRoutes.sessionOwner(request.session_id)
+  const remote = remoteFor(owner)
   if (remote) {
     try {
       return await remoteFiles.download(remote, request)
@@ -508,7 +555,7 @@ function retirePresentation(sessionId: string): void {
 function flowServices(): HostServices['flow'] {
   return {
     get: (scope) =>
-      engine.request('flow.get', {
+      engines.get((scope.session_id && engineRoutes.sessionOwner(scope.session_id)) || LOCAL_ENGINE).request('flow.get', {
         project_id: scope.project_id ?? null,
         session_id: scope.session_id ?? null,
         ...(scope.before ? { before: scope.before } : {}),
@@ -766,11 +813,16 @@ function buildServices(): HostServices {
       // El renderer llama por nombre de comando; el Engine habla por método
       // del protocolo y con otras claves. Sin traducir, ninguna llamada de
       // dominio llegaría a su destino.
-      request: async (name, params) => {
+      request: async (name, params, engineId) => {
         const started = performance.now()
         try {
           const call = translateCommand(name, params ?? {})
-          const remote = activeRemote()
+          // Su entorno: el que nombra el renderer, o el de la conversación,
+          // aprobación o pregunta que lleva; sin nada de eso, este equipo.
+          const owner = engineId ?? engineRoutes.ownerOf(call.params) ?? engineRoutes.ownerOf(params) ?? LOCAL_ENGINE
+          const target = engines.get(owner)
+          if (engineId) engineRoutes.learnParams(owner, call.params)
+          const remote = remoteFor(owner)
           // Con un servidor, las rutas de este equipo (adjuntos, almas, la
           // fuente de una skill) se suben antes: su Engine no las vería.
           const engineParams =
@@ -781,7 +833,8 @@ function buildServices(): HostServices {
                 throw remoteError(error)
               })
               : call.params
-          const result = await engine.request(call.method, engineParams)
+          const result = await target.request(call.method, engineParams)
+          engineRoutes.learnResult(owner, result)
           diagnostics.commandDone(name, performance.now() - started)
           return result
         } catch (error) {
@@ -805,13 +858,18 @@ function buildServices(): HostServices {
       },
     },
     engines: {
-      list: () => engineTargets.view(),
+      list: () => ({ ...engineTargets.view(), statuses: engines.statuses() }),
       pair: async (request) => {
+        let remote
         try {
-          return await engineTargets.pair(request)
+          remote = await engineTargets.pair(request)
         } catch (error) {
           throw remoteError(error)
         }
+        // Un entorno más en el grupo: se conecta ya, junto a los demás.
+        diagnostics.log('info', 'environment paired: connecting')
+        await engines.sync(pairedRemoteIds())
+        return remote
       },
       use: async (id) => {
         let view: EnginesView
@@ -820,21 +878,19 @@ function buildServices(): HostServices {
         } catch (error) {
           throw remoteError(error)
         }
-        // Otro Engine: se cierra la conexión actual y se abre la elegida.
-        diagnostics.log('info', `engine target changed: ${id === 'local' ? 'this computer' : 'server'}`)
-        await engine.restart().catch(() => undefined)
-        return view
+        // Solo el entorno propuesto para conversaciones nuevas: nadie se desconecta.
+        return { ...view, statuses: engines.statuses() }
       },
       forget: async (id) => {
-        const wasActive = engineTargets.view().active === id
         let view: EnginesView
         try {
           view = engineTargets.forget(id)
         } catch (error) {
           throw remoteError(error)
         }
-        if (wasActive) await engine.restart().catch(() => undefined)
-        return view
+        await engines.sync(pairedRemoteIds())
+        engineRoutes.forget(id)
+        return { ...view, statuses: engines.statuses() }
       },
     },
     dialog: createDialogs(getWindow),
@@ -939,10 +995,8 @@ function buildServices(): HostServices {
       openFolder: async (place) => {
         // Solo lugares conocidos: la carpeta de Rinari, los registros de la
         // app o el RINARI.md global (que se crea vacío si no existe).
-        // Con un servidor, su carpeta de Rinari y su RINARI.md están allí.
-        if (place !== 'logs' && activeRemote()) {
-          throw new EngineCommandError('REMOTE_LOCAL_ONLY', 'That folder is on the server, not on this computer')
-        }
+        // Siempre las de este equipo: las de un servidor están allí (el
+        // renderer no las ofrece para un entorno remoto).
         const home = rinariHome()
         if (place === 'logs') {
           const failure = await shell.openPath(logsDirFor(app.getPath('userData')))
@@ -1074,7 +1128,7 @@ const quitCoordinator = new QuitCoordinator({
   },
   async shutdown() {
     await askAboutPersistentProcesses()
-    await engine.shutdown()
+    await engines.shutdownAll()
   },
   commit(reason) {
     // La ventana se va antes que los canales: viva, seguía pidiendo, y cada
@@ -1647,6 +1701,8 @@ if (!app.requestSingleInstanceLock({ handoff: launchRequest, update: launchUpdat
     void engine.start().catch(() => {
       // El estado «failed» llega al renderer, que muestra el error y reintenta.
     })
+    // Los servidores emparejados, a la vez (plan «Entornos», E2).
+    void engines.sync(pairedRemoteIds())
     openWindow()
     if (launchUpdate) void runRequestedUpdate(updates)
 

@@ -1,4 +1,5 @@
 import { useReviewExport } from '../../features/review/ReviewExportDialog'
+import { EnvironmentBadge } from '../../features/environments/EnvironmentBadge'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { strongestSignal } from '../../features/notifications/attentionIndicators'
 import { toast } from 'sonner'
@@ -424,6 +425,7 @@ export function AppSidebar({
                 <GitBranch size={12} aria-hidden="true" />
               </span>
             )}
+            <EnvironmentBadge engine={session.engine} />
             {opts?.projectName && (
               <span title={opts.projectName} className="max-w-[40%] shrink-0 truncate text-[11px] text-[var(--text-subtle)]">
                 {opts.projectName}
@@ -482,7 +484,7 @@ export function AppSidebar({
                   </DropdownMenuItem>
                   {onMoveSession && <DropdownMenuSub><DropdownMenuSubTrigger><Folder size={13} /> {t('sidebar.moveToProject')}</DropdownMenuSubTrigger><DropdownMenuSubContent>
                     <DropdownMenuItem disabled={session.kind === 'CHAT'} onSelect={() => onMoveSession(session.id, null)}>{t('sidebar.generalSpace')}</DropdownMenuItem>
-                    {visibleProjects.filter(project => !project.archived).map(project => <DropdownMenuItem key={project.id} disabled={project.id === session.project_id} onSelect={() => onMoveSession(session.id, project.id)}>{project.name || projectDisplayName(project.root)}</DropdownMenuItem>)}
+                    {visibleProjects.filter(project => !project.archived && (project.engine ?? 'local') === (session.engine ?? 'local')).map(project => <DropdownMenuItem key={project.id} disabled={project.id === session.project_id} onSelect={() => onMoveSession(session.id, project.id)}>{project.name || projectDisplayName(project.root)}</DropdownMenuItem>)}
                   </DropdownMenuSubContent></DropdownMenuSub>}
                   {onMoveSessionProfile && otherProfiles.length > 0 && <DropdownMenuSub><DropdownMenuSubTrigger><Layers size={13} /> {t('profiles.moveTo')}</DropdownMenuSubTrigger><DropdownMenuSubContent>
                     {otherProfiles.map(profile => <DropdownMenuItem key={profile.id} onSelect={() => onMoveSessionProfile(session, profile.id)}>{profileLabel(profile)}</DropdownMenuItem>)}
@@ -689,6 +691,7 @@ export function AppSidebar({
                   <span className="sidebar-project-label">
                     {/* Sin rama (#83): varias conversaciones pueden compartirla; vive en Resumen. */}
                     <span className="sidebar-project-name">{project.name || projectDisplayName(project.root)}</span>
+                    <EnvironmentBadge engine={project.engine} />
                   </span>
                   {project.pinned && <Pin size={11} className="shrink-0 text-[var(--text-subtle)]" />}
                   {items.length > 0 && (

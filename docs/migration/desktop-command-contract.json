@@ -10964,6 +10964,29 @@
       ],
       "passthrough": null,
       "host_effects": []
+    },
+    {
+      "command": "approval_list",
+      "module": "sessions",
+      "args": [
+        {
+          "name": "session_id",
+          "type": "Option<String>",
+          "optional": true
+        }
+      ],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "approval.list",
+      "engine_params": [
+        {
+          "key": "session_id",
+          "from": "session_id",
+          "optional": true
+        }
+      ],
+      "passthrough": null,
+      "host_effects": []
     }
   ]
 }

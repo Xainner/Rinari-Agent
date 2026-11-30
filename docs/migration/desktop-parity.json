@@ -484,6 +484,15 @@
       ]
     },
     {
+      "command": "approval_list",
+      "kind": "engine",
+      "method": "approval.list",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
+    },
+    {
       "command": "approval_resolve",
       "kind": "engine",
       "method": "approval.resolve",
@@ -2955,8 +2964,8 @@
     }
   ],
   "summary": {
-    "commands": 353,
-    "engine_backed": 347,
+    "commands": 354,
+    "engine_backed": 348,
     "host_only": 6,
     "manual_adapters": 8,
     "without_callers": 116

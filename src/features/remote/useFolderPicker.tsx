@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState, type ReactNode } from 'react'
 import { useI18n } from '../../i18n'
 import { platform } from '../../platform'
+import { LOCAL_ENGINE, contextEngine } from '../../platform/environments'
 import type { OpenFilesOptions } from '../../platform/contract'
 import { inputClass, labelClass } from '../../components/settings/parts'
 import {
@@ -15,9 +16,9 @@ import {
 } from '../../components/ui/alert-dialog'
 
 /**
- * Elegir una carpeta para Rinari. Con Rinari en este equipo es el diálogo
- * nativo de siempre; con Rinari en un servidor, las carpetas de este equipo no
- * le sirven, así que se pide la ruta de una carpeta del servidor. `dialog` se
+ * Elegir una carpeta para Rinari. En este equipo es el diálogo nativo de
+ * siempre; en el entorno de un servidor, las carpetas de este equipo no le
+ * sirven, así que se pide la ruta de una carpeta del servidor. `dialog` se
  * monta una vez en el componente que lo usa.
  */
 export function useFolderPicker(): { pickFolders: (options?: OpenFilesOptions) => Promise<string[] | null>; dialog: ReactNode } {
@@ -27,11 +28,9 @@ export function useFolderPicker(): { pickFolders: (options?: OpenFilesOptions) =
   const resolver = useRef<((paths: string[] | null) => void) | null>(null)
 
   const pickFolders = useCallback(async (options: OpenFilesOptions = {}) => {
-    // Sin estado (aún arrancando, o un puente sin Engine) se trata como este equipo.
-    const status = await Promise.resolve()
-      .then(() => platform().engine.status())
-      .catch(() => null)
-    if (!status?.remote) return platform().dialog.openFiles({ ...options, directory: true })
+    // La carpeta es del entorno donde se trabaja (plan «Entornos», E2): el de
+    // la conversación, el elegido para una nueva o el de Ajustes.
+    if (contextEngine() === LOCAL_ENGINE) return platform().dialog.openFiles({ ...options, directory: true })
     return new Promise<string[] | null>((resolve) => {
       resolver.current?.(null)
       resolver.current = resolve

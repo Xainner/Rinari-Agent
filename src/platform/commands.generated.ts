@@ -59,6 +59,7 @@ export type DesktopCommand =
   | "agent_config_get"
   | "agent_config_set"
   | "agent_list"
+  | "approval_list"
   | "approval_resolve"
   | "artifact_list"
   | "artifact_read"
@@ -414,6 +415,7 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   "agent_config_get",
   "agent_config_set",
   "agent_list",
+  "approval_list",
   "approval_resolve",
   "artifact_list",
   "artifact_read",
@@ -789,6 +791,7 @@ export const ENGINE_BACKED_COMMANDS: readonly EngineBackedCommand[] = [
   "agent_config_get",
   "agent_config_set",
   "agent_list",
+  "approval_list",
   "approval_resolve",
   "artifact_list",
   "artifact_read",

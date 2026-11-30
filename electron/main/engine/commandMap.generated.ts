@@ -73,6 +73,7 @@ export const COMMAND_MAP: Record<string, CommandTranslation> = {
   "agent_config_get": {"method":"agent.config.get","params":[{"key":"agent","from":"agent","optional":false}]},
   "agent_config_set": {"method":"agent.config.set","params":[{"key":"agent","from":"agent","optional":false},{"key":"model","from":"model","optional":false},{"key":"fallback","from":"fallback","optional":false},{"key":"enabled","from":"enabled","optional":false},{"key":"clear","from":"clear","optional":false}]},
   "agent_list": {"method":"agent.list","params":[]},
+  "approval_list": {"method":"approval.list","params":[{"key":"session_id","from":"session_id","optional":true}]},
   "approval_resolve": {"method":"approval.resolve","params":[{"key":"approval_id","from":"approval_id","optional":false},{"key":"decision","from":"decision","optional":false}]},
   "artifact_list": {"method":"artifact.list","params":[{"key":"session_id","from":"session_id","optional":true}]},
   "artifact_read": {"method":"artifact.read","params":[{"key":"uri","from":"uri","optional":false},{"key":"max_bytes","from":"max_bytes","optional":true}]},

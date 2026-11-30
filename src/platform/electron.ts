@@ -43,8 +43,10 @@ import type {
   HostSettingsPatch,
   DiagnosticsExportResult,
   DiagnosticsPreview,
+  CommandOptions,
 } from './contract'
 import type { EnginesView, PairServerRequest, RemoteEngine } from '../../electron/shared/contracts'
+import { LOCAL_ENGINE, engineForCall } from './environments'
 
 /** Superficie que expone el preload. Debe coincidir con `electron/preload`. */
 interface DesktopHostApi {
@@ -64,7 +66,7 @@ interface DesktopHostApi {
     use(id: string): Promise<EnginesView>
     forget(id: string): Promise<EnginesView>
   }
-  command<T>(name: string, params?: Record<string, unknown>): Promise<T>
+  command<T>(name: string, params?: Record<string, unknown>, engine?: string): Promise<T>
   window: {
     minimize(): Promise<void>
     toggleMaximize(): Promise<void>
@@ -257,8 +259,8 @@ async function ready(unsubscribe: Unsubscribe): Promise<Unsubscribe> {
 }
 
 export const electronBridge: DesktopBridge = {
-  command<T>(name: EngineBackedCommand, args?: Record<string, unknown>): Promise<T> {
-    return required().command<T>(name, args)
+  command<T>(name: EngineBackedCommand, args?: Record<string, unknown>, options?: CommandOptions): Promise<T> {
+    return required().command<T>(name, args, engineForCall(args, options?.engine))
   },
 
   engine: {
@@ -316,7 +318,11 @@ export const electronBridge: DesktopBridge = {
 
   events: {
     onEngineEvent: (callback) => ready(required().engine.onEvent(callback)),
-    onEngineStatus: (callback) => ready(required().engine.onStatus(callback)),
+    onEngineStatus: (callback) =>
+      ready(required().engine.onStatus((status) => {
+        if ((status.engine ?? LOCAL_ENGINE) === LOCAL_ENGINE) callback(status)
+      })),
+    onEnvironmentStatus: (callback) => ready(required().engine.onStatus(callback)),
     onMenuAction: (callback) => ready(required().menu.onAction(callback)),
     onOpenRequest: (callback) => ready(required().handoff.onOpenRequest(callback)),
   },

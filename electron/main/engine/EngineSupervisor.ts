@@ -134,6 +134,11 @@ type EngineTransport = Pick<NdjsonTransport, 'epoch' | 'engineHello' | 'request'
 const RECONNECT_MAX_MS = 30_000
 
 export interface SupervisorOptions {
+  /**
+   * Qué Engine es en el grupo (plan «Entornos», E2): `local` o el id del
+   * servidor emparejado. Va en cada estado.
+   */
+  id?: string
   /** Reenvío al renderer. Un solo canal, no un lector por panel. */
   onEvent: (event: EngineEvent, epoch: number) => void
   onStderr?: (line: string) => void
@@ -173,6 +178,11 @@ export class EngineSupervisor {
 
   constructor(private readonly options: SupervisorOptions) {}
 
+  /** `local` o el id del servidor: su lugar en el grupo de Engines. */
+  get id(): string {
+    return this.options.id ?? 'local'
+  }
+
   status(): EngineStatus {
     let state = this.state
     let detail = this.detail
@@ -190,6 +200,8 @@ export class EngineSupervisor {
       capabilities: this.hello?.capabilities ?? {},
       home_id: this.hello?.home_id ?? null,
       remote: this.remote,
+      engine: this.id,
+      environment: this.hello?.environment ?? null,
       // La época de la conexión viva: con cada arranque, reinicio, cambio de
       // servidor o reconexión es otra. Sin conexión no hay nada que nombrar.
       connection: this.transport ? this.epoch : null,
@@ -279,6 +291,9 @@ export class EngineSupervisor {
     } catch (reason) {
       const error = toCommandError(reason)
       this.setState('failed', error.message)
+      // Con varios entornos a la vez (E2), un servidor apagado al abrir la app
+      // vuelve solo cuando responda; uno que revocó este equipo, no.
+      if (error.code !== 'REMOTE_UNPAIRED') this.scheduleReconnect()
       throw error
     }
     return this.accept(transport, Date.now())
@@ -311,6 +326,8 @@ export class EngineSupervisor {
         },
       )
     }, delay)
+    // Un reintento pendiente no retiene el proceso al salir (ni las pruebas).
+    this.reconnectTimer.unref?.()
   }
 
   private cancelReconnect(): void {

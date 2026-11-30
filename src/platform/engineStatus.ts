@@ -27,4 +27,8 @@ export interface EngineStatus {
   remote?: { id: string; name: string; server: string } | null
   /** La conexión con la que se llegó a `ready`; cambia con cada Engine nuevo o reconexión. */
   connection?: number | null
+  /** De qué Engine del grupo es (plan «Entornos», E2): `local` o el id del servidor. */
+  engine?: string
+  /** El entorno que dijo su `hello`: id, nombre y si el dueño se lo puso. */
+  environment?: { id: string; name: string; name_set: boolean } | null
 }

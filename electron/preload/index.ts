@@ -167,8 +167,8 @@ const api = {
    * Comando de dominio. El nombre se valida contra la allowlist **en el main**;
    * aquí no se filtra para no mantener dos listas que puedan divergir.
    */
-  command: <T>(name: string, params?: Record<string, unknown>) =>
-    call<T>(CHANNEL.command, name, params),
+  command: <T>(name: string, params?: Record<string, unknown>, engine?: string) =>
+    call<T>(CHANNEL.command, name, params, engine),
 
   window: {
     minimize: () => call<void>(CHANNEL.windowMinimize),

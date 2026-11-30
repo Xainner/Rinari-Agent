@@ -278,9 +278,21 @@ export default function BoardActivityController() {
   }, [])
   // Una sola cuenta para el título, la barra de tareas y la bandeja.
   const { lang } = useI18n()
+  // Más las que el Engine dice que esperan una respuesta a una pregunta: así
+  // cuentan como «te espera» aunque se preguntara antes de conectar (plan
+  // «Entornos», sección 9).
+  const waitingKey = Object.values(data.sessionsById)
+    .filter((row) => (row.waiting?.questions ?? 0) > 0)
+    .map((row) => row.id)
+    .sort()
+    .join('|')
   const liveSessionIds = useMemo(
-    () => [...new Set([...members.map((pane) => pane.sessionId), ...(data.activeSession ? [data.activeSession] : [])])],
-    [members, data.activeSession],
+    () => [...new Set([
+      ...members.map((pane) => pane.sessionId),
+      ...(data.activeSession ? [data.activeSession] : []),
+      ...(waitingKey ? waitingKey.split('|') : []),
+    ])],
+    [members, data.activeSession, waitingKey],
   )
   const profileFor = useCallback((sessionId: string): string | null => {
     const record = data.sessionsById[sessionId]

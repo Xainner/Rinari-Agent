@@ -286,6 +286,35 @@ describe('HostLink', () => {
     expect(socket.sent.find((frame) => frame.id === 'h6')).toEqual({ type: 'file.open.error', id: 'h6', error: { code: 'NOT_FOUND', message: 'gone' } })
   })
 
+  it('tells its Engine the server it is offered through, its chats and whether it is connected', () => {
+    const onServer = vi.fn()
+    const { link, sockets } = setup({ onServer })
+    link.enable({ remote: 'srv', server: 'https://rinari.example.test', token: 'tok' })
+    expect(onServer).not.toHaveBeenCalled() // nothing known yet
+    const socket = sockets.at(-1) as GatewaySocket
+    socket.open()
+    socket.frame({ type: 'registered', verdict: 'same', server: { name: 'Mi servidor', channels: ['whatsapp', 'telegram'] } })
+    expect(onServer).toHaveBeenLastCalledWith({ name: 'Mi servidor', online: true, channels: ['telegram', 'whatsapp'] })
+    expect(link.serverInfo()).toEqual({ name: 'Mi servidor', online: true, channels: ['telegram', 'whatsapp'] })
+    socket.frame({ type: 'server.changed', server: { name: 'Mi servidor', channels: ['telegram'] } })
+    expect(onServer).toHaveBeenLastCalledWith({ name: 'Mi servidor', online: true, channels: ['telegram'] })
+    socket.drop(1006)
+    expect(onServer).toHaveBeenLastCalledWith({ name: 'Mi servidor', online: false, channels: ['telegram'] })
+    link.disable()
+    expect(onServer).toHaveBeenLastCalledWith(null)
+    expect(link.serverInfo()).toBeNull()
+  })
+
+  it('shows the server chats window as a use only while a chat is bound here', () => {
+    const { link, sockets, deps } = setup()
+    const socket = online(link, sockets)
+    socket.frame({ type: 'window.open', window: 'bridge', via: { window: 'channels' }, sessions: [] })
+    expect(link.status().windows).toEqual([])
+    expect(deps.onUse).not.toHaveBeenCalled()
+    socket.frame({ type: 'window.update', window: 'bridge', sessions: ['s1'] })
+    expect(link.status().windows).toEqual([{ id: 'bridge', label: 'channels', window: 'channels' }])
+  })
+
   it('«Cortar» closes the connection, logs the windows and stays off', () => {
     const { link, sockets, deps } = setup()
     const socket = online(link, sockets)

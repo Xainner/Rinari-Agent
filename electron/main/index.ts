@@ -31,7 +31,7 @@ import { EnginePool, EngineRoutes, LOCAL_ENGINE } from './engine/EnginePool'
 import { translateCommand } from './engine/translateCommand'
 import { EngineTargets, RemoteSetupError, enginesFile, type EngineTarget, type EnginesView } from './remote/engineTargets'
 import { RemoteFileError, createRemoteFiles, uploadLocalPaths } from './remote/remoteFiles'
-import { HostLink } from './remote/hostLink'
+import { HostLink, type OutsideServer } from './remote/hostLink'
 import { HostFiles } from './remote/hostFiles'
 import { PcEnvironments, fetchEnvironments } from './remote/pcEnvironments'
 import { nodeSocket } from './engine/WebSocketTransport'
@@ -443,6 +443,9 @@ const engine = new EngineSupervisor({
     if (status.state === 'ready') {
       localEnvironment = status.environment ?? null
       if (pcEnvironments.setOwn(localEnvironment?.id ?? null)) void syncPool()
+      // Un Engine nuevo no sabe por qué servidor se ofrece este equipo.
+      hostDeclared = false
+      void declareHost(hostLink?.serverInfo() ?? null)
       hostLink?.engineReady()
     } else if (status.state !== 'starting' && status.state !== 'handshaking') {
       hostLink?.engineDown()
@@ -582,6 +585,29 @@ function updateKeepAwake(): void {
   }
 }
 
+/** Ya se le dijo al Engine un servidor: al dejar de ofrecer el equipo se le quita. */
+let hostDeclared = false
+
+/**
+ * `host.declare` (plan «Entornos», E4): el Engine de este equipo sabe por qué
+ * servidor se ofrece, si está conectado y qué chats del dueño tiene. Así una
+ * conversación de esta app puede dejar algo en Telegram por ese servidor.
+ */
+async function declareHost(server: OutsideServer | null): Promise<void> {
+  if (!server && !hostDeclared) return
+  if (localHello()?.capabilities?.host_declaration_v1 !== true) return
+  try {
+    await engine.request('host.declare', {
+      kind: 'desktop',
+      server: server ? { name: server.name, online: server.online, channels: server.channels } : null,
+      browser: true,
+    })
+    hostDeclared = server !== null
+  } catch (error) {
+    diagnostics.log('warn', `outside: host.declare failed: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
 const hostLink: HostLink | null = new HostLink({
   socket: nodeSocket,
   hello: () => localHello(),
@@ -603,6 +629,7 @@ const hostLink: HostLink | null = new HostLink({
     recordOutsideUse(entry)
     pushOutside()
   },
+  onServer: (server) => void declareHost(server),
   log: (level, message) => diagnostics.log(level, message),
 })
 

@@ -1096,6 +1096,7 @@ export const es = {
   'outside.log.closed': '{label} se desconectó',
   'outside.log.message': '{label} escribió en una conversación',
   'outside.window.desktop': 'escritorio',
+  'outside.window.channels': 'chats del servidor',
   'outside.window.mobile': 'celular',
   'outside.window.web': 'web',
   'outside.window.telegram': 'Telegram',

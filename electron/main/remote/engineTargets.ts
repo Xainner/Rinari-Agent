@@ -14,7 +14,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { isIP } from 'node:net'
 import { dirname } from 'node:path'
 
-import type { EnginesView, RemoteEngine } from '../../shared/contracts'
+import type { EnginesView, OutsidePatch, OutsideSettings, RemoteEngine } from '../../shared/contracts'
 
 export type { EnginesView, RemoteEngine } from '../../shared/contracts'
 
@@ -22,7 +22,15 @@ export const LOCAL = 'local'
 
 export type EngineTarget =
   | { kind: 'local' }
-  | { kind: 'remote'; id: string; name: string; server: string; token: string }
+  | {
+      kind: 'remote'
+      id: string
+      name: string
+      server: string
+      token: string
+      /** Una PC registrada en ese servidor (E3); sin él, el Engine del servidor. */
+      environment?: string
+    }
 
 interface StoredRemote extends RemoteEngine {
   /** Token cifrado con safeStorage, en base64. */
@@ -32,7 +40,12 @@ interface StoredRemote extends RemoteEngine {
 interface Stored {
   active: string
   remotes: StoredRemote[]
+  /** «Usar este equipo desde fuera» (E3): apagado por defecto. */
+  outside?: OutsideSettings
 }
+
+const OUTSIDE_DEFAULTS: OutsideSettings = { remote: null, keepAwake: true }
+const ENGINE_ID = /^[0-9a-f-]{36}$/i
 
 export interface EngineTargetsDeps {
   read(): Stored | null
@@ -141,12 +154,35 @@ export function parsePairing(input: { link?: string; server?: string; code?: str
 export class EngineTargets {
   constructor(private readonly deps: EngineTargetsDeps) {}
 
-  private load(): Stored {
+  private load(): Required<Stored> {
     const stored = this.deps.read()
-    if (!stored || !Array.isArray(stored.remotes)) return { active: LOCAL, remotes: [] }
+    if (!stored || !Array.isArray(stored.remotes)) return { active: LOCAL, remotes: [], outside: { ...OUTSIDE_DEFAULTS } }
     const remotes = stored.remotes.filter((r) => r && typeof r.id === 'string' && typeof r.token === 'string')
-    const active = remotes.some((r) => r.id === stored.active) ? stored.active : LOCAL
-    return { active, remotes }
+    // Una PC de un servidor (E3) también puede ser el entorno propuesto; si ya
+    // no está, quien lee la vista vuelve a «este equipo».
+    const active = typeof stored.active === 'string' && (stored.active === LOCAL || ENGINE_ID.test(stored.active)) ? stored.active : LOCAL
+    const raw = stored.outside
+    const outsideRemote = raw && typeof raw.remote === 'string' && remotes.some((r) => r.id === raw.remote) ? raw.remote : null
+    const outside = { remote: outsideRemote, keepAwake: typeof raw?.keepAwake === 'boolean' ? raw.keepAwake : OUTSIDE_DEFAULTS.keepAwake }
+    return { active, remotes, outside }
+  }
+
+  /** «Usar este equipo desde fuera»: por qué servidor (o apagado) y si se mantiene despierto. */
+  outside(): OutsideSettings {
+    return { ...this.load().outside }
+  }
+
+  setOutside(patch: OutsidePatch): OutsideSettings {
+    const stored = this.load()
+    if (patch.remote && !stored.remotes.some((r) => r.id === patch.remote)) {
+      throw new RemoteSetupError('NOT_FOUND', 'That server is not paired')
+    }
+    const outside = {
+      remote: patch.remote === undefined ? stored.outside.remote : patch.remote,
+      keepAwake: patch.keepAwake ?? stored.outside.keepAwake,
+    }
+    this.deps.write({ ...stored, outside })
+    return { ...outside }
   }
 
   view(): EnginesView {
@@ -235,10 +271,13 @@ export class EngineTargets {
     return view
   }
 
-  /** El entorno propuesto para una conversación nueva. No reconecta nada. */
-  use(id: string): EnginesView {
+  /**
+   * El entorno propuesto para una conversación nueva. No reconecta nada.
+   * `also`: otros entornos que existen ahora (las PCs de los servidores, E3).
+   */
+  use(id: string, also: readonly string[] = []): EnginesView {
     const stored = this.load()
-    if (id !== LOCAL && !stored.remotes.some((r) => r.id === id)) {
+    if (id !== LOCAL && !stored.remotes.some((r) => r.id === id) && !also.includes(id)) {
       throw new RemoteSetupError('NOT_FOUND', 'That server is not paired')
     }
     this.deps.write({ ...stored, active: id })
@@ -250,7 +289,8 @@ export class EngineTargets {
     const stored = this.load()
     const remotes = stored.remotes.filter((r) => r.id !== id)
     if (remotes.length === stored.remotes.length) throw new RemoteSetupError('NOT_FOUND', 'That server is not paired')
-    this.deps.write({ active: stored.active === id ? LOCAL : stored.active, remotes })
+    const outside = stored.outside.remote === id ? { ...stored.outside, remote: null } : stored.outside
+    this.deps.write({ active: stored.active === id ? LOCAL : stored.active, remotes, outside })
     return this.view()
   }
 }

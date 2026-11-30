@@ -163,6 +163,34 @@ describe('EngineTargets', () => {
     expect(() => engines.forget(remote.id)).toThrow(expect.objectContaining({ code: 'NOT_FOUND' }))
   })
 
+  it('offers this computer from outside through one paired server, off by default', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(200, { device_id: 'dev-1', token: 't' }))
+    const { engines, stored } = targets(fetchImpl as unknown as typeof fetch)
+    expect(engines.outside()).toEqual({ remote: null, keepAwake: true })
+    expect(() => engines.setOutside({ remote: '00000000-0000-4000-8000-000000000001' })).toThrow(expect.objectContaining({ code: 'NOT_FOUND' }))
+    const remote = await engines.pair({ server: 'https://rinari.example.com', code: 'ABCD2345' })
+    expect(engines.setOutside({ remote: remote.id })).toEqual({ remote: remote.id, keepAwake: true })
+    expect(engines.setOutside({ keepAwake: false })).toEqual({ remote: remote.id, keepAwake: false })
+    // Otras operaciones no lo pierden.
+    engines.use(LOCAL)
+    expect(engines.outside()).toEqual({ remote: remote.id, keepAwake: false })
+    // Olvidar el servidor lo apaga.
+    engines.forget(remote.id)
+    expect(engines.outside()).toEqual({ remote: null, keepAwake: false })
+    expect(JSON.stringify(stored())).not.toContain('"token":"t"')
+  })
+
+  it('a PC of a server can be where new conversations start', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(200, { device_id: 'dev-1', token: 't' }))
+    const { engines } = targets(fetchImpl as unknown as typeof fetch)
+    const pc = '6e1f0a52-1b2c-5d3e-8f40-0123456789ab'
+    expect(() => engines.use(pc)).toThrow(expect.objectContaining({ code: 'NOT_FOUND' }))
+    expect(engines.use(pc, [pc]).active).toBe(pc)
+    expect(engines.view().active).toBe(pc)
+    // Si ya no está, el destino vuelve a este equipo.
+    expect(engines.target()).toEqual({ kind: 'local' })
+  })
+
   it('falls back to this computer when the key can no longer be decrypted', async () => {
     const fetchImpl = vi.fn(async () => jsonResponse(200, { device_id: 'dev-1', token: 't' }))
     const { engines, stored } = targets(fetchImpl as unknown as typeof fetch)

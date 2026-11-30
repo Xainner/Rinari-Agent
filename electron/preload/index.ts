@@ -40,6 +40,8 @@ import {
   type DiagnosticsPreview,
   type EngineStatus,
   type EnginesView,
+  type OutsidePatch,
+  type OutsideView,
   type PairServerRequest,
   type RemoteEngine,
   type NotificationSupport,
@@ -161,6 +163,9 @@ const api = {
     pair: (request: PairServerRequest) => call<RemoteEngine>(CHANNEL.enginesPair, request),
     use: (id: string) => call<EnginesView>(CHANNEL.enginesUse, id),
     forget: (id: string) => call<EnginesView>(CHANNEL.enginesForget, id),
+    outside: () => call<OutsideView>(CHANNEL.enginesOutsideGet),
+    setOutside: (patch: OutsidePatch) => call<OutsideView>(CHANNEL.enginesOutsideSet, patch),
+    onOutside: (callback: (view: OutsideView) => void) => subscribe<OutsideView>(PUSH.outsideChanged, callback),
   },
 
   /**

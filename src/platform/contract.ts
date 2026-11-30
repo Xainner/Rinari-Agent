@@ -20,7 +20,7 @@
 
 import type { AttentionIndicators } from '../../electron/shared/indicators'
 import type { EngineBackedCommand } from './commands.generated'
-import type { BackgroundPatch, BackgroundSettings, HostSettings, HostSettingsPatch, ReviewExportRequest, DiagnosticsExportResult, DiagnosticsPreview, EnginesView, FlowScopeRequest, OpenJsonRequest, OpenJsonResult, PairServerRequest, RemoteEngine, SaveJsonRequest, SaveJsonResult, WorkspaceMedia } from '../../electron/shared/contracts'
+import type { BackgroundPatch, BackgroundSettings, HostSettings, HostSettingsPatch, ReviewExportRequest, DiagnosticsExportResult, DiagnosticsPreview, EnginesView, FlowScopeRequest, OutsidePatch, OutsideView, OpenJsonRequest, OpenJsonResult, PairServerRequest, RemoteEngine, SaveJsonRequest, SaveJsonResult, WorkspaceMedia } from '../../electron/shared/contracts'
 import type { FlowResult } from '../types/protocol.generated'
 import type { EngineStatus } from './engineStatus'
 import type { Language } from '../types'
@@ -167,6 +167,10 @@ export interface DesktopBridge {
     pair(request: PairServerRequest): Promise<RemoteEngine>
     use(id: string): Promise<EnginesView>
     forget(id: string): Promise<EnginesView>
+    /** «Usar este equipo desde fuera» (E3): por qué servidor, despierto y el registro. */
+    outside(): Promise<OutsideView>
+    setOutside(patch: OutsidePatch): Promise<OutsideView>
+    onOutside(callback: (view: OutsideView) => void): Promise<Unsubscribe>
   }
 
   handoff: {

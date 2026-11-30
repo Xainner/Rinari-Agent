@@ -30,10 +30,16 @@ if (process.env.RINARI_UI_REDUCED_MOTION === '1') app.commandLine.appendSwitch('
 // lista virtualizada del chat no monta las respuestas nuevas y el escenario lee
 // un DOM viejo hasta que una captura fuerza el repintado. A quien usa la app no
 // le afecta (si no ve la ventana, no hace falta pintarla); a las pruebas sí.
-app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
-app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
-app.commandLine.appendSwitch('disable-renderer-backgrounding')
-app.commandLine.appendSwitch('disable-background-timer-throttling')
+//
+// `RINARI_UI_REAL_BACKGROUND=1` deja la ventana como la de quien usa la app:
+// una prueba que oculta la ventana a propósito (el navegador desde fuera, R10
+// del plan «Entornos») tiene que ver lo que pasa de verdad.
+if (process.env.RINARI_UI_REAL_BACKGROUND !== '1') {
+  app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
+  app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
+  app.commandLine.appendSwitch('disable-renderer-backgrounding')
+  app.commandLine.appendSwitch('disable-background-timer-throttling')
+}
 require('../../dist-electron/main.cjs')
 
 /** Proveedor local sin credenciales que nunca contesta: el turno falla. */

@@ -20,6 +20,8 @@ export interface RemoteServer {
   id: string
   server: string
   token: string
+  /** Una PC registrada en ese servidor (E3): sus archivos y subidas van a ella. */
+  environment?: string
 }
 
 export type FileKind = 'image' | 'video' | 'audio' | 'pdf' | 'text' | 'binary'
@@ -97,6 +99,7 @@ export function createRemoteFiles(deps: RemoteFilesDeps) {
       request.path.startsWith('artifact://') ? '/remote/v1/files/artifact' : '/remote/v1/files/workspace',
       remote.server,
     )
+    if (remote.environment) url.searchParams.set('environment', remote.environment)
     if (request.path.startsWith('artifact://')) {
       url.searchParams.set('uri', request.path)
     } else {
@@ -142,6 +145,7 @@ export function createRemoteFiles(deps: RemoteFilesDeps) {
     // El Gateway borra las subidas a las 24 h; aquí se reutilizan solo un rato.
     if (known && Date.now() - known.at < UPLOAD_LIMIT_MS) return known.path
     const url = new URL('/remote/v1/uploads', remote.server)
+    if (remote.environment) url.searchParams.set('environment', remote.environment)
     url.searchParams.set('name', basename(localPath))
     const response = await deps.fetch(url, {
       method: 'POST',

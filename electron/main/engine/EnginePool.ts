@@ -50,9 +50,9 @@ export class EnginePool {
 
   /**
    * Deja en el grupo justo estos servidores: los nuevos se crean (y se
-   * conectan con `start`), los olvidados se cierran y salen.
+   * conectan si `start` lo dice), los olvidados se cierran y salen.
    */
-  async sync(remoteIds: readonly string[], start = true): Promise<void> {
+  async sync(remoteIds: readonly string[], start: boolean | ((id: string) => boolean) = true): Promise<void> {
     const wanted = new Set(remoteIds)
     for (const [id, engine] of [...this.engines]) {
       if (id === LOCAL_ENGINE || wanted.has(id)) continue
@@ -63,7 +63,7 @@ export class EnginePool {
       if (id === LOCAL_ENGINE || this.engines.has(id)) continue
       const engine = this.create(id)
       this.engines.set(id, engine)
-      if (start) void engine.start().catch(() => undefined)
+      if (typeof start === 'function' ? start(id) : start) void engine.start().catch(() => undefined)
     }
   }
 

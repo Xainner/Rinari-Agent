@@ -40,6 +40,8 @@ import {
   type SystemNotificationRequest,
   type FlowScopeRequest,
   type EnginesView,
+  type OutsidePatch,
+  type OutsideView,
   type PairServerRequest,
   type RemoteEngine,
 } from '../../shared/contracts'
@@ -96,6 +98,26 @@ export function assertEngineId(value: unknown): string {
   return value
 }
 
+/** `remote`: `null` (apagado) o el id de un servidor emparejado; `keepAwake`: booleano. */
+export function assertOutsidePatch(value: unknown): OutsidePatch {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ValidationError('outside patch must be an object')
+  const raw = value as Record<string, unknown>
+  for (const key of Object.keys(raw)) {
+    if (key !== 'remote' && key !== 'keepAwake') throw new ValidationError(`unknown outside field: ${key}`)
+  }
+  const patch: OutsidePatch = {}
+  if ('remote' in raw) {
+    if (raw.remote === null) patch.remote = null
+    else if (typeof raw.remote === 'string' && /^[0-9a-f-]{36}$/i.test(raw.remote)) patch.remote = raw.remote
+    else throw new ValidationError('remote must be null or a paired server id')
+  }
+  if ('keepAwake' in raw) {
+    if (typeof raw.keepAwake !== 'boolean') throw new ValidationError('keepAwake must be a boolean')
+    patch.keepAwake = raw.keepAwake
+  }
+  return patch
+}
+
 /** Solo cadenas cortas y las claves conocidas: main valida la forma, la dirección la valida el emparejamiento. */
 export function assertPairRequest(value: unknown): PairServerRequest {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ValidationError('pair request must be an object')
@@ -127,6 +149,9 @@ export interface HostServices {
     pair(request: PairServerRequest): Promise<RemoteEngine>
     use(id: string): Promise<EnginesView>
     forget(id: string): Promise<EnginesView>
+    /** «Usar este equipo desde fuera» (E3). */
+    outside(): OutsideView
+    setOutside(patch: OutsidePatch): Promise<OutsideView>
   }
   window: {
     minimize(): void
@@ -483,6 +508,8 @@ export function registerIpc(registry: SenderRegistry, services: HostServices): (
     [CHANNEL.enginesPair, guarded(registry, (_event, request) => services.engines.pair(assertPairRequest(request)))],
     [CHANNEL.enginesUse, guarded(registry, (_event, id) => services.engines.use(assertEngineId(id)))],
     [CHANNEL.enginesForget, guarded(registry, (_event, id) => services.engines.forget(assertEngineId(id)))],
+    [CHANNEL.enginesOutsideGet, guarded(registry, () => services.engines.outside())],
+    [CHANNEL.enginesOutsideSet, guarded(registry, (_event, patch) => services.engines.setOutside(assertOutsidePatch(patch)))],
     [
       CHANNEL.command,
       guarded(registry, (_event, name, params, engine) =>

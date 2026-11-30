@@ -933,6 +933,49 @@ export const scenarios = {
       return { baseUrl: model.baseUrl, close: async () => { await gateway.close(); await model.close() } }
     },
   },
+  'outside-host': {
+    title: 'Usar este equipo desde fuera: se ofrece por su servidor, otra ventana conversa, sube un archivo y usa el navegador con la ventana oculta; «Cortar» (real con RINARI_E2E_GATEWAY; sin él, la sección pide emparejar)',
+    phases: ['exercise'],
+    // La ventana oculta se comporta como la de quien usa la app (R10).
+    env: () => ({ RINARI_UI_REAL_BACKGROUND: '1' }),
+    model: async (data) => {
+      const record = join(data, 'site.json')
+      writeFileSync(record, JSON.stringify({ clicked: false }))
+      const site = createServer((req, res) => {
+        if (req.url === '/clicked') {
+          writeFileSync(record, JSON.stringify({ clicked: true }))
+          res.end('ok')
+          return
+        }
+        res.setHeader('content-type', 'text/html')
+        res.end(`<!doctype html><title>Sitio</title><style>body{font:24px sans-serif;background:#f4f0ff;color:#20123a}</style><h1>Sitio de prueba</h1><button id="go" onclick="fetch('/clicked');document.body.insertAdjacentHTML('beforeend','<p>HECHO</p>')">Pulsar</button>`)
+      })
+      await new Promise((resolve) => site.listen(0, '127.0.0.1', resolve))
+      const url = `http://127.0.0.1:${site.address().port}/`
+      const model = await startRoutedModel({
+        title: Array.from({ length: 4 }, () => ({ text: 'Desde fuera' })),
+        main: [
+          { text: 'HOLA DESDE FUERA' },
+          { tool: 'capability.search', args: { query: '+browser.click +browser.screenshot', limit: 4 }, say: 'Busco el navegador.' },
+          { tool: 'browser.open', args: { url }, say: 'Abro la página.' },
+          { tool: 'browser.click', args: { selector: '#go' }, say: 'Pulso.' },
+          { tool: 'browser.screenshot', args: {}, say: 'Capturo.' },
+          { text: 'NAVEGADOR LISTO' },
+        ],
+      }, laneOf)
+      let gateway = null
+      if (gatewayConfigured()) {
+        try {
+          gateway = await startGateway(data)
+        } catch (error) {
+          site.close()
+          await model.close()
+          throw error
+        }
+      }
+      return { baseUrl: model.baseUrl, close: async () => { await gateway?.close(); site.close(); await model.close() } }
+    },
+  },
   'session-title': {
     title: 'Barra lateral: título que resume el primer mensaje',
     phases: ['exercise'],

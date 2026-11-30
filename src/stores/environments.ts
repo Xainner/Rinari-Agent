@@ -75,12 +75,18 @@ export const useEnvironments = create<EnvironmentsState>((set, get) => ({
     const statuses = new Map((view.statuses ?? []).map((status) => [status.engine ?? LOCAL_ENGINE, status]))
     const previous = new Map(get().environments.map((item) => [item.engine, item]))
     const local = fromStatus(statuses.get(LOCAL_ENGINE) ?? undefined, { engine: LOCAL_ENGINE })
-    const remotes = view.remotes.map((remote) => {
-      const known = previous.get(remote.id)
-      const status = statuses.get(remote.id)
-      const view = fromStatus(status, { engine: remote.id, name: remote.name, server: remote.server })
+    const servers = new Map(view.remotes.map((remote) => [remote.id, remote]))
+    const entries = [
+      ...view.remotes.map((remote) => ({ engine: remote.id, name: remote.name, server: remote.server })),
+      // Las PCs que un servidor ofrece desde fuera (E3): entornos como los demás.
+      ...(view.pcs ?? []).map((pc) => ({ engine: pc.id, name: pc.name, server: servers.get(pc.remote)?.server })),
+    ]
+    const remotes = entries.map((entry) => {
+      const known = previous.get(entry.engine)
+      const status = statuses.get(entry.engine)
+      const next = fromStatus(status, entry)
       // Sin estado nuevo en esta vista, se conserva el último conocido.
-      return status || !known ? view : { ...view, state: known.state, capabilities: known.capabilities }
+      return status || !known ? next : { ...next, state: known.state, capabilities: known.capabilities }
     })
     for (const id of previous.keys()) {
       if (id !== LOCAL_ENGINE && !remotes.some((remote) => remote.engine === id)) forgetEngine(id)

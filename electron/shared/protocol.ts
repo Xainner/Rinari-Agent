@@ -44,6 +44,11 @@ export interface EnvironmentIdentity {
   name: string
   /** `true` cuando el dueño le puso nombre; si no, es el de la máquina. */
   name_set: boolean
+  /**
+   * Su clave pública X25519 (`x25519:…`). Con el id es su identidad ante un
+   * Gateway (plan «Entornos», D1): dos máquinas con el mismo id se distinguen por ella.
+   */
+  public_key?: string | null
 }
 
 export interface EngineError {
@@ -126,7 +131,9 @@ function toHello(value: unknown): Hello | null {
 function toEnvironment(value: unknown): EnvironmentIdentity | null {
   const raw = asRecord(value)
   if (!raw || typeof raw.id !== 'string' || !raw.id || typeof raw.name !== 'string') return null
-  return { id: raw.id, name: raw.name, name_set: raw.name_set === true }
+  const identity: EnvironmentIdentity = { id: raw.id, name: raw.name, name_set: raw.name_set === true }
+  if (typeof raw.public_key === 'string' && raw.public_key) identity.public_key = raw.public_key
+  return identity
 }
 
 /** Valida el handshake. Los mensajes son los del host anterior, a propósito. */

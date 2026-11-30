@@ -226,6 +226,8 @@ export interface TargetEntry {
   debugEnabled: boolean
   /** Comparte el intento de attach/enable entre callers concurrentes. */
   debugReady: Promise<void> | null
+  /** Cuenta como visible aunque la ventana esté oculta (`keepPainting`). */
+  painting?: boolean
 }
 
 export interface ContextEntry {
@@ -299,6 +301,11 @@ export interface RegistryDeps {
    * barra del renderer no se entera de las teclas.
    */
   onShortcut?: (context: ContextEntry, entry: TargetEntry, input: Input) => boolean
+  /**
+   * Con `keepPainting`, una página navegó o hay páginas que quizá nacieron con
+   * la ventana oculta: necesitan un primer cuadro (`hiddenWake.ts`).
+   */
+  onPageNeedsFrame?: () => void
 }
 
 /**
@@ -335,8 +342,38 @@ export class BrowserRegistry {
   private readonly pendingChanges = new Map<string, ReturnType<typeof setTimeout>>()
   /** Quita el único oyente de descargas del perfil (`routeDownloads`). */
   private stopDownloadRouting: (() => void) | null = null
+  /** Las páginas siguen pintando con la ventana oculta (`keepPainting`). */
+  private painting = false
 
   constructor(private readonly deps: RegistryDeps) {}
+
+  /**
+   * Con la ventana oculta, las páginas siguen pintando y recibiendo clics
+   * (plan «Entornos», E3, R10): cuando este equipo se usa desde fuera, el
+   * navegador tiene que funcionar aunque nadie lo vea aquí. Sin el freno de
+   * fondo, Electron no da la página por oculta al esconder la ventana: sigue
+   * componiéndose, y los clics y las capturas llegan. No la muestra en
+   * pantalla; solo cuesta lo que cuesta una página abierta.
+   */
+  keepPainting(on: boolean): void {
+    if (this.painting === on) return
+    this.painting = on
+    let pages = 0
+    for (const context of this.contexts.values()) {
+      for (const entry of context.targets.values()) {
+        this.applyPainting(entry)
+        pages++
+      }
+    }
+    if (on && pages > 0) this.deps.onPageNeedsFrame?.()
+  }
+
+  private applyPainting(entry: TargetEntry): void {
+    const contents = entry.view.webContents
+    if (contents.isDestroyed() || Boolean(entry.painting) === this.painting) return
+    contents.setBackgroundThrottling(!this.painting)
+    entry.painting = this.painting
+  }
 
   /** Crea el contexto de una sesión, o devuelve el que ya tenga. */
   ensureContext(sessionId: string): ContextEntry {
@@ -468,6 +505,7 @@ export class BrowserRegistry {
       debugReady: null,
     }
     const contents = view.webContents
+    this.applyPainting(entry)
 
     // Una ventana que pide la página es una pestaña más de este contexto,
     // nunca una ventana suelta (`tabs.ts`). Hereda el contexto, no
@@ -506,10 +544,16 @@ export class BrowserRegistry {
       this.changed(context)
     }
     const onPageChanged = () => this.changed(context)
+    // Una navegación puede estrenar proceso: con la ventana oculta, esa página
+    // necesita su primer cuadro para recibir clics y capturas (R10).
+    const onNavigated = () => {
+      this.changed(context)
+      if (this.painting) this.deps.onPageNeedsFrame?.()
+    }
     contents.on('did-start-loading', onStartLoading)
     contents.on('did-stop-loading', onStopLoading)
     contents.on('page-title-updated', onPageChanged)
-    contents.on('did-navigate', onPageChanged)
+    contents.on('did-navigate', onNavigated)
     contents.on('did-navigate-in-page', onPageChanged)
     // Una ventana emergente que se cierra sola (`window.close()` al terminar
     // un inicio de sesión) deja de existir sin pasar por `closeTarget`.

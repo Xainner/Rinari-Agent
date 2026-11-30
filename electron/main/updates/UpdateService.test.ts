@@ -44,6 +44,7 @@ describe('UpdateService', () => {
       enabled: true,
       requestApply: async () => true,
       text: () => ({
+        updateWaitsOutside: 'Espera al turno de fuera.',
         updateNothingToDownload: 'No hay ninguna actualización para descargar.',
         updateDownloadFirst: 'Descarga primero.',
         updateNoLongerReady: 'Ya no está lista.',
@@ -88,6 +89,32 @@ describe('UpdateService', () => {
     expect(fixture.updater.quitAndInstall).not.toHaveBeenCalled()
     expect(fixture.service.commitInstall()).toBe('delegated')
     expect(fixture.updater.quitAndInstall).toHaveBeenCalledWith(true, true)
+  })
+
+  it('says why applying waits, only while applying', async () => {
+    const updater = new FakeUpdater()
+    updater.result = { isUpdateAvailable: true, updateInfo: { version: '0.2.1' } }
+    let release: (value: boolean) => void = () => undefined
+    const updates = new UpdateService({
+      updater,
+      currentVersion: '0.2.0',
+      enabled: true,
+      requestApply: () => new Promise<boolean>((resolve) => (release = resolve)),
+    })
+    updates.waiting('not yet')
+    expect(updates.snapshot().message).toBeNull()
+    await updates.check()
+    await updates.download()
+    const applying = updates.apply()
+    updates.waiting(updates.waitsOutsideText())
+    expect(updates.snapshot()).toMatchObject({
+      phase: 'applying',
+      message: 'The update will install when the turn requested from outside finishes.',
+    })
+    updates.waiting(null)
+    expect(updates.snapshot().message).toBeNull()
+    release(true)
+    await applying
   })
 
   it('launches the downloaded installer itself instead of trusting quitAndInstall', async () => {

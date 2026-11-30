@@ -15,7 +15,7 @@
 import type { OutsideLinkStatus, OutsideState, OutsideUse } from '../../shared/contracts'
 import type { EnvironmentIdentity, Hello } from '../../shared/protocol'
 import type { SocketFactory, SocketLike } from '../engine/WebSocketTransport'
-import { HostDispatch, toSessions, toVia, type WindowVia } from './hostDispatch'
+import { HostDispatch, TURN_ENDS, toSessions, toVia, type WindowVia } from './hostDispatch'
 import { HostFileError, type HostFiles } from './hostFiles'
 
 /** Cierres del Gateway en la conexión de host. */
@@ -89,6 +89,9 @@ function errorOf(error: unknown): { code: string; message: string; retryable: bo
 }
 
 export class HostLink {
+  /** Turnos pedidos desde fuera en marcha (sus `turn_id`). */
+  private readonly outside = new Set<string>()
+  private outsideIdle: Array<() => void> = []
   private target: HostLinkTarget | null = null
   private socket: SocketLike | null = null
   /** Distingue el socket vivo de los anteriores: lo de uno viejo se ignora. */
@@ -163,6 +166,9 @@ export class HostLink {
 
   /** El Engine de este equipo se cayó: fuera se ve «sin conexión» hasta que vuelva. */
   engineDown(): void {
+    // Un Engine que se cae termina sus turnos, también los pedidos desde fuera.
+    this.outside.clear()
+    this.settleOutside()
     if (!this.target || this.state === 'off') return
     if (this.state === 'duplicate' || this.state === 'removed' || this.state === 'unpaired') return
     this.drop(1001, 'engine restarting')
@@ -171,6 +177,7 @@ export class HostLink {
 
   /** Un evento del Engine de este equipo (el canal privado del navegador ya se descartó). */
   engineEvent(frame: Frame): void {
+    this.trackOutsideTurn(frame)
     if (this.state !== 'online') {
       // Sin conexión no sale nada, pero el estado de cada conversación sigue
       // al día para el primer resumen de la próxima ventana.
@@ -193,6 +200,39 @@ export class HostLink {
       }
     }
     this.dispatch.event(frame)
+  }
+
+  /** Turnos pedidos desde fuera que siguen en marcha (llevan `via`). */
+  outsideTurns(): number {
+    return this.outside.size
+  }
+
+  /**
+   * Cuando no quede ningún turno pedido desde fuera (plan «Entornos», §10):
+   * una actualización espera a que terminen en vez de cortarlos.
+   */
+  outsideTurnsDone(): Promise<void> {
+    if (this.outside.size === 0) return Promise.resolve()
+    return new Promise((resolve) => this.outsideIdle.push(resolve))
+  }
+
+  private trackOutsideTurn(frame: Frame): void {
+    const payload = record(frame.payload)
+    const turnId = payload?.turn_id
+    if (typeof turnId !== 'string' || !turnId) return
+    if (frame.event === 'turn.started') {
+      // Solo los turnos de fuera llevan `via`: la app de este equipo no lo manda.
+      if (record(payload?.via)) this.outside.add(turnId)
+    } else if (typeof frame.event === 'string' && TURN_ENDS.has(frame.event)) {
+      if (this.outside.delete(turnId)) this.settleOutside()
+    }
+  }
+
+  private settleOutside(): void {
+    if (this.outside.size > 0) return
+    const waiting = this.outsideIdle
+    this.outsideIdle = []
+    for (const resolve of waiting) resolve()
   }
 
   // -- la conexión ------------------------------------------------------------------

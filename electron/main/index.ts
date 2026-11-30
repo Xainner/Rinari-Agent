@@ -1402,7 +1402,15 @@ const quitCoordinator = new QuitCoordinator({
 })
 
 const updates = createUpdates({
-  requestApply: (confirmed) => quitCoordinator.requestQuit('update', { confirmed }),
+  requestApply: async (confirmed) => {
+    // Un turno pedido desde fuera termina antes de reiniciar (plan «Entornos», §10).
+    if (hostLink.outsideTurns() > 0) {
+      updates.waiting(updates.waitsOutsideText())
+      await hostLink.outsideTurnsDone()
+      updates.waiting(null)
+    }
+    return quitCoordinator.requestQuit('update', { confirmed })
+  },
   onState: (state) => send(PUSH.updateState, state),
   text: currentHostText,
 })

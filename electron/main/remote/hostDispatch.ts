@@ -40,7 +40,7 @@ export interface HostDispatchOptions {
   clearTimer?: (handle: unknown) => void
 }
 
-const TURN_ENDS = new Set(['turn.completed', 'turn.failed', 'turn.cancelled', 'turn.stopped'])
+export const TURN_ENDS = new Set(['turn.completed', 'turn.failed', 'turn.cancelled', 'turn.stopped'])
 const DELTA = 'model.content.delta'
 export const DELTA_FLUSH_MS = 200
 

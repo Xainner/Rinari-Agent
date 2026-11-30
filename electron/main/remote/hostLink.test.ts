@@ -225,6 +225,36 @@ describe('HostLink', () => {
     expect(flaky.sockets).toHaveLength(2)
   })
 
+  it('knows the turns asked from outside, so an update can wait for them', async () => {
+    const { link, sockets } = setup()
+    online(link, sockets)
+    // A turn of this computer's app carries no `via`: it does not count.
+    link.engineEvent({ type: 'event', event: 'turn.started', payload: { session_id: 's1', turn_id: 't-local' } })
+    expect(link.outsideTurns()).toBe(0)
+    await expect(link.outsideTurnsDone()).resolves.toBeUndefined()
+
+    link.engineEvent({ type: 'event', event: 'turn.started', payload: { session_id: 's1', turn_id: 't1', via: { window: 'mobile', label: 'Portátil' } } })
+    link.engineEvent({ type: 'event', event: 'turn.started', payload: { session_id: 's2', turn_id: 't2', via: { window: 'desktop' } } })
+    expect(link.outsideTurns()).toBe(2)
+    let done = false
+    const waiting = link.outsideTurnsDone().then(() => (done = true))
+    link.engineEvent({ type: 'event', event: 'turn.completed', payload: { session_id: 's1', turn_id: 't1' } })
+    link.engineEvent({ type: 'event', event: 'turn.completed', payload: { session_id: 's1', turn_id: 't-local' } })
+    await Promise.resolve()
+    expect(done).toBe(false)
+    link.engineEvent({ type: 'event', event: 'turn.failed', payload: { session_id: 's2', turn_id: 't2' } })
+    await waiting
+    expect(link.outsideTurns()).toBe(0)
+
+    // An Engine that goes down ends its turns too, even with the link off.
+    link.engineEvent({ type: 'event', event: 'turn.started', payload: { session_id: 's3', turn_id: 't3', via: { window: 'mobile' } } })
+    const pending = link.outsideTurnsDone()
+    link.disable()
+    link.engineDown()
+    await pending
+    expect(link.outsideTurns()).toBe(0)
+  })
+
   it('goes offline with the Engine and back when it is ready', () => {
     const { link, sockets } = setup()
     const socket = online(link, sockets)

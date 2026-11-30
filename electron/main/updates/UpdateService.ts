@@ -54,6 +54,8 @@ export interface UpdateServiceOptions {
 }
 
 export interface UpdateText {
+  /** Aplicar espera a un turno pedido desde fuera (plan «Entornos», §10). */
+  updateWaitsOutside: string
   updateNothingToDownload: string
   updateDownloadFirst: string
   updateNoLongerReady: string
@@ -61,6 +63,7 @@ export interface UpdateText {
 }
 
 const DEFAULT_TEXT: UpdateText = {
+  updateWaitsOutside: 'The update will install when the turn requested from outside finishes.',
   updateNothingToDownload: 'No update is available to download.',
   updateDownloadFirst: 'Download and verify the update before applying it.',
   updateNoLongerReady: 'The update is no longer ready to install.',
@@ -230,6 +233,16 @@ export class UpdateService {
     this.publish({ phase: 'applying', message: null })
     const accepted = await this.options.requestApply(confirmed)
     if (!accepted) this.publish({ phase: 'downloaded' })
+  }
+
+  /** Mientras se aplica: por qué todavía no (`null` cuando ya no espera). */
+  waiting(message: string | null): void {
+    if (this.state.phase === 'applying') this.publish({ phase: 'applying', message })
+  }
+
+  /** El texto de «espera a un turno de fuera», en el idioma de la app. */
+  waitsOutsideText(): string {
+    return this.text().updateWaitsOutside
   }
 
   /**

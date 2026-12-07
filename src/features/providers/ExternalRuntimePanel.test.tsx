@@ -50,9 +50,31 @@ function mount(runtime: Record<string, unknown>, providerRef?: string) {
   return bridge
 }
 
+/**
+ * The status once the panel has read the runtime. While it reads, the same
+ * status says «Checking Claude Code…»; a test that looked at it then saw that
+ * text on a busy machine instead of the state.
+ */
+async function settledStatus(): Promise<HTMLElement> {
+  return waitFor(() => {
+    const status = screen.getByRole('status')
+    expect(status.textContent).not.toContain('Checking')
+    return status
+  })
+}
+
+/** The status once it says this (after «Check again» it first reads again). */
+async function statusSaying(text: string): Promise<HTMLElement> {
+  return waitFor(() => {
+    const status = screen.getByRole('status')
+    expect(status.textContent).toContain(text)
+    return status
+  })
+}
+
 it('CLAUDE-UI-01: a connected subscription shows the plan, version and the usage disclosure', async () => {
   mount(connected)
-  expect((await screen.findByRole('status')).textContent).toContain('Connected')
+  await statusSaying('Connected')
   expect(screen.getByText('2.1.286 (Claude Code)')).toBeTruthy()
   expect(screen.getByText('pro')).toBeTruthy()
   expect(screen.getByText(/counts against the limits/i)).toBeTruthy()
@@ -63,7 +85,7 @@ it('CLAUDE-UI-02: it names the stripped variables, and counts the rest', async (
     ...connected,
     sanitized_env: ['ANTHROPIC_API_KEY', 'CLAUDECODE', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_EFFORT', 'CLAUDE_PID'],
   })
-  await screen.findByRole('status')
+  await settledStatus()
   // El barrido puede retirar decenas de variables: la tarjeta nombra unas
   // pocas y cuenta el resto en vez de volverse un volcado del entorno.
   const cell = screen.getByText(/ANTHROPIC_API_KEY/)
@@ -82,14 +104,14 @@ it('CLAUDE-UI-03: a missing CLI shows the install command, not a credential fiel
     state: 'missing_cli',
     install_command: 'irm https://claude.ai/install.ps1 | iex',
   })
-  expect((await screen.findByRole('status')).textContent).toContain('not installed')
+  await statusSaying('not installed')
   expect(screen.getByText(/install\.ps1/)).toBeTruthy()
   expect(screen.queryByLabelText(/api key/i)).toBeNull()
 })
 
 it('CLAUDE-UI-04: a logged-out CLI shows the official login command', async () => {
   mount({ ...connected, state: 'logged_out', auth: { ...connected.auth, logged_in: false } })
-  expect((await screen.findByRole('status')).textContent).toContain('not signed in')
+  await statusSaying('not signed in')
   expect(screen.getByText('claude auth login --claudeai')).toBeTruthy()
 })
 
@@ -100,8 +122,7 @@ it('CLAUDE-UI-05: a non-subscription source is refused and explained', async () 
     detail: 'Claude Code is authenticated with a non-subscription source (console).',
     auth: { ...connected.auth, auth_method: 'console', safe_for_subscription: false },
   })
-  const status = await screen.findByRole('status')
-  expect(status.textContent).toContain('Unsupported authentication source')
+  await statusSaying('Unsupported authentication source')
   expect(screen.getAllByText(/bills the API/i).length).toBeGreaterThan(0)
   // No hay atajo para continuar igual: cambiar de fuente cambiaría la factura.
   // La guía explica cómo volver a la suscripción, pero ningún botón conecta.
@@ -121,15 +142,15 @@ it('CLAUDE-UI-06: "check again" re-reads the state instead of caching it', async
       <ExternalRuntimePanel runtime="claude-cli" />
     </I18nProvider>,
   )
-  expect((await screen.findByRole('status')).textContent).toContain('not signed in')
+  await statusSaying('not signed in')
   fireEvent.click(screen.getByText('Check again'))
-  expect((await screen.findByRole('status')).textContent).toContain('Connected')
+  await statusSaying('Connected')
   expect(calls).toBe(2)
 })
 
 it('CLAUDE-UI-07: a saved provider reads its diagnostics, not the generic probe', async () => {
   const bridge = mount(connected, 'claude-sub')
-  await screen.findByRole('status')
+  await settledStatus()
   const probed = bridge.calls.filter((call) => call.name === 'provider_runtime_probe')
   const diagnosed = bridge.calls.filter((call) => call.name === 'provider_diagnostics_get')
   expect(probed).toHaveLength(0)
@@ -161,7 +182,7 @@ it('CLAUDE-UI-09: the state reaches the caller so the wizard can gate on it', as
       <ExternalRuntimePanel runtime="claude-cli" onStateChange={seen} />
     </I18nProvider>,
   )
-  await screen.findByRole('status')
+  await settledStatus()
   expect(seen).toHaveBeenCalledWith(expect.objectContaining({ state: 'connected' }))
 })
 
@@ -232,7 +253,7 @@ it('CLAUDE-UI-18: checking again on a saved provider runs the probe, which lifts
   // credential; only provider.runtime.probe lifts it. Diagnostics alone would
   // show "Connected" while every turn kept being refused.
   const bridge = mount(connected, 'claude-sub')
-  await screen.findByRole('status')
+  await settledStatus()
   fireEvent.click(screen.getByRole('button', { name: /check again/i }))
   await waitFor(() => {
     expect(bridge.calls.filter((call) => call.name === 'provider_runtime_probe')).toHaveLength(1)
@@ -242,7 +263,7 @@ it('CLAUDE-UI-18: checking again on a saved provider runs the probe, which lifts
 
 it('CLAUDE-UI-17: once connected, there is no guide', async () => {
   mount(connected)
-  await screen.findByRole('status')
+  await settledStatus()
   expect(screen.queryByTestId('claude-connect-guide')).toBeNull()
 })
 

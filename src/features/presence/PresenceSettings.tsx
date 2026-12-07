@@ -5,6 +5,7 @@ import { commandMessage } from '../../services/engine'
 import { Row, Section } from '../../components/settings/parts'
 import { Switch } from '../../components/ui/switch'
 import { usePresenceStore } from '../../stores/presence'
+import { environmentLabel, useEnvironments } from '../../stores/environments'
 
 /**
  * Ajustes → Presencia: encender o apagar la conversación continua con Rinari.
@@ -16,7 +17,12 @@ export default function PresenceSettings() {
   const loaded = usePresenceStore((state) => state.loaded)
   const enabled = usePresenceStore((state) => state.enabled)
   const setEnabled = usePresenceStore((state) => state.setEnabled)
+  const engine = usePresenceStore((state) => state.engine)
+  const environments = useEnvironments((state) => state.environments)
   const [saving, setSaving] = useState(false)
+  // Con más de un entorno que la conoce, se dice cuál (E6b): se elige en Ajustes → Entornos.
+  const several = environments.filter((item) => item.capabilities.presence_v1 === true).length > 1
+  const home = environmentLabel(environments.find((item) => item.engine === engine), t('servers.thisComputer'))
 
   if (!supported) {
     return (
@@ -53,6 +59,7 @@ export default function PresenceSettings() {
             />
           }
         />
+        {several && <p className="text-xs text-[var(--text-muted)]" data-testid="presence-lives-in">{t('presence.settings.livesIn', { name: home })}</p>}
         <p className="text-xs text-[var(--text-subtle)]">{t('presence.settings.access')}</p>
       </Section>
     </div>

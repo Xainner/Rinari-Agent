@@ -127,4 +127,14 @@ describe('uploadLocalPaths', () => {
     expect((await uploadLocalPaths('skill.job.start', { source: skill }, upload)).source).toBe('/srv/up')
     expect((await uploadLocalPaths('project.create', { paths: [skill], source: skill }, upload))).toEqual({ paths: [skill], source: skill })
   })
+
+  it('uploads the package of a conversation that goes on in the server (E6b)', async () => {
+    const pack = join(dir, 'exp_1.zip')
+    writeFileSync(pack, 'zip')
+    const upload = vi.fn(async () => '/srv/uploads/exp_1.zip')
+    expect((await uploadLocalPaths('session.import', { path: pack }, upload)).path).toBe('/srv/uploads/exp_1.zip')
+    // A path of the server already is left as it is.
+    expect((await uploadLocalPaths('session.import', { path: '/srv/x.zip' }, upload)).path).toBe('/srv/x.zip')
+    expect(upload).toHaveBeenCalledTimes(1)
+  })
 })

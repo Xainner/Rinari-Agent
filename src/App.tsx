@@ -64,6 +64,12 @@ import ProjectHome from './features/projects/ProjectHome'
 import ProviderWizard from './features/providers/ProviderWizard'
 import WelcomeDialog from './features/welcome/WelcomeDialog'
 import ReviewExportDialog from './features/review/ReviewExportDialog'
+import ContinueElsewhereDialog from './features/environments/ContinueElsewhereDialog'
+import { engineOfLink, linkName } from './features/environments/continueElsewhere'
+import { LOCAL_ENGINE, rememberSessionEngine } from './platform/environments'
+import { useEnvironments } from './stores/environments'
+import type { ContinuedView } from './components/app-shell/ChatHeader'
+import type { ContinuedLink } from './types/protocol.generated'
 import { welcomeSeen, markWelcomeSeen } from './features/welcome/welcomeState'
 import StartupSplash from './components/StartupSplash'
 import DesktopContextMenu from './components/app-shell/DesktopContextMenu'
@@ -157,6 +163,24 @@ function App() {
         brief: typeof activeRecord?.brief?.title === 'string' && activeRecord.brief.title !== activeTitle ? activeRecord.brief.title : null,
         onOpen: (id: string) => { void session.selectSession(id) },
       }
+    : null
+  // Seguida en otro entorno (E6b): de dónde vino y dónde siguió, con un clic si ese entorno está conectado.
+  const environmentsNow = useEnvironments((state) => state.environments)
+  const continuedView = (link: ContinuedLink | null | undefined): ContinuedView | null => {
+    if (!link?.session_id) return null
+    const engine = engineOfLink(environmentsNow, link)
+    return {
+      name: linkName(link) || translate(lang, 'errands.otherEnvironment'),
+      onOpen: engine
+        ? () => {
+            rememberSessionEngine(link.session_id, engine)
+            void session.selectSession(link.session_id)
+          }
+        : null,
+    }
+  }
+  const activeContinued = activeRecord && (activeRecord.continued_from || activeRecord.continued_to)
+    ? { from: continuedView(activeRecord.continued_from), to: continuedView(activeRecord.continued_to) }
     : null
 
   // Handoff `rinari code [path] [--session]`: misma sesión/proyecto.
@@ -627,10 +651,16 @@ function App() {
   const presenceEnabled = usePresenceStore((state) => state.enabled)
   const presenceId = usePresenceStore((state) => state.sessionId)
   const presenceFull = usePresenceStore((state) => state.full)
+  // Vive en un solo entorno (E6b): se pregunta a cada uno conectado que conoce el modo.
+  const presenceEngines = environmentsNow
+    .filter((item) => item.state === 'ready' && item.capabilities.presence_v1 === true)
+    .map((item) => item.engine)
+    .join(' ')
   useEffect(() => {
     // Un Engine anterior no tiene el modo: no se ofrece nada.
-    void usePresenceStore.getState().load(presenceSupported).catch(() => undefined)
-  }, [presenceSupported, homeId])
+    const engines = presenceEngines ? presenceEngines.split(' ') : presenceSupported ? [LOCAL_ENGINE] : []
+    void usePresenceStore.getState().load(engines).catch(() => undefined)
+  }, [presenceSupported, presenceEngines, homeId])
   // Con el modo encendido la app se abre en ella (una vez por conexión, y al encenderlo).
   const presenceOpened = useRef<string | null>(null)
   useEffect(() => {
@@ -1084,7 +1114,7 @@ function App() {
               ) : view === 'chat' && chatAgent && inAgency ? (
                 <span className="agency-chat-head">
                   {activeHasContent
-                    ? <ChatHeader title={activeTitle || chatAgentLabel} sessionId={activeRecord?.id ?? null} mother={activeMother} />
+                    ? <ChatHeader title={activeTitle || chatAgentLabel} sessionId={activeRecord?.id ?? null} mother={activeMother} continued={activeContinued} />
                     : <span className="truncate text-sm font-semibold text-[var(--text)]" data-testid="agency-chat-title">{chatAgentLabel}</span>}
                   <button
                     type="button"
@@ -1098,7 +1128,7 @@ function App() {
                   </button>
                 </span>
               ) : view === 'chat' && activeHasContent ? (
-                <ChatHeader title={activeTitle || chatAgentLabel} sessionId={activeRecord?.id ?? null} mother={activeMother} />
+                <ChatHeader title={activeTitle || chatAgentLabel} sessionId={activeRecord?.id ?? null} mother={activeMother} continued={activeContinued} />
               ) : view === 'chat' && chatAgentLabel ? (
                 <span className="truncate text-sm font-semibold text-[var(--text)]" data-testid="agency-chat-title">{chatAgentLabel}</span>
               ) : view !== 'chat' && view !== 'board' ? (
@@ -1344,6 +1374,7 @@ function App() {
       </AppShell>
 
       <ReviewExportDialog />
+      <ContinueElsewhereDialog onOpened={(made) => chooseSession(made.id)} />
 
       <AgencyTutorial
         open={agencyTutorialOpen}

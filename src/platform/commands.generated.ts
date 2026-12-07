@@ -170,7 +170,9 @@ export type DesktopCommand =
   | "plugin_list"
   | "plugin_set_enabled"
   | "policy_get"
+  | "presence_adopt"
   | "presence_get"
+  | "presence_release"
   | "presence_set"
   | "process_orphan_stop"
   | "process_orphans_list"
@@ -250,9 +252,11 @@ export type DesktopCommand =
   | "session_children_isolation"
   | "session_children_list"
   | "session_close"
+  | "session_continued"
   | "session_create"
   | "session_delete"
   | "session_events"
+  | "session_export"
   | "session_fork"
   | "session_get"
   | "session_goal_budget"
@@ -263,6 +267,8 @@ export type DesktopCommand =
   | "session_goal_set"
   | "session_history"
   | "session_image_support"
+  | "session_import"
+  | "session_import_check"
   | "session_list"
   | "session_mode_set"
   | "session_model_set"
@@ -527,7 +533,9 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   "plugin_list",
   "plugin_set_enabled",
   "policy_get",
+  "presence_adopt",
   "presence_get",
+  "presence_release",
   "presence_set",
   "process_orphan_stop",
   "process_orphans_list",
@@ -607,9 +615,11 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   "session_children_isolation",
   "session_children_list",
   "session_close",
+  "session_continued",
   "session_create",
   "session_delete",
   "session_events",
+  "session_export",
   "session_fork",
   "session_get",
   "session_goal_budget",
@@ -620,6 +630,8 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   "session_goal_set",
   "session_history",
   "session_image_support",
+  "session_import",
+  "session_import_check",
   "session_list",
   "session_mode_set",
   "session_model_set",
@@ -899,7 +911,9 @@ export const ENGINE_BACKED_COMMANDS: readonly EngineBackedCommand[] = [
   "plugin_list",
   "plugin_set_enabled",
   "policy_get",
+  "presence_adopt",
   "presence_get",
+  "presence_release",
   "presence_set",
   "process_orphan_stop",
   "process_orphans_list",
@@ -979,9 +993,11 @@ export const ENGINE_BACKED_COMMANDS: readonly EngineBackedCommand[] = [
   "session_children_isolation",
   "session_children_list",
   "session_close",
+  "session_continued",
   "session_create",
   "session_delete",
   "session_events",
+  "session_export",
   "session_fork",
   "session_get",
   "session_goal_budget",
@@ -992,6 +1008,8 @@ export const ENGINE_BACKED_COMMANDS: readonly EngineBackedCommand[] = [
   "session_goal_set",
   "session_history",
   "session_image_support",
+  "session_import",
+  "session_import_check",
   "session_list",
   "session_mode_set",
   "session_model_set",

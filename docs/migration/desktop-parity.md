@@ -6,8 +6,8 @@ iniciales vinieron de la captura de Tauri 0.1.3 hecha para la migración, y
 desde entonces el fichero es el inventario de Electron. La regla para añadir
 un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 
-- Comandos: **355**
-- Respaldados por Engine: **349**
+- Comandos: **361**
+- Respaldados por Engine: **355**
 - Resueltos por el host: **6**
 - Adaptadores manuales fail-closed: **8**
 - Imports Tauri activos: **0**
@@ -182,7 +182,9 @@ un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 | `plugin_list` | engine | `plugin.list` | `src/services/engine.ts` |
 | `plugin_set_enabled` | engine | `plugin.enable` | `src/services/engine.ts` |
 | `policy_get` | engine | `policy.get` | **ninguno** |
+| `presence_adopt` | engine | `presence.adopt` | **ninguno** |
 | `presence_get` | engine | `presence.get` | `src/services/engine.ts` |
+| `presence_release` | engine | `presence.release` | **ninguno** |
 | `presence_set` | engine | `presence.set` | `src/services/engine.ts` |
 | `process_orphan_stop` | engine | `process.orphan.stop` | `src/services/processes.ts` |
 | `process_orphans_list` | engine | `process.orphans.list` | `src/services/processes.ts` |
@@ -262,9 +264,11 @@ un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 | `session_children_isolation` | engine | `session.children.isolation` | **ninguno** |
 | `session_children_list` | engine | `session.children.list` | **ninguno** |
 | `session_close` | engine | `session.close` | `src/services/engine.ts` |
+| `session_continued` | engine | `session.continued` | **ninguno** |
 | `session_create` | engine | `session.create` | **ninguno** |
 | `session_delete` | engine | `session.delete` | `src/services/engine.ts` |
 | `session_events` | engine | `session.events` | **ninguno** |
+| `session_export` | engine | `session.export` | `src/services/engine.ts` |
 | `session_fork` | engine | `session.fork` | `src/services/engine.ts` |
 | `session_get` | engine | `session.get` | `src/services/engine.ts` |
 | `session_goal_budget` | engine | `session.goal.budget` | `src/services/engine.ts` |
@@ -275,6 +279,8 @@ un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 | `session_goal_set` | engine | `session.goal.set` | **ninguno** |
 | `session_history` | engine | `session.history` | **ninguno** |
 | `session_image_support` | engine | `session.image_support` | `src/services/engine.ts` |
+| `session_import` | engine | `session.import` | `src/services/engine.ts` |
+| `session_import_check` | engine | `session.import.check` | `src/services/engine.ts` |
 | `session_list` | engine | `session.list` | `src/services/engine.ts` |
 | `session_mode_set` | engine | `session.mode.set` | `src/services/engine.ts` |
 | `session_model_set` | engine | `session.model.set` | **ninguno** |

@@ -16,7 +16,6 @@ export const ENVIRONMENT_SECTIONS: ReadonlySet<string> = new Set([
   'memory',
   'models',
   'agents',
-  'presence',
   'soul',
   'skills',
   'mcp',

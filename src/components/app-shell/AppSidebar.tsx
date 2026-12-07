@@ -1,4 +1,7 @@
 import { useReviewExport } from '../../features/review/ReviewExportDialog'
+import { useContinueElsewhere } from '../../features/environments/ContinueElsewhereDialog'
+import { continueTargets } from '../../features/environments/continueElsewhere'
+import { useEnvironments } from '../../stores/environments'
 import { EnvironmentBadge } from '../../features/environments/EnvironmentBadge'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { strongestSignal } from '../../features/notifications/attentionIndicators'
@@ -6,6 +9,7 @@ import { toast } from 'sonner'
 import {
   Archive,
   ArchiveRestore,
+  ArrowRightLeft,
   CalendarClock,
   ChevronDown,
   Columns3,
@@ -205,6 +209,7 @@ export function AppSidebar({
   approvals,
 }: AppSidebarProps) {
   const { t } = useI18n()
+  const environments = useEnvironments((state) => state.environments)
   // El mismo nodo vive en el aside desktop y en el drawer móvil: en el
   // drawer siempre se muestra expandido.
   const newChatShortcut = useUIStore(s => s.shortcutBindings.newChat)
@@ -522,6 +527,11 @@ export function AppSidebar({
                   <DropdownMenuItem onSelect={() => onForkSession(session.id)}>
                     <GitFork size={13} /> {t('sidebar.fork')}
                   </DropdownMenuItem>
+                  {!session.agent_id && continueTargets(environments, session.engine).length > 0 && (
+                    <DropdownMenuItem onSelect={() => useContinueElsewhere.getState().open(session.id, session.engine ?? LOCAL_ENGINE)} data-testid="session-continue-elsewhere">
+                      <ArrowRightLeft size={13} /> {t('continue.menu')}
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuItem onSelect={() => useReviewExport.getState().open(session.id)} data-testid="session-export-review">
                     <PackageOpen size={13} /> {t('review.menu')}
                   </DropdownMenuItem>

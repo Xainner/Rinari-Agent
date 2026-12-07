@@ -14,7 +14,7 @@ import type {
   MessageOrigin,
   QueuedPromptEntry,
 } from '../types/protocol.generated'
-import type { Checklist, FollowupSuggestion, Goal, GoalBudget, PresenceState, ProjectFolderCheck, ConversationSummary, RepoStatus, SessionResume } from '../types/protocol.generated'
+import type { Checklist, ContinuedLink, FollowupSuggestion, Goal, GoalBudget, PresenceState, ProjectFolderCheck, ConversationSummary, RepoStatus, SessionResume } from '../types/protocol.generated'
 import type { AttachmentRef, Language } from '../types'
 import { contextEngine, rememberSessionEngine } from '../platform/environments'
 import type {
@@ -96,6 +96,50 @@ export interface EngineEventMsg {
  * (plan «Entornos», E2): lo pone la app al listarla o crearla.
  */
 export type SessionSummary = ProtocolSessionSummary & { engine?: string }
+
+/** La comprobación previa de «Seguir en otro entorno» (`session.export {check}`, E6b). */
+export interface ContinueCheck {
+  session_id: string
+  title: string | null
+  presence: boolean
+  turn_running: boolean
+  /** Por qué no puede seguir en otro lado; vacío si puede. */
+  blocked: string
+  travels: {
+    messages: number
+    files: number
+    bytes: number
+    compacted: boolean
+    checklist: boolean
+    mode: string
+    permission_profile: string
+  }
+  stays: { grants: number; children: number; schedules: number }
+  goal: { objective: string; state: string } | null
+  project: { root: string; name: string; remote: string | null; commit: string | null; branch: string | null; dirty: boolean } | null
+  model: { type: string; endpoint: string | null; account_hint: string | null; provider: string; model: string | null; label: string | null } | null
+}
+
+export interface ContinuePackage {
+  export_id: string
+  uri: string
+  path: string
+  size: number
+  sha256: string
+}
+
+/** Lo que dice el entorno de destino (`session.import.check`). */
+export interface ImportCheck {
+  project: { found: boolean; same_commit: boolean; root: string | null; project_id?: string; commit?: string | null } | null
+  model: { kept: boolean; reason?: 'no_model' | 'no_account' | 'not_here'; provider?: string | null; model?: string | null }
+}
+
+export interface ImportResult {
+  session: SessionSummary
+  created: boolean
+  model: ImportCheck['model']
+  project: ImportCheck['project']
+}
 
 /** Las filas de un entorno, marcadas con él y recordadas para enrutar sus llamadas. */
 function inEnvironment<T extends { id: string }>(rows: T[], engine: string): Array<T & { engine: string }> {
@@ -1726,10 +1770,43 @@ export const engineApi = {
     platform().command<{ settings: { character_intensity: 'minimal' | 'balanced' | 'full'; options: string[]; default: string } }>("soul_settings_get"),
   soulSettingsSet: (character_intensity: 'minimal' | 'balanced' | 'full') =>
     platform().command<{ settings: { character_intensity: 'minimal' | 'balanced' | 'full'; options: string[]; default: string } }>("soul_settings_set", { character_intensity }),
-  /** Presencia: la conversación continua con Rinari (`presence_v1`). */
-  presenceGet: () => platform().command<{ presence: PresenceState }>("presence_get"),
-  presenceSet: (enabled: boolean) =>
-    platform().command<{ presence: PresenceState }>("presence_set", { enabled }),
+  /**
+   * Presencia: la conversación continua con Rinari (`presence_v1`). Vive en un
+   * solo entorno: sus llamadas van a ese (`engine`).
+   */
+  presenceGet: (engine?: string) =>
+    platform().command<{ presence: PresenceState }>("presence_get", {}, engine ? { engine } : undefined),
+  presenceSet: (enabled: boolean, engine?: string) =>
+    platform().command<{ presence: PresenceState }>("presence_set", { enabled }, engine ? { engine } : undefined),
+  /** Moverla (E6b, D22): primero la adopta el destino… */
+  presenceAdopt: (engine: string, sessionId: string, language: Language) =>
+    platform().command<{ presence: PresenceState; previous: SessionSummary | null }>(
+      "presence_adopt", { session_id: sessionId, language }, { engine },
+    ),
+  /** …y solo después la suelta el origen: allí queda como chat. */
+  presenceRelease: (engine: string, language: Language) =>
+    platform().command<{ presence: PresenceState; released: SessionSummary | null }>(
+      "presence_release", { language }, { engine },
+    ),
+  /**
+   * Seguir una conversación en otro entorno (`session_continue_v1`, E6b). La
+   * comprobación previa no escribe nada; sin ella el Engine deja el paquete.
+   */
+  sessionExportCheck: (sessionId: string) =>
+    platform().command<{ check: ContinueCheck }>("session_export", { session_id: sessionId, check: true }),
+  sessionExport: (sessionId: string) =>
+    platform().command<{ check: ContinueCheck; package: ContinuePackage }>("session_export", { session_id: sessionId }),
+  /** Lo que dice el destino antes de crear nada: el proyecto y el modelo. */
+  sessionImportCheck: (engine: string, input: { project?: ContinueCheck['project']; model?: ContinueCheck['model'] }) =>
+    platform().command<ImportCheck>("session_import_check", {
+      ...(input.project ? { project: input.project } : {}),
+      ...(input.model ? { model: input.model } : {}),
+    }, { engine }),
+  sessionImport: (engine: string, path: string) =>
+    platform().command<ImportResult>("session_import", { path }, { engine }),
+  /** La que se queda dice dónde siguió, y su objetivo se pausa. */
+  sessionContinued: (sessionId: string, to: ContinuedLink) =>
+    platform().command<{ session: SessionSummary; goal_paused: boolean }>("session_continued", { session_id: sessionId, to }),
   pluginList: () => platform().command<{ plugins: PluginInfo[] }>("plugin_list"),
   pluginSetEnabled: (name: string, enabled: boolean) =>
     platform().command<{ plugin: PluginInfo }>("plugin_set_enabled", { name, enabled }),

@@ -182,7 +182,8 @@ async function localFile(path: unknown): Promise<string | null> {
 
 /**
  * Con un Engine de servidor, las rutas de este equipo que lleva una petición
- * (adjuntos, almas a importar, la fuente de una skill) se suben antes y se
+ * (adjuntos, almas a importar, la fuente de una skill, el paquete de una
+ * conversación que sigue allí) se suben antes y se
  * sustituyen por las del servidor. Una ruta que no existe aquí ya es del
  * servidor y no se toca.
  */
@@ -213,6 +214,12 @@ export async function uploadLocalPaths(
   if (method === 'skill.job.start') {
     const source = await localFile(params.source)
     if (source) out.source = await upload(source)
+  }
+  // Seguir en otro entorno (E6b): el paquete de la conversación viaja como
+  // cualquier adjunto.
+  if (method === 'session.import') {
+    const pack = await localFile(params.path)
+    if (pack) out.path = await upload(pack)
   }
   return out
 }

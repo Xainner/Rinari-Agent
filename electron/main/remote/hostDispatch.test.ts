@@ -45,7 +45,7 @@ describe('HostDispatch', () => {
       {
         type: 'event',
         to: ['b'],
-        frame: ev('session.summary', { session_id: 's1', running: true, waiting: { approvals: 0, questions: 0 } }),
+        frame: ev('session.summary', { session_id: 's1', running: true, waiting: { approvals: 0, questions: 0 }, unread: false }),
       },
     ])
     sent.length = 0
@@ -59,8 +59,8 @@ describe('HostDispatch', () => {
     dispatch.event(ev('turn.completed', { session_id: 's1', turn_id: 't1' }))
     const summaries = sent.filter((frame) => (frame.frame as { event: string }).event === 'session.summary')
     expect(summaries.map((frame) => (frame.frame as { payload: unknown }).payload)).toEqual([
-      { session_id: 's1', running: true, waiting: { approvals: 1, questions: 0 } },
-      { session_id: 's1', running: false, waiting: { approvals: 0, questions: 0 } },
+      { session_id: 's1', running: true, waiting: { approvals: 1, questions: 0 }, unread: false },
+      { session_id: 's1', running: false, waiting: { approvals: 0, questions: 0 }, unread: false },
     ])
     expect(summaries.every((frame) => JSON.stringify(frame.to) === '["b"]')).toBe(true)
   })
@@ -73,7 +73,7 @@ describe('HostDispatch', () => {
     dispatch.update('a', new Set(['s2']))
     dispatch.event(ev('tool.started', { session_id: 's1' }))
     expect(sent).toEqual([
-      { type: 'event', to: ['a'], frame: ev('session.summary', { session_id: 's1', running: true, waiting: { approvals: 0, questions: 0 } }) },
+      { type: 'event', to: ['a'], frame: ev('session.summary', { session_id: 's1', running: true, waiting: { approvals: 0, questions: 0 }, unread: false }) },
     ])
   })
 
@@ -140,7 +140,22 @@ describe('parsing what the Gateway sends', () => {
       session_id: 's1',
       running: false,
       waiting: { approvals: 0, questions: 1 },
+      unread: false,
     })
     expect(summaries.apply(ev('catalog.changed'))).toBeNull()
+  })
+
+  it('sends the read marks to every window and carries unread in the next summary (E5)', () => {
+    const { sent, dispatch } = setup()
+    dispatch.open('a', { window: 'mobile' }, new Set(['s1']))
+    const marks = ev('session.unread.changed', { items: [{ session_id: 's2', read_seq: 0, result_seq: 9, unread: true }] })
+    dispatch.event(marks)
+    // No session at the top: every window gets it as it is.
+    expect(sent).toEqual([{ type: 'event', frame: marks }])
+    sent.length = 0
+    dispatch.event(ev('turn.started', { session_id: 's2', turn_id: 't2' }))
+    expect(sent).toEqual([
+      { type: 'event', to: ['a'], frame: ev('session.summary', { session_id: 's2', running: true, waiting: { approvals: 0, questions: 0 }, unread: true }) },
+    ])
   })
 })

@@ -272,6 +272,7 @@ export type DesktopCommand =
   | "session_permission_get"
   | "session_permission_set"
   | "session_pin"
+  | "session_read"
   | "session_rename"
   | "session_restore"
   | "session_resume_arm"
@@ -628,6 +629,7 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   "session_permission_get",
   "session_permission_set",
   "session_pin",
+  "session_read",
   "session_rename",
   "session_restore",
   "session_resume_arm",
@@ -999,6 +1001,7 @@ export const ENGINE_BACKED_COMMANDS: readonly EngineBackedCommand[] = [
   "session_permission_get",
   "session_permission_set",
   "session_pin",
+  "session_read",
   "session_rename",
   "session_restore",
   "session_resume_arm",

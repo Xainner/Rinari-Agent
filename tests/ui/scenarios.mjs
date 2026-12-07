@@ -976,6 +976,48 @@ export const scenarios = {
       return { baseUrl: model.baseUrl, close: async () => { await gateway?.close(); site.close(); await model.close() } }
     },
   },
+  'environment-errands': {
+    title: 'Encargos entre entornos: el servidor le pide un paso a esta PC y esta PC al servidor; la conversación de encargos se marca en la lista y el informe despierta a quien lo pidió (real con RINARI_E2E_GATEWAY; sin él, se salta)',
+    phases: ['exercise'],
+    // One fake model for both Engines: the errand turn (its brief) has its own lane.
+    model: async (data) => {
+      // The environment the errand goes to: the one the turn's fact names.
+      const target = (request) => {
+        const said = JSON.stringify(request.messages ?? [])
+        const found = said.match(/reachable from here: (.+?) \((?:online|offline)\)/)
+        if (!found) throw new Error('the turn names no environment to send an errand to')
+        return found[1]
+      }
+      const model = await startRoutedModel({
+        title: Array.from({ length: 8 }, () => ({ text: 'Conversación de prueba' })),
+        main: [
+          { tool: 'environment.errand', args: (request) => ({ environment: target(request), instruction: 'Busca el informe de octubre y dime dónde está' }), say: 'Se lo pido a tu PC.' },
+          { text: 'ENCARGO ENVIADO A LA PC' },
+          { text: 'LA PC TERMINÓ' },
+          { tool: 'environment.errand', args: (request) => ({ environment: target(request), instruction: 'Revisa el registro del servidor' }), say: 'Se lo pido al servidor.' },
+          { text: 'ENCARGO ENVIADO AL SERVIDOR' },
+          { text: 'EL SERVIDOR TERMINÓ' },
+        ],
+        errand: [
+          { text: 'INFORME DE LA PC: el informe está en Documentos/octubre.pdf' },
+          { text: 'INFORME DEL SERVIDOR: el registro no tiene errores' },
+        ],
+      }, (body) => {
+        const said = JSON.stringify(body.messages ?? [])
+        if (contentText(body.messages?.[0]?.content).includes('concise conversation title')) return 'title'
+        return said.includes('[Errand from «') || said.includes('[Errand from «') ? 'errand' : 'main'
+      })
+      if (!gatewayConfigured()) return model
+      let gateway
+      try {
+        gateway = await startGateway(data)
+      } catch (error) {
+        await model.close()
+        throw error
+      }
+      return { baseUrl: model.baseUrl, close: async () => { await gateway.close(); await model.close() } }
+    },
+  },
   'session-title': {
     title: 'Barra lateral: título que resume el primer mensaje',
     phases: ['exercise'],

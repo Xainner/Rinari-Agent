@@ -294,15 +294,40 @@ describe('HostLink', () => {
     const socket = sockets.at(-1) as GatewaySocket
     socket.open()
     socket.frame({ type: 'registered', verdict: 'same', server: { name: 'Mi servidor', channels: ['whatsapp', 'telegram'] } })
-    expect(onServer).toHaveBeenLastCalledWith({ name: 'Mi servidor', online: true, channels: ['telegram', 'whatsapp'] })
-    expect(link.serverInfo()).toEqual({ name: 'Mi servidor', online: true, channels: ['telegram', 'whatsapp'] })
+    expect(onServer).toHaveBeenLastCalledWith({ name: 'Mi servidor', online: true, channels: ['telegram', 'whatsapp'], environments: [] })
+    expect(link.serverInfo()).toEqual({ name: 'Mi servidor', online: true, channels: ['telegram', 'whatsapp'], environments: [] })
     socket.frame({ type: 'server.changed', server: { name: 'Mi servidor', channels: ['telegram'] } })
-    expect(onServer).toHaveBeenLastCalledWith({ name: 'Mi servidor', online: true, channels: ['telegram'] })
+    expect(onServer).toHaveBeenLastCalledWith({ name: 'Mi servidor', online: true, channels: ['telegram'], environments: [] })
     socket.drop(1006)
-    expect(onServer).toHaveBeenLastCalledWith({ name: 'Mi servidor', online: false, channels: ['telegram'] })
+    expect(onServer).toHaveBeenLastCalledWith({ name: 'Mi servidor', online: false, channels: ['telegram'], environments: [] })
     link.disable()
     expect(onServer).toHaveBeenLastCalledWith(null)
     expect(link.serverInfo()).toBeNull()
+  })
+
+  it('tells its Engine where an errand can go, reachable only while connected (E6a)', () => {
+    const onServer = vi.fn()
+    const { link, sockets } = setup({ onServer })
+    link.enable({ remote: 'srv', server: 'https://rinari.example.test', token: 'tok' })
+    const socket = sockets.at(-1) as GatewaySocket
+    socket.open()
+    const environments = [
+      { id: 'env-srv', name: 'Servidor', online: true },
+      { id: 'env-pc2', name: 'Portátil', online: false },
+      { id: 'env-srv', name: 'Repetido', online: true },
+      { id: '', name: 'Sin id', online: true },
+      'raro',
+    ]
+    socket.frame({ type: 'registered', verdict: 'same', server: { name: 'Servidor', channels: [], environments } })
+    expect(link.serverInfo()?.environments).toEqual([
+      { id: 'env-srv', name: 'Servidor', online: true },
+      { id: 'env-pc2', name: 'Portátil', online: false },
+    ])
+    socket.drop(1006)
+    expect(onServer.mock.lastCall?.[0].environments).toEqual([
+      { id: 'env-srv', name: 'Servidor', online: false },
+      { id: 'env-pc2', name: 'Portátil', online: false },
+    ])
   })
 
   it('links without offering this computer: it registers so, and outside it reads off', () => {
@@ -312,10 +337,11 @@ describe('HostLink', () => {
     const socket = sockets.at(-1) as GatewaySocket
     socket.open()
     expect(socket.sent[0]).toEqual({ type: 'register', hello: hello(), offered: false })
-    socket.frame({ type: 'registered', verdict: 'same', server: { name: 'Mi servidor', channels: ['telegram'] } })
+    socket.frame({ type: 'registered', verdict: 'same', server: { name: 'Mi servidor', channels: ['telegram'], environments: [{ id: 'env-srv', name: 'Mi servidor', online: true }] } })
     expect(link.status()).toEqual({ state: 'off', remote: null, windows: [], detail: null })
-    // Its Engine can still deliver through that server.
-    expect(onServer).toHaveBeenLastCalledWith({ name: 'Mi servidor', online: true, channels: ['telegram'] })
+    // Its Engine can still deliver through that server and ask it for errands;
+    // the server sends it none (D11).
+    expect(onServer).toHaveBeenLastCalledWith({ name: 'Mi servidor', online: true, channels: ['telegram'], environments: [{ id: 'env-srv', name: 'Mi servidor', online: true }] })
     // Offering it registers again, now offered.
     link.enable({ remote: 'srv', server: 'https://rinari.example.test', token: 'tok' }, true)
     const offered = sockets.at(-1) as GatewaySocket

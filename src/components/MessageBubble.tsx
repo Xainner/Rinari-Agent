@@ -146,6 +146,16 @@ function MessageBubble({ message }: { message: ChatMessage }) {
     return <ChildReportSeparator names={message.content} childIds={origin.children} reports={origin.reports} />
   }
 
+  // Errands between environments (Entornos, E6a): what another of the owner's
+  // environments asked this conversation to do, and the reports of the errands
+  // this conversation sent. Neither is something the owner wrote here.
+  if (message.role === 'user' && message.origin?.kind === 'environment') {
+    return <ErrandBubble message={message} />
+  }
+  if (message.role === 'user' && message.origin?.source === 'errand_report') {
+    return <ErrandReportLines errands={message.origin.errands} reports={message.origin.reports} environments={message.origin.environments} files={message.origin.report_files} />
+  }
+
   // Una corrida de una tarea programada tampoco: una línea con su nombre y la
   // instrucción plegada, no una burbuja del dueño por cada corrida (22-oct).
   if (message.role === 'user' && message.origin?.kind === 'schedule') {
@@ -424,6 +434,58 @@ function ChildReportLine({ childId, said }: { childId: string; said?: string }) 
     return undefined
   })
   return <ReceivedLine label="children.reportFrom" sessionId={childId} fallbackTitle={child?.title} fallback="children.untitled" text={said ?? (child?.report?.text || child?.report?.summary || '')} />
+}
+
+/**
+ * An errand another environment sent here: «Encargo de <environment> ›», the
+ * chevron unfolds what it asked and, when it came with them, the owner's words.
+ */
+function ErrandBubble({ message }: { message: ChatMessage }) {
+  const { t } = useI18n()
+  const origin = message.origin as { environment?: { name?: unknown } | null; request?: unknown; owner_message?: unknown } | undefined
+  const name = typeof origin?.environment?.name === 'string' ? origin.environment.name : ''
+  const request = typeof origin?.request === 'string' && origin.request ? origin.request : message.content
+  const owner = typeof origin?.owner_message === 'string' ? origin.owner_message.trim() : ''
+  const text = owner ? `${request}\n\n> ${t('errands.ownerSaid')} ${owner.replace(/\n+/g, ' ')}` : request
+  return (
+    <div data-testid="errand-received" className="child-report-lines">
+      <ReceivedLine label="errands.from" sessionId={null} fallbackTitle={name} fallback="errands.otherEnvironment" text={text} />
+    </div>
+  )
+}
+
+/**
+ * The errands this conversation sent that reported back, one quiet line each:
+ * «Informe del encargo en <environment> ›», the chevron unfolds what it said.
+ * The errand ran in another environment, so its conversation does not open here.
+ */
+export function ErrandReportLines({ errands, reports, environments, files }: { errands: unknown; reports?: unknown; environments?: unknown; files?: unknown }) {
+  const { t } = useI18n()
+  const ids = Array.isArray(errands) ? errands.filter((id): id is string => typeof id === 'string') : []
+  const places = environments && typeof environments === 'object' ? environments as Record<string, unknown> : {}
+  const changed = files && typeof files === 'object' ? files as Record<string, unknown> : {}
+  // The files it changed there live in that environment: listed, not opened from here.
+  const withFiles = (id: string): string => {
+    const said = reportOf(reports, id) ?? ''
+    const paths = Array.isArray(changed[id]) ? (changed[id] as unknown[]).filter((path): path is string => typeof path === 'string') : []
+    if (paths.length === 0) return said
+    const list = paths.map((path) => `- \`${path.replace(/`/g, "'")}\``).join('\n')
+    return `${said}${said ? '\n\n' : ''}${t('errands.filesThere')}\n\n${list}`
+  }
+  return (
+    <div data-testid="errand-report" className="child-report-lines">
+      {ids.map((id) => (
+        <ReceivedLine
+          key={id}
+          label="errands.reportFrom"
+          sessionId={null}
+          fallbackTitle={typeof places[id] === 'string' ? places[id] as string : undefined}
+          fallback="errands.otherEnvironment"
+          text={withFiles(id)}
+        />
+      ))}
+    </div>
+  )
 }
 
 /** «<label> <session> ›»: the title opens that conversation, the chevron unfolds the text. */

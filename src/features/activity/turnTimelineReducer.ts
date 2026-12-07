@@ -438,6 +438,9 @@ function mergeEventItem(
       interrupted: payload.interrupted === true || (current?.type === 'steer' && current.interrupted) || undefined,
       ...(Array.isArray(payload.children) ? { children: payload.children.filter((id): id is string => typeof id === 'string') } : {}),
       ...(payload.reports && typeof payload.reports === 'object' ? { reports: payload.reports as Record<string, string> } : {}),
+      ...(Array.isArray(payload.errands) ? { errands: payload.errands.filter((id): id is string => typeof id === 'string') } : {}),
+      ...(payload.environments && typeof payload.environments === 'object' ? { environments: payload.environments as Record<string, string> } : {}),
+      ...(payload.report_files && typeof payload.report_files === 'object' ? { reportFiles: payload.report_files as Record<string, string[]> } : {}),
     }
   }
   if (event.startsWith('vision.')) {

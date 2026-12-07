@@ -44,19 +44,45 @@ export interface HostLinkTarget {
   token: string
 }
 
+/** Otro entorno del dueño al que este equipo puede mandar un encargo (E6a). */
+export interface OutsideEnvironment {
+  id: string
+  name: string
+  online: boolean
+}
+
 /** El servidor por el que se ofrece este equipo, para `host.declare` de su Engine (E4). */
 export interface OutsideServer {
   name: string
   online: boolean
   /** Los chats del dueño que tiene ese servidor: el Engine entrega por ellos. */
   channels: string[]
+  /** Los otros entornos que alcanza por ese servidor (el servidor y las demás PCs). */
+  environments: OutsideEnvironment[]
 }
 
-function serverCard(value: unknown): { name: string; channels: string[] } | null {
+type ServerCard = Omit<OutsideServer, 'online'>
+
+function environmentList(value: unknown): OutsideEnvironment[] {
+  if (!Array.isArray(value)) return []
+  const seen = new Set<string>()
+  const list: OutsideEnvironment[] = []
+  for (const item of value.slice(0, 32)) {
+    const raw = item !== null && typeof item === 'object' && !Array.isArray(item) ? (item as Record<string, unknown>) : null
+    if (!raw || typeof raw.id !== 'string' || !raw.id || raw.id.length > 128 || seen.has(raw.id)) continue
+    const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 64) : ''
+    if (!name) continue
+    seen.add(raw.id)
+    list.push({ id: raw.id, name, online: raw.online === true })
+  }
+  return list
+}
+
+function serverCard(value: unknown): ServerCard | null {
   const raw = value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
   if (!raw || typeof raw.name !== 'string' || !raw.name.trim()) return null
   const channels = Array.isArray(raw.channels) ? raw.channels.filter((item): item is string => typeof item === 'string' && item !== '') : []
-  return { name: raw.name.trim().slice(0, 120), channels: [...new Set(channels)].sort() }
+  return { name: raw.name.trim().slice(0, 120), channels: [...new Set(channels)].sort(), environments: environmentList(raw.environments) }
 }
 
 /** La ventana del puente se abre siempre; cuenta como uso solo con chats atados aquí. */
@@ -133,7 +159,7 @@ export class HostLink {
   private retryDelay = RETRY_MIN_MS
   private retryTimer: unknown = null
   /** Lo que el servidor dijo de sí mismo al registrarse (`registered.server`). */
-  private server: { name: string; channels: string[] } | null = null
+  private server: ServerCard | null = null
   /** Lo último que se contó con `onServer`; nunca ofrecido, no se cuenta nada. */
   private reportedServer = 'null'
   private readonly dispatch: HostDispatch
@@ -177,7 +203,11 @@ export class HostLink {
   /** El servidor por el que se ofrece este equipo, y si está conectado ahora; `null` sin ofrecerlo. */
   serverInfo(): OutsideServer | null {
     if (!this.target || !this.server) return null
-    return { ...this.server, online: this.state === 'online' }
+    const online = this.state === 'online'
+    // Sin la conexión no hay adónde mandar un encargo. Sin ofrecer este equipo
+    // (D11) puede pedirlos igual; lo que no hace es recibirlos.
+    const environments = this.server.environments.map((item) => ({ ...item, online: item.online && online }))
+    return { ...this.server, online, environments }
   }
 
   private reportServer(): void {

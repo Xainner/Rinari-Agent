@@ -5,7 +5,7 @@ import { useI18n } from '../../i18n'
 import { cn } from '../../lib/utils'
 import { commandMessage, engineApi, isCommandError } from '../../services/engine'
 import type { SteerTimelineItem } from './types'
-import { ChildReportSeparator } from '../../components/MessageBubble'
+import { ChildReportSeparator, ErrandReportLines } from '../../components/MessageBubble'
 
 /**
  * Lo que escribiste mientras Rinari trabajaba, en el punto donde lo leyó.
@@ -18,6 +18,8 @@ export function SteerBubble({ item, sessionId }: { item: SteerTimelineItem; sess
   // El informe de una hija que la madre leyó a mitad de turno (#100): la misma
   // línea «Mensaje recibido de …» que cuando la despierta, en el punto donde lo leyó.
   if (item.source === 'child_report') return <ChildReportSeparator names={item.content} childIds={item.children} reports={item.reports} />
+  // Lo mismo con el informe de un encargo a otro entorno (E6a).
+  if (item.source === 'errand_report') return <ErrandReportLines errands={item.errands} reports={item.reports} environments={item.environments} files={item.reportFiles} />
   return <OwnerSteerBubble item={item} sessionId={sessionId} />
 }
 

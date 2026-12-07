@@ -46,7 +46,7 @@ import type {
   CommandOptions,
 } from './contract'
 import type { EnginesView, OutsidePatch, OutsideView, PairServerRequest, RemoteEngine } from '../../electron/shared/contracts'
-import { LOCAL_ENGINE, engineForCall } from './environments'
+import { LOCAL_ENGINE, engineForCall, rememberEventEngine } from './environments'
 
 /** Superficie que expone el preload. Debe coincidir con `electron/preload`. */
 interface DesktopHostApi {
@@ -323,7 +323,11 @@ export const electronBridge: DesktopBridge = {
   },
 
   events: {
-    onEngineEvent: (callback) => ready(required().engine.onEvent(callback)),
+    onEngineEvent: (callback) => ready(required().engine.onEvent((event) => {
+      // Before anyone reacts: a conversation born in an Engine routes to it.
+      rememberEventEngine(event)
+      callback(event)
+    })),
     onEngineStatus: (callback) =>
       ready(required().engine.onStatus((status) => {
         if ((status.engine ?? LOCAL_ENGINE) === LOCAL_ENGINE) callback(status)

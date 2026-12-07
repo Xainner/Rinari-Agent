@@ -213,6 +213,11 @@ export interface SteerTimelineItem extends TimelineItemBase {
   /** `child_report` (#100): las hijas cuyo informe leyó la madre a mitad de turno, y lo que dijo cada una. */
   children?: string[]
   reports?: Record<string, string>
+  /** `errand_report` (E6a): los encargos a otros entornos cuyo informe leyó, y dónde se hizo cada uno. */
+  errands?: string[]
+  environments?: Record<string, string>
+  /** Los archivos que cambió cada encargo allí (D20). */
+  reportFiles?: Record<string, string[]>
 }
 
 /**

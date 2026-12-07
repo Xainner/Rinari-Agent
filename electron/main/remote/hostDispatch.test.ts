@@ -111,6 +111,11 @@ describe('HostDispatch', () => {
     const owner = ev('channel.requested', { session_id: 's-app', binding_id: 'owner', request_id: 'r1' })
     dispatch.event(owner)
     expect(sent[0]).toEqual({ type: 'event', to: ['bridge'], frame: owner })
+    // An errand to another environment too: the server routes it (E6a).
+    sent.length = 0
+    const errand = ev('channel.requested', { session_id: 's-app', binding_id: 'environment', request_id: 'r3' })
+    dispatch.event(errand)
+    expect(sent[0]).toEqual({ type: 'event', to: ['bridge'], frame: errand })
     // A chat's own call of another conversation is not the bridge's.
     sent.length = 0
     const chat = ev('channel.requested', { session_id: 's-app', binding_id: 'telegram:1', request_id: 'r2' })

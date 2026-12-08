@@ -105,6 +105,8 @@ export interface ContinueCheck {
   turn_running: boolean
   /** Por qué no puede seguir en otro lado; vacío si puede. */
   blocked: string
+  /** Lo que pesa el paquete como mucho: un lado remoto lo compara con su límite de subida. */
+  package_bytes?: number
   travels: {
     messages: number
     files: number
@@ -1802,8 +1804,9 @@ export const engineApi = {
       ...(input.project ? { project: input.project } : {}),
       ...(input.model ? { model: input.model } : {}),
     }, { engine }),
-  sessionImport: (engine: string, path: string) =>
-    platform().command<ImportResult>("session_import", { path }, { engine }),
+  /** `discard`: la ruta es una copia para importar; el destino la borra una vez dentro. */
+  sessionImport: (engine: string, path: string, discard = false) =>
+    platform().command<ImportResult>("session_import", discard ? { path, discard } : { path }, { engine }),
   /** La que se queda dice dónde siguió, y su objetivo se pausa. */
   sessionContinued: (sessionId: string, to: ContinuedLink) =>
     platform().command<{ session: SessionSummary; goal_paused: boolean }>("session_continued", { session_id: sessionId, to }),

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { I18nProvider } from '../../i18n'
-import { setPlatformForTests } from '../../platform'
+import { platform, setPlatformForTests } from '../../platform'
 import { createTestBridge } from '../../platform/testBridge'
 import { engineForCall, resetEnvironmentsForTests } from '../../platform/environments'
 import { engineApi, type ContinueCheck, type SessionSummary } from '../../services/engine'
@@ -12,7 +12,7 @@ import { usePresenceStore } from '../../stores/presence'
 import ChatHeader from '../../components/app-shell/ChatHeader'
 import PresenceHome from '../presence/PresenceHome'
 import ContinueElsewhereDialog, { useContinueElsewhere } from './ContinueElsewhereDialog'
-import { continueIn, continueTargets, engineOfLink, movePresence } from './continueElsewhere'
+import { canContinue, continueIn, continueTargets, engineOfLink, movePresence, packageTooBig, uploadLimitFor } from './continueElsewhere'
 
 let restore: (() => void) | undefined
 
@@ -100,6 +100,8 @@ describe('continue in another environment (E6b)', () => {
     // The package came through files.media (a server's is downloaded; here it is its own path).
     expect(order).toEqual(['export:ses_pc', 'import:srv:artifact://ses_pc/exports/exp_1.zip', 'continued:ses_pc'])
     expect(imported).toHaveBeenCalledTimes(1)
+    // What reaches there is always a copy: the importer drops it once inside.
+    expect(imported).toHaveBeenCalledWith('srv', 'artifact://ses_pc/exports/exp_1.zip', true)
     expect(continued).toHaveBeenCalledWith('ses_pc', { environment: { id: 'env_srv', name: 'Servidor' }, session_id: 'ses_srv' })
     // Its calls go to where it lives now.
     expect(engineForCall({ session_id: 'ses_srv' })).toBe('srv')
@@ -128,6 +130,59 @@ describe('continue in another environment (E6b)', () => {
     const moved = await movePresence('local', 'srv', 'es', 'Este equipo')
     expect(moved).toMatchObject({ id: 'ses_new', engine: 'srv' })
     expect(order).toEqual(['import', 'adopt:srv:ses_new:es', 'release:local', 'continued:ses_presence'])
+  })
+
+  it('a retry after a failure between import and continued finishes without a second conversation', async () => {
+    vi.spyOn(engineApi, 'sessionExport').mockResolvedValue({ check, package: { export_id: 'e', uri: 'artifact://ses_pc/exports/e.zip', path: 'p', size: 1, sha256: 'x' } })
+    // The Engine there knows the same state: the second import is the one already made.
+    vi.spyOn(engineApi, 'sessionImport')
+      .mockResolvedValueOnce({ session: session('ses_srv'), created: true, model: { kept: true }, project: null })
+      .mockResolvedValueOnce({ session: session('ses_srv'), created: false, model: { kept: true }, project: null })
+    const continued = vi.spyOn(engineApi, 'sessionContinued')
+      .mockRejectedValueOnce(new Error('the app fell over'))
+      .mockResolvedValueOnce({ session: session('ses_pc'), goal_paused: true })
+    await expect(continueIn('ses_pc', 'srv', 'Este equipo')).rejects.toThrow('fell over')
+    const made = await continueIn('ses_pc', 'srv', 'Este equipo')
+    expect(made.id).toBe('ses_srv')
+    expect(continued).toHaveBeenLastCalledWith('ses_pc', { environment: { id: 'env_srv', name: 'Servidor' }, session_id: 'ses_srv' })
+  })
+
+  it('Presencia that failed between adopt and release finishes on retry', async () => {
+    vi.spyOn(engineApi, 'presenceGet').mockResolvedValue({ presence: { enabled: true, session: session('ses_presence') } } as never)
+    vi.spyOn(engineApi, 'sessionExport').mockResolvedValue({ check, package: { export_id: 'e', uri: 'artifact://ses_presence/exports/e.zip', path: 'p', size: 1, sha256: 'x' } })
+    vi.spyOn(engineApi, 'sessionImport')
+      .mockResolvedValueOnce({ session: session('ses_new'), created: true, model: { kept: true }, project: null })
+      .mockResolvedValueOnce({ session: session('ses_new'), created: false, model: { kept: true }, project: null })
+    const adopt = vi.spyOn(engineApi, 'presenceAdopt').mockResolvedValue({ presence: { enabled: true, session: session('ses_new') }, previous: null } as never)
+    const release = vi.spyOn(engineApi, 'presenceRelease')
+      .mockRejectedValueOnce(new Error('down'))
+      .mockResolvedValueOnce({ presence: { enabled: false, session: null }, released: session('ses_presence') } as never)
+    const continued = vi.spyOn(engineApi, 'sessionContinued').mockResolvedValue({ session: session('ses_presence'), goal_paused: false })
+    await expect(movePresence('local', 'srv', 'es', 'Este equipo')).rejects.toThrow('down')
+    expect(continued).not.toHaveBeenCalled()
+    const moved = await movePresence('local', 'srv', 'es', 'Este equipo')
+    expect(moved.id).toBe('ses_new')
+    expect(adopt).toHaveBeenCalledTimes(2)
+    expect(adopt).toHaveBeenLastCalledWith('srv', 'ses_new', 'es')
+    expect(release).toHaveBeenCalledTimes(2)
+    expect(continued).toHaveBeenCalledTimes(1)
+  })
+
+  it('Agency and errand conversations stay where they are', () => {
+    expect(canContinue(session('a'))).toBe(true)
+    expect(canContinue(session('b', { agent_id: 'agt_1' }))).toBe(false)
+    expect(canContinue(session('c', { lineage_kind: 'errand' }))).toBe(false)
+  })
+
+  it('knows the upload limit of the Gateway on the way, for a server and for a PC behind it', () => {
+    const view = { pcs: [{ id: 'pc2', remote: 'srv', environment_id: 'env_pc2', name: 'Portátil', state: 'online' as const, engine_version: null, last_seen: null }], upload_limits: { srv: 1000 } }
+    expect(uploadLimitFor(view, 'srv')).toBe(1000)
+    expect(uploadLimitFor(view, 'pc2')).toBe(1000)
+    expect(uploadLimitFor(view, 'local')).toBeNull()
+    expect(uploadLimitFor({ pcs: [] }, 'srv')).toBeNull()
+    expect(packageTooBig(1500, [null, 1000])).toBe(1000)
+    expect(packageTooBig(500, [null, 1000])).toBeNull()
+    expect(packageTooBig(1500, [null, null])).toBeNull()
   })
 
   it('a failed adoption lets nothing go here', async () => {
@@ -170,17 +225,41 @@ describe('the dialog', () => {
     expect((screen.getByTestId('continue-go') as HTMLButtonElement).disabled).toBe(true)
   })
 
-  it('a project not there at the same commit goes on as a chat, and says so', async () => {
+  it('a repo there at another commit goes on in that project; changes not committed are said', async () => {
     vi.spyOn(engineApi, 'sessionExportCheck').mockResolvedValue({
-      check: { ...check, goal: null, stays: { grants: 0, children: 0, schedules: 0 }, project: { root: 'C:/repo', name: 'repo', remote: 'git@github.com:o/repo.git', commit: 'abc', branch: 'main', dirty: false } },
+      check: { ...check, goal: null, stays: { grants: 0, children: 0, schedules: 0 }, project: { root: 'C:/repo', name: 'repo', remote: 'git@github.com:o/repo.git', commit: 'abc', branch: 'main', dirty: true } },
     })
-    vi.spyOn(engineApi, 'sessionImportCheck').mockResolvedValue({ project: { found: true, same_commit: false, root: '/srv/repo' }, model: { kept: true } })
+    vi.spyOn(engineApi, 'sessionImportCheck').mockResolvedValue({ project: { found: true, same_commit: false, root: '/srv/repo', commit: 'def4567890' }, model: { kept: true } })
     render(<I18nProvider lang="es"><ContinueElsewhereDialog onOpened={vi.fn()} /></I18nProvider>)
     useContinueElsewhere.getState().open('ses_pc', 'local')
-    await waitFor(() => expect(screen.getByTestId('continue-project').textContent).toContain('sigue como chat'))
+    await waitFor(() => expect(screen.getByTestId('continue-project').textContent).toBe('El repo de repo está allí, pero en otro commit (def4567): sigue en ese proyecto.'))
+    expect(screen.getByTestId('continue-dirty').textContent).toBe('Los cambios sin commit de aquí no viajan.')
     expect(screen.queryByTestId('continue-stays')).toBeNull()
     expect(screen.queryByTestId('continue-goal')).toBeNull()
     expect(screen.getByTestId('continue-model').textContent).toBe('Sigue con deepseek-4.1-flash.')
+  })
+
+  it('without the repo there it goes on as a chat', async () => {
+    vi.spyOn(engineApi, 'sessionExportCheck').mockResolvedValue({
+      check: { ...check, project: { root: 'C:/repo', name: 'repo', remote: 'git@github.com:o/repo.git', commit: 'abc', branch: 'main', dirty: false } },
+    })
+    vi.spyOn(engineApi, 'sessionImportCheck').mockResolvedValue({ project: { found: false, same_commit: false, root: null }, model: { kept: true } })
+    render(<I18nProvider lang="es"><ContinueElsewhereDialog onOpened={vi.fn()} /></I18nProvider>)
+    useContinueElsewhere.getState().open('ses_pc', 'local')
+    await waitFor(() => expect(screen.getByTestId('continue-project').textContent).toContain('sigue como chat'))
+    expect(screen.queryByTestId('continue-dirty')).toBeNull()
+  })
+
+  it('a package bigger than the server takes is said before anything moves', async () => {
+    vi.spyOn(platform().engines, 'list').mockResolvedValue({ active: 'local', remotes: [], pcs: [], upload_limits: { srv: 1_000_000 } })
+    vi.spyOn(engineApi, 'sessionExportCheck').mockResolvedValue({ check: { ...check, package_bytes: 2_500_000 } })
+    vi.spyOn(engineApi, 'sessionImportCheck').mockResolvedValue({ project: null, model: { kept: true } })
+    const exported = vi.spyOn(engineApi, 'sessionExport')
+    render(<I18nProvider lang="es"><ContinueElsewhereDialog onOpened={vi.fn()} /></I18nProvider>)
+    useContinueElsewhere.getState().open('ses_pc', 'local')
+    await waitFor(() => expect(screen.getByTestId('continue-stopped').textContent).toBe('El paquete pesa 2.5 MB y el servidor acepta hasta 1.0 MB por subida.'))
+    expect((screen.getByTestId('continue-go') as HTMLButtonElement).disabled).toBe(true)
+    expect(exported).not.toHaveBeenCalled()
   })
 })
 

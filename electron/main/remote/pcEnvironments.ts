@@ -26,6 +26,8 @@ export interface GatewayEnvironment {
   engine_version: string | null
   protocol_version: number | null
   last_seen: number | null
+  /** Lo que acepta su subida, en bytes (E6b); `null` con un Gateway que no lo dice. */
+  upload_limit_bytes: number | null
 }
 
 /**
@@ -58,6 +60,8 @@ export function parseEnvironments(value: unknown): GatewayEnvironment[] {
       engine_version: typeof row.engine_version === 'string' ? row.engine_version : null,
       protocol_version: typeof row.protocol_version === 'number' ? row.protocol_version : null,
       last_seen: typeof row.last_seen === 'number' ? row.last_seen : null,
+      upload_limit_bytes:
+        typeof row.upload_limit_bytes === 'number' && row.upload_limit_bytes > 0 ? row.upload_limit_bytes : null,
     })
   }
   return parsed
@@ -107,6 +111,16 @@ export class PcEnvironments {
       }
     }
     return views
+  }
+
+  /** El límite de subida de cada servidor que lo dice (su propia fila lo lleva). */
+  uploadLimits(): Record<string, number> {
+    const limits: Record<string, number> = {}
+    for (const [remote, rows] of this.lists) {
+      const limit = rows.find((row) => row.upload_limit_bytes !== null)?.upload_limit_bytes
+      if (limit) limits[remote] = limit
+    }
+    return limits
   }
 
   view(engineId: string): PcEnvironmentView | undefined {

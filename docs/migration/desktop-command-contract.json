@@ -11052,6 +11052,11 @@
           "name": "path",
           "type": "String",
           "optional": false
+        },
+        {
+          "name": "discard",
+          "type": "Option<bool>",
+          "optional": true
         }
       ],
       "returns": "Result<serde_json::Value, CommandError>",
@@ -11062,6 +11067,11 @@
           "key": "path",
           "from": "path",
           "optional": false
+        },
+        {
+          "key": "discard",
+          "from": "discard",
+          "optional": true
         }
       ],
       "passthrough": null,

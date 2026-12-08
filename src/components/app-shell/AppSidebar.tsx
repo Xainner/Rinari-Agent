@@ -1,6 +1,6 @@
 import { useReviewExport } from '../../features/review/ReviewExportDialog'
 import { useContinueElsewhere } from '../../features/environments/ContinueElsewhereDialog'
-import { continueTargets } from '../../features/environments/continueElsewhere'
+import { canContinue, continueTargets } from '../../features/environments/continueElsewhere'
 import { useEnvironments } from '../../stores/environments'
 import { EnvironmentBadge } from '../../features/environments/EnvironmentBadge'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -527,7 +527,7 @@ export function AppSidebar({
                   <DropdownMenuItem onSelect={() => onForkSession(session.id)}>
                     <GitFork size={13} /> {t('sidebar.fork')}
                   </DropdownMenuItem>
-                  {!session.agent_id && continueTargets(environments, session.engine).length > 0 && (
+                  {canContinue(session) && continueTargets(environments, session.engine).length > 0 && (
                     <DropdownMenuItem onSelect={() => useContinueElsewhere.getState().open(session.id, session.engine ?? LOCAL_ENGINE)} data-testid="session-continue-elsewhere">
                       <ArrowRightLeft size={13} /> {t('continue.menu')}
                     </DropdownMenuItem>

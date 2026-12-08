@@ -210,6 +210,11 @@ export interface EnginesView {
   remotes: RemoteEngine[]
   /** Las PCs de esos servidores que se ofrecen desde fuera (E3). */
   pcs?: PcEnvironmentView[]
+  /**
+   * El límite de subida de cada servidor emparejado, en bytes, de su lista de
+   * entornos (E6b): vale para él y para las PCs a las que se llega por él.
+   */
+  upload_limits?: Record<string, number>
   /** El estado de cada Engine del grupo, el de este equipo incluido (E2). */
   statuses?: EngineStatus[]
 }

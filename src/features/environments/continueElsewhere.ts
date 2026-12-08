@@ -9,16 +9,52 @@
  *
  * La Presencia se mueve igual, en el orden de D22: primero la adopta el
  * destino y solo después la suelta el origen.
+ *
+ * Repetir es seguro: el destino reconoce la conversación por su entorno, su id
+ * y su último mensaje, venga en el paquete que venga. Si algo falla a mitad,
+ * volver a pulsar hace solo el paso que faltó.
  */
 
 import type { Language } from '../../types'
 import type { ContinuedLink } from '../../types/protocol.generated'
+import type { EnginesView } from '../../../electron/shared/contracts'
 import { platform } from '../../platform'
 import { LOCAL_ENGINE, rememberSessionEngine } from '../../platform/environments'
 import { engineApi, type ContinueCheck, type ImportCheck, type SessionSummary } from '../../services/engine'
 import { environmentLabel, environmentOf, type EnvironmentView } from '../../stores/environments'
 
 export const CONTINUE_CAPABILITY = 'session_continue_v1'
+
+/**
+ * Las de la Agency se quedan en su oficina y las de encargos atadas al par que
+ * las pidió: ninguna sigue en otro entorno.
+ */
+export function canContinue(session: Pick<SessionSummary, 'agent_id' | 'lineage_kind'>): boolean {
+  return !session.agent_id && session.lineage_kind !== 'errand'
+}
+
+/**
+ * El límite de subida del Gateway por el que se llega a `engine` (de su lista
+ * de entornos), o `null` si es este equipo o el Gateway no lo dice.
+ */
+export function uploadLimitFor(view: Pick<EnginesView, 'pcs' | 'upload_limits'> | null, engine: string): number | null {
+  if (!view || engine === LOCAL_ENGINE) return null
+  const remote = view.pcs?.find((pc) => pc.id === engine)?.remote ?? engine
+  const limit = view.upload_limits?.[remote]
+  return typeof limit === 'number' && limit > 0 ? limit : null
+}
+
+/**
+ * El paquete pasa por la subida del Gateway: si un lado es remoto y pesa más
+ * de lo que acepta, se dice antes de empezar. Devuelve el límite superado.
+ */
+export function packageTooBig(bytes: number | undefined, limits: Array<number | null>): number | null {
+  if (!bytes) return null
+  const known = limits.filter((limit): limit is number => limit !== null)
+  if (known.length === 0) return null
+  const smallest = Math.min(...known)
+  return bytes > smallest ? smallest : null
+}
 
 /** Los entornos conectados donde una conversación de `engine` puede seguir. */
 export function continueTargets(environments: EnvironmentView[], engine: string | undefined): EnvironmentView[] {
@@ -76,7 +112,9 @@ export async function planContinue(sessionId: string, target: string): Promise<C
 async function copyTo(sessionId: string, target: string): Promise<SessionSummary> {
   const exported = await engineApi.sessionExport(sessionId)
   const here = await platform().files.media({ session_id: sessionId, path: exported.package.uri })
-  const made = await engineApi.sessionImport(target, here.path)
+  // Lo que llega al destino siempre es una copia: la de aquí bajada o la subida
+  // allí. Una vez dentro, el destino la borra.
+  const made = await engineApi.sessionImport(target, here.path, true)
   rememberSessionEngine(made.session.id, target)
   return { ...made.session, engine: target }
 }

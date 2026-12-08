@@ -6,9 +6,11 @@ import { create } from 'zustand'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../components/ui/dialog'
 import { Select, type SelectOption } from '../../components/ui/select'
 import { useI18n } from '../../i18n'
+import { platform } from '../../platform'
 import { commandMessage, type SessionSummary } from '../../services/engine'
 import { environmentLabel, useEnvironments } from '../../stores/environments'
-import { continueIn, continueTargets, planContinue, type ContinuePlan } from './continueElsewhere'
+import type { EnginesView } from '../../../electron/shared/contracts'
+import { continueIn, continueTargets, packageTooBig, planContinue, uploadLimitFor, type ContinuePlan } from './continueElsewhere'
 
 interface ContinueElsewhereState {
   target: { sessionId: string; engine: string } | null
@@ -45,6 +47,7 @@ export default function ContinueElsewhereDialog({ onOpened }: { onOpened: (sessi
   const [checking, setChecking] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [pool, setPool] = useState<EnginesView | null>(null)
 
   useEffect(() => {
     if (!target) return
@@ -52,6 +55,11 @@ export default function ContinueElsewhereDialog({ onOpened }: { onOpened: (sessi
     setPlan(null)
     setFailed(null)
     setBusy(false)
+    // Los límites de subida de los servidores, para decir antes si el paquete no cabe.
+    setPool(null)
+    void Promise.resolve(platform().engines?.list())
+      .then((view) => setPool(view ?? null))
+      .catch(() => setPool(null))
     // Solo al abrir: la lista de destinos puede cambiar mientras está abierto.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target])
@@ -76,7 +84,19 @@ export default function ContinueElsewhereDialog({ onOpened }: { onOpened: (sessi
   }))
   const check = plan?.check
   const there = plan?.there
-  const stopped = check ? (check.turn_running ? t('continue.turnRunning') : check.blocked ? t('continue.blocked') : null) : null
+  const limit =
+    check && target && destination
+      ? packageTooBig(check.package_bytes, [uploadLimitFor(pool, target.engine), uploadLimitFor(pool, destination)])
+      : null
+  const stopped = check
+    ? check.turn_running
+      ? t('continue.turnRunning')
+      : check.blocked
+        ? t('continue.blocked')
+        : limit !== null
+          ? t('continue.tooBig', { size: size(check.package_bytes ?? 0), limit: size(limit) })
+          : null
+    : null
 
   const run = async () => {
     if (!target || !destination || !plan || stopped) return
@@ -156,10 +176,17 @@ export default function ContinueElsewhereDialog({ onOpened }: { onOpened: (sessi
                 {check.project && (
                   <p className="continue-elsewhere-note" data-tone={there.project?.found && there.project.same_commit ? undefined : 'warning'} data-testid="continue-project">
                     <span>
-                      {there.project?.found && there.project.same_commit
-                        ? t('continue.projectThere', { project: check.project.name })
-                        : t('continue.projectMissing', { project: check.project.name })}
+                      {!there.project?.found
+                        ? t('continue.projectMissing', { project: check.project.name })
+                        : there.project.same_commit
+                          ? t('continue.projectThere', { project: check.project.name })
+                          : t('continue.projectOtherCommit', { project: check.project.name, commit: (there.project.commit ?? '').slice(0, 7) || '?' })}
                     </span>
+                  </p>
+                )}
+                {check.project?.dirty && (
+                  <p className="continue-elsewhere-note" data-tone="warning" data-testid="continue-dirty">
+                    <span>{t('continue.projectDirty')}</span>
                   </p>
                 )}
                 <p className="continue-elsewhere-note" data-tone={there.model.kept ? undefined : 'warning'} data-testid="continue-model">

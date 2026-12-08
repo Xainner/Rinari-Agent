@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -136,5 +136,25 @@ describe('uploadLocalPaths', () => {
     // A path of the server already is left as it is.
     expect((await uploadLocalPaths('session.import', { path: '/srv/x.zip' }, upload)).path).toBe('/srv/x.zip')
     expect(upload).toHaveBeenCalledTimes(1)
+  })
+
+  it('with discard, drops the copy downloaded here once it is uploaded, and only that', async () => {
+    const cache = join(dir, 'cache')
+    const files = createRemoteFiles({ cacheDir: cache, fetch: vi.fn() as unknown as typeof fetch })
+    const folder = join(cache, 'k1')
+    mkdirSync(folder, { recursive: true })
+    const pack = join(folder, 'exp_2.zip')
+    writeFileSync(pack, 'zip')
+    const upload = vi.fn(async () => '/srv/uploads/exp_2.zip')
+    const out = await uploadLocalPaths('session.import', { path: pack, discard: true }, upload, (path) => files.discardDownload(path))
+    expect(out).toEqual({ path: '/srv/uploads/exp_2.zip', discard: true })
+    expect(existsSync(pack)).toBe(false)
+    expect(existsSync(folder)).toBe(false)
+    // A file of the owner, outside the cache, is never removed.
+    const mine = join(dir, 'mio.zip')
+    writeFileSync(mine, 'zip')
+    await uploadLocalPaths('session.import', { path: mine, discard: true }, upload, (path) => files.discardDownload(path))
+    expect(existsSync(mine)).toBe(true)
+    expect(await files.discardDownload(join(cache, '..', 'mio.zip'))).toBe(false)
   })
 })

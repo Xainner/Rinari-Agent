@@ -54,6 +54,15 @@ describe('PcEnvironments', () => {
     expect(pcs.engineIds()).toEqual([])
   })
 
+  it('knows the upload limit each server says (E6b)', () => {
+    const pcs = new PcEnvironments()
+    const limited = { environments: LIST.environments.map((row) => (typeof row === 'object' && typeof row.id === 'string' ? { ...row, upload_limit_bytes: 1_073_741_824 } : row)) }
+    pcs.apply('srv-1', limited)
+    pcs.apply('srv-2', LIST)
+    expect(pcs.uploadLimits()).toEqual({ 'srv-1': 1_073_741_824 })
+    expect(parseEnvironments({ environments: [{ id: 'x', kind: 'pc', upload_limit_bytes: -1 }] })[0].upload_limit_bytes).toBeNull()
+  })
+
   it('ignores rows it does not understand', () => {
     expect(parseEnvironments(LIST).map((row) => row.id)).toEqual(['env-srv', 'env-pc', 'env-me'])
     expect(parseEnvironments(null)).toEqual([])

@@ -276,7 +276,7 @@ export const COMMAND_MAP: Record<string, CommandTranslation> = {
   "session_goal_set": {"method":"session.goal.set","params":[{"key":"session_id","from":"sessionId","optional":false},{"key":"objective","from":"objective","optional":true},{"key":"budget","from":"budget","optional":true},{"key":"start","from":"start","optional":true}]},
   "session_history": {"method":"session.history","params":[{"key":"ref","from":"reference","optional":false},{"key":"limit","from":"limit","optional":true},{"key":"before_seq","from":"before_seq","optional":true}]},
   "session_image_support": {"method":"session.image_support","params":[{"key":"session_id","from":"session_id","optional":false},{"key":"model_id","from":"model_id","optional":false}]},
-  "session_import": {"method":"session.import","params":[{"key":"path","from":"path","optional":false}]},
+  "session_import": {"method":"session.import","params":[{"key":"path","from":"path","optional":false},{"key":"discard","from":"discard","optional":true}]},
   "session_import_check": {"method":"session.import.check","params":[{"key":"project","from":"project","optional":true},{"key":"model","from":"model","optional":true}]},
   "session_list": {"method":"session.list","params":[{"key":"kind","from":"kind","optional":false},{"key":"include_closed","from":"include_closed","optional":false,"fallback":false},{"key":"project_id","from":"project_id","optional":false},{"key":"state","from":"state","optional":false},{"key":"limit","from":"limit","optional":true},{"key":"agent_id","from":"agent_id","optional":true}]},
   "session_mode_set": {"method":"session.mode.set","params":[{"key":"ref","from":"reference","optional":false},{"key":"mode","from":"mode","optional":false}]},

@@ -11,6 +11,7 @@ import { Section, inputClass, labelClass } from '../../components/settings/parts
 import type { EnginesView, RemoteEngine } from '../../../electron/shared/contracts'
 import { useEnvironments } from '../../stores/environments'
 import OutsideSettings from './OutsideSettings'
+import PresenceHome from '../presence/PresenceHome'
 
 const LOCAL = 'local'
 
@@ -223,6 +224,7 @@ export default function ServerSettings() {
             <span>{t('servers.remoteLimits')}</span>
           </p>
         )}
+        <PresenceHome />
       </Section>
 
       <OutsideSettings remotes={view.remotes} />

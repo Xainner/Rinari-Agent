@@ -1232,6 +1232,23 @@ button.processes-collapsed-line { display: flex; align-items: center; gap: 8px; 
    brillo quieto (no parpadea: es un estado, no un trabajo en curso). */
 /* La miga lleva su separador: «← Madre · Encargo / Hija». */
 .chat-header-mother::after { content: '/'; margin-left: 4px; color: var(--line-3); }
+/* Seguida en otro entorno (E6b): «Viene de …» / «Siguió en …», junto al título. */
+.chat-header-continued { display: inline-flex; min-width: 0; max-width: 240px; flex-shrink: 0; align-items: center; gap: 5px; font-size: 11.5px; }
+button.chat-header-continued { cursor: pointer; transition: border-color var(--dur-fast), color var(--dur-fast); }
+button.chat-header-continued:hover { border-color: var(--line-3); color: var(--text); }
+.continue-elsewhere-where { display: flex; flex-direction: column; gap: 6px; }
+/* Ajustes → Entornos: dónde vive la Presencia (E6b). */
+.presence-home { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line-1); border-radius: var(--r-md); background: rgb(255 255 255 / 0.02); }
+.presence-home > svg { flex-shrink: 0; color: var(--accent-2); }
+.presence-home-select { flex: 0 0 auto; width: 220px; max-width: 45%; }
+.continue-elsewhere-plan { display: flex; flex-direction: column; gap: 6px; }
+.continue-elsewhere-loading { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-muted); }
+.continue-elsewhere-note { display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px; border: 1px solid var(--line-1); border-radius: var(--r-md); font-size: 12px; line-height: 1.45; color: var(--text-muted); }
+.continue-elsewhere-note > svg { flex-shrink: 0; margin-top: 1px; }
+.continue-elsewhere-note[data-tone='warning'] { border-color: color-mix(in srgb, var(--warning) 30%, transparent); background: color-mix(in srgb, var(--warning) 7%, transparent); }
+.continue-elsewhere-note[data-tone='warning'] > svg { color: var(--warning); }
+.continue-elsewhere-note[data-tone='danger'] { border-color: color-mix(in srgb, var(--danger) 30%, transparent); background: color-mix(in srgb, var(--danger) 7%, transparent); }
+.continue-elsewhere-note[data-tone='danger'] > svg { color: var(--danger); }
 .sidebar-signal[data-signal="failed"] { background: var(--danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 18%, transparent); }
 .sidebar-signal[data-signal="unread"] { background: var(--accent-2); box-shadow: 0 0 6px rgb(167 139 250 / 0.6); }
 .sidebar-signal[data-signal="needs_you"] { display: grid; width: 16px; height: 16px; place-items: center; color: #2b1d00; background: var(--warning); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warning) 20%, transparent); animation: sidebar-needs 1.8s ease-in-out 3; }

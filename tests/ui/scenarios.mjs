@@ -1018,6 +1018,29 @@ export const scenarios = {
       return { baseUrl: model.baseUrl, close: async () => { await gateway.close(); await model.close() } }
     },
   },
+  'continue-elsewhere': {
+    title: 'Seguir en otro entorno: una conversación de esta PC sigue en el servidor con su historial y los dos lados se enlazan; la Presencia se muda al servidor (real con RINARI_E2E_GATEWAY; sin él, se salta)',
+    phases: ['exercise'],
+    model: async (data) => {
+      const model = await startRoutedModel({
+        title: Array.from({ length: 8 }, () => ({ text: 'Conversación de prueba' })),
+        main: [
+          { text: 'PRIMERA RESPUESTA EN LA PC' },
+          { text: 'SIGUE EN EL SERVIDOR' },
+          ...Array.from({ length: 4 }, () => ({ text: 'LISTO' })),
+        ],
+      }, (body) => (contentText(body.messages?.[0]?.content).includes('concise conversation title') ? 'title' : 'main'))
+      if (!gatewayConfigured()) return model
+      let gateway
+      try {
+        gateway = await startGateway(data)
+      } catch (error) {
+        await model.close()
+        throw error
+      }
+      return { baseUrl: model.baseUrl, close: async () => { await gateway.close(); await model.close() } }
+    },
+  },
   'session-title': {
     title: 'Barra lateral: título que resume el primer mensaje',
     phases: ['exercise'],

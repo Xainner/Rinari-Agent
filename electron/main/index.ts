@@ -1096,8 +1096,11 @@ function buildServices(): HostServices {
           // fuente de una skill) se suben antes: su Engine no las vería.
           const engineParams =
             remote && call.params && typeof call.params === 'object'
-              ? await uploadLocalPaths(call.method, call.params as Record<string, unknown>, (path) =>
-                remoteFiles.upload(remote, path),
+              ? await uploadLocalPaths(
+                call.method,
+                call.params as Record<string, unknown>,
+                (path) => remoteFiles.upload(remote, path),
+                (path) => remoteFiles.discardDownload(path),
               ).catch((error: unknown) => {
                 throw remoteError(error)
               })
@@ -1127,7 +1130,7 @@ function buildServices(): HostServices {
       },
     },
     engines: {
-      list: () => ({ ...engineTargets.view(), pcs: pcEnvironments.views(), statuses: engines.statuses() }),
+      list: () => ({ ...engineTargets.view(), pcs: pcEnvironments.views(), upload_limits: pcEnvironments.uploadLimits(), statuses: engines.statuses() }),
       pair: async (request) => {
         let remote
         try {
@@ -1151,7 +1154,7 @@ function buildServices(): HostServices {
         // Solo el entorno propuesto para conversaciones nuevas: nadie se desconecta.
         // Sin ofrecer el equipo, se entrega por el servidor activo (D11).
         applyOutside()
-        return { ...view, pcs: pcEnvironments.views(), statuses: engines.statuses() }
+        return { ...view, pcs: pcEnvironments.views(), upload_limits: pcEnvironments.uploadLimits(), statuses: engines.statuses() }
       },
       forget: async (id) => {
         let view: EnginesView
@@ -1166,7 +1169,7 @@ function buildServices(): HostServices {
         await syncPool()
         for (const engineId of [id, ...pcs]) engineRoutes.forget(engineId)
         applyOutside()
-        return { ...view, pcs: pcEnvironments.views(), statuses: engines.statuses() }
+        return { ...view, pcs: pcEnvironments.views(), upload_limits: pcEnvironments.uploadLimits(), statuses: engines.statuses() }
       },
       outside: () => outsideView(),
       setOutside: async (patch) => {

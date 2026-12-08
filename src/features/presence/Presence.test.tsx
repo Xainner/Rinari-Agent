@@ -100,7 +100,7 @@ describe('Presencia: settings', () => {
     const toggle = screen.getByRole('switch', { name: 'Activar Presencia' })
     expect(toggle.getAttribute('aria-checked')).toBe('false')
     await userEvent.click(toggle)
-    expect(set).toHaveBeenCalledWith(true)
+    expect(set).toHaveBeenCalledWith(true, 'local')
     await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'))
     expect(usePresenceStore.getState().sessionId).toBe('ses_presence')
   })

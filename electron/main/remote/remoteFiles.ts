@@ -11,8 +11,8 @@
 
 import { createHash } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
-import { mkdir, rename, rm, stat } from 'node:fs/promises'
-import { basename, isAbsolute, join } from 'node:path'
+import { mkdir, rename, rm, rmdir, stat } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 
@@ -164,7 +164,19 @@ export function createRemoteFiles(deps: RemoteFilesDeps) {
     return body.path
   }
 
-  return { download, upload }
+  /**
+   * Borra una copia bajada aquí (una carpeta de la caché por archivo). Solo lo
+   * que está dentro de la caché: cualquier otra ruta es del dueño.
+   */
+  async function discardDownload(path: string): Promise<boolean> {
+    const inside = relative(resolve(deps.cacheDir), resolve(path))
+    if (!inside || inside.startsWith('..') || isAbsolute(inside)) return false
+    await rm(path, { force: true })
+    await rmdir(dirname(path)).catch(() => undefined) // vacía: era solo suya
+    return true
+  }
+
+  return { download, upload, discardDownload }
 }
 
 export type RemoteFiles = ReturnType<typeof createRemoteFiles>
@@ -182,7 +194,8 @@ async function localFile(path: unknown): Promise<string | null> {
 
 /**
  * Con un Engine de servidor, las rutas de este equipo que lleva una petición
- * (adjuntos, almas a importar, la fuente de una skill) se suben antes y se
+ * (adjuntos, almas a importar, la fuente de una skill, el paquete de una
+ * conversación que sigue allí) se suben antes y se
  * sustituyen por las del servidor. Una ruta que no existe aquí ya es del
  * servidor y no se toca.
  */
@@ -190,6 +203,7 @@ export async function uploadLocalPaths(
   method: string,
   params: Record<string, unknown>,
   upload: (path: string) => Promise<string>,
+  discardLocal?: (path: string) => Promise<unknown>,
 ): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = { ...params }
   if (Array.isArray(params.attachments)) {
@@ -213,6 +227,16 @@ export async function uploadLocalPaths(
   if (method === 'skill.job.start') {
     const source = await localFile(params.source)
     if (source) out.source = await upload(source)
+  }
+  // Seguir en otro entorno (E6b): el paquete de la conversación viaja como
+  // cualquier adjunto.
+  if (method === 'session.import') {
+    const pack = await localFile(params.path)
+    if (pack) {
+      out.path = await upload(pack)
+      // `discard`: la de aquí también era una copia (bajada de otro entorno).
+      if (params.discard === true && discardLocal) await discardLocal(pack).catch(() => undefined)
+    }
   }
   return out
 }

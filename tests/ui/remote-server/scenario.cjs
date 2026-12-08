@@ -90,8 +90,11 @@ async function exercise() {
   await reload()
   await evaluate(`[...document.querySelectorAll('button')].find(b=>b.textContent.includes('Nueva conversación') && b.textContent.includes('Ctrl')).click()`)
   await wait('Boolean(document.querySelector(".composer-surface textarea"))')
-  // El chip del borrador dice dónde nacerá: en el servidor elegido.
-  await wait(`document.querySelector('[data-testid="environment-chip"]')?.textContent.includes('127.0.0.1')`, 30_000)
+  // El chip del borrador dice dónde nacerá: en el servidor elegido, con el
+  // nombre que el servidor dice de sí mismo (se emparejó solo con su dirección).
+  const serverName = remote.environment?.name
+  assert.ok(serverName, 'the server says its name in its hello')
+  await wait(`document.querySelector('[data-testid="environment-chip"]')?.textContent.includes(${JSON.stringify(serverName)})`, 30_000)
   await delay(300)
   await input('.composer-surface textarea', 'Hola, servidor')
   await click('.composer-surface button[aria-label="Enviar mensaje"]')

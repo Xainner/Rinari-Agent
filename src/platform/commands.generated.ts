@@ -111,6 +111,11 @@ export type DesktopCommand =
   | "images_settings_get"
   | "images_settings_set"
   | "initial_open_request"
+  | "instructions_global_get"
+  | "instructions_global_set"
+  | "library_conflict_resolve"
+  | "library_trash_restore"
+  | "library_view"
   | "mcp_auth_cancel"
   | "mcp_auth_signout"
   | "mcp_auth_start"
@@ -474,6 +479,11 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   "images_settings_get",
   "images_settings_set",
   "initial_open_request",
+  "instructions_global_get",
+  "instructions_global_set",
+  "library_conflict_resolve",
+  "library_trash_restore",
+  "library_view",
   "mcp_auth_cancel",
   "mcp_auth_signout",
   "mcp_auth_start",
@@ -852,6 +862,11 @@ export const ENGINE_BACKED_COMMANDS: readonly EngineBackedCommand[] = [
   "images_connector_test",
   "images_settings_get",
   "images_settings_set",
+  "instructions_global_get",
+  "instructions_global_set",
+  "library_conflict_resolve",
+  "library_trash_restore",
+  "library_view",
   "mcp_auth_cancel",
   "mcp_auth_signout",
   "mcp_auth_start",

@@ -687,6 +687,75 @@ export interface SkillReview {
   findings: SkillFinding[]
 }
 
+/** Las piezas de tu biblioteca (plan «Entornos», E7b, `library_sync_v1`). */
+export type LibraryKind =
+  | 'soul'
+  | 'provider'
+  | 'mcp_remote'
+  | 'skill'
+  | 'memory'
+  | 'project_memory'
+  | 'skill_state'
+  | 'memory_forget'
+  | 'active_soul'
+  | 'soul_intensity'
+  | 'instructions'
+  | 'preference'
+  | 'profile'
+
+export interface LibraryItem {
+  kind: LibraryKind | string
+  key: string
+  label: string
+  /** Los centros (servidores) a los que aún no llegó este cambio. */
+  pending: string[]
+  /** Una skill de más de 20 MB: no viaja. */
+  too_big?: boolean
+  size?: number
+  /** Un proveedor: si aquí ya tiene con qué conectarse (su clave no viaja). */
+  connected?: boolean
+  /** Un conector remoto cuyo secreto no viajó: hay que conectarlo aquí. */
+  needs_secret?: boolean
+  /** Una skill que es la copia de otra cambiada en dos sitios. */
+  conflict?: { of: string; from: string }
+}
+
+export interface LibraryHub {
+  /** El id del entorno que hace de centro (el servidor). */
+  id: string
+  name: string
+  synced_at: string | null
+  /** Cambios de aquí que ese centro aún no tiene. */
+  pending: number
+}
+
+export interface LibraryTrashItem {
+  id: string
+  name: string
+  /** Segundos Unix. */
+  deleted_at: number
+}
+
+export interface LibraryView {
+  version: number
+  environment: { id: string; name: string }
+  /** Solo en el entorno que hace de centro. */
+  hub: { revision: number; peers: number } | null
+  hubs: LibraryHub[]
+  items: LibraryItem[]
+  trash: LibraryTrashItem[]
+  /** Tipos que no se pudieron leer ahora: se reintentan, no cuentan como borrados. */
+  unreadable: string[]
+}
+
+export type LibraryKeep = 'original' | 'copy' | 'both'
+
+/** `~/.rinari/RINARI.md` de un entorno; `content: null` si no hay. */
+export interface GlobalInstructions {
+  content: string | null
+  path: string
+}
+
 /** Lo que falta aquí para una skill (E7a): un sistema o un programa del `PATH`. */
 export type SkillMissing = { kind: 'os'; needs: string[]; here: string } | { kind: 'bin'; name: string }
 
@@ -1825,6 +1894,19 @@ export const engineApi = {
     platform().command<{ reports: Array<{ name: string; source: string; diagnostics: Array<{ code: string; message: string }> }> }>(
       "plugin_diagnostics",
     ),
+  /** «Tu biblioteca» de un entorno (E7b). */
+  libraryView: (engine: string) => platform().command<LibraryView>('library_view', {}, { engine }),
+  /** Dos versiones de una skill: quedarse con la original, la copia o las dos. */
+  libraryConflictResolve: (engine: string, name: string, keep: LibraryKeep) =>
+    platform().command<{ kept: string | string[] }>('library_conflict_resolve', { name, keep }, { engine }),
+  libraryTrashRestore: (engine: string, id: string) =>
+    platform().command<{ restored: string }>('library_trash_restore', { id }, { engine }),
+  /** `~/.rinari/RINARI.md`: instrucciones para todo, en todos los entornos. */
+  instructionsGlobalGet: (engine: string) =>
+    platform().command<GlobalInstructions>('instructions_global_get', {}, { engine }),
+  /** `null` o vacío lo quita. */
+  instructionsGlobalSet: (engine: string, content: string | null) =>
+    platform().command<GlobalInstructions>('instructions_global_set', { content }, { engine }),
   skillList: () => platform().command<{ skills: SkillEntry[] }>('skill_list'),
   skillGet: (name: string) => platform().command<{ skill: SkillDetail }>('skill_get', { name }),
   skillRead: (name: string, path: string, offset?: number) =>

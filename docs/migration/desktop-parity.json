@@ -916,6 +916,51 @@
       "callers": []
     },
     {
+      "command": "instructions_global_get",
+      "kind": "engine",
+      "method": "instructions.global.get",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
+    },
+    {
+      "command": "instructions_global_set",
+      "kind": "engine",
+      "method": "instructions.global.set",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
+    },
+    {
+      "command": "library_conflict_resolve",
+      "kind": "engine",
+      "method": "library.conflict.resolve",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
+    },
+    {
+      "command": "library_trash_restore",
+      "kind": "engine",
+      "method": "library.trash.restore",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
+    },
+    {
+      "command": "library_view",
+      "kind": "engine",
+      "method": "library.view",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
+    },
+    {
       "command": "mcp_auth_cancel",
       "kind": "engine",
       "method": "mcp.auth.cancel",
@@ -3022,8 +3067,8 @@
     }
   ],
   "summary": {
-    "commands": 361,
-    "engine_backed": 355,
+    "commands": 366,
+    "engine_backed": 360,
     "host_only": 6,
     "manual_adapters": 8,
     "without_callers": 119

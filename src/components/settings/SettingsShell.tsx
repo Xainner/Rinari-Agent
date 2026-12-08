@@ -11,6 +11,7 @@ import {
   Keyboard,
   Layers,
   Library,
+  LibraryBig,
   Palette,
   Plug,
   Puzzle,
@@ -37,6 +38,7 @@ const GROUPS: Array<{ title: 'settings.group.rinari' | 'settings.group.models' |
     { id: 'profiles', icon: Layers },
     { id: 'memory', icon: Brain },
     { id: 'skills', icon: Library },
+    { id: 'library', icon: LibraryBig },
   ] },
   { title: 'settings.group.models', items: [
     { id: 'providers', icon: Plug },

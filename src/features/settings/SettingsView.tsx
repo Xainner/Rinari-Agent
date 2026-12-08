@@ -27,6 +27,7 @@ import DictationSettings from '../dictation/DictationSettings'
 import NotificationSettings from '../../components/settings/NotificationSettings'
 import BrowserSettings from '../../components/settings/BrowserSettings'
 import ServerSettings from '../remote/ServerSettings'
+import LibrarySettings from '../library/LibrarySettings'
 import { ZoneBoundary } from '../../components/ZoneBoundary'
 import { contextEngine } from '../../platform/environments'
 import { useEnvironments } from '../../stores/environments'
@@ -113,10 +114,11 @@ export default function SettingsView({
       )}
       {section === 'terminal' && <TerminalView />}
       {section === 'servers' && <ServerSettings />}
+      {section === 'library' && <LibrarySettings />}
       {section === 'advanced' && <AdvancedSettings models={models} providers={providers} activeSessionId={activeSessionId} />}
       {section === 'about' && <AboutSettings version={appVersion} />}
       {/* Solo lo que aún no tiene página: Dictado, Notificaciones y Navegador ya la tienen. */}
-      {!['presence', 'context', 'memory', 'vision', 'general', 'shortcuts', 'appearance', 'providers', 'models', 'agents', 'soul', 'skills', 'mcp', 'plugins', 'tools', 'profiles', 'terminal', 'dictation', 'notifications', 'browser', 'advanced', 'servers', 'about'].includes(section) && (
+      {!['presence', 'context', 'memory', 'vision', 'general', 'shortcuts', 'appearance', 'providers', 'models', 'agents', 'soul', 'skills', 'mcp', 'plugins', 'tools', 'profiles', 'terminal', 'dictation', 'notifications', 'browser', 'advanced', 'servers', 'library', 'about'].includes(section) && (
         <SoonSettings />
       )}
       </ZoneBoundary>

@@ -19,10 +19,13 @@ export interface EnvironmentView {
   engine: string
   /**
    * El nombre propio: el que el dueño le puso al entorno o, en un servidor, el
-   * de su emparejamiento. `null` en este equipo sin nombre: se muestra
+   * de su emparejamiento; si ese solo repite la dirección del servidor, el que
+   * el entorno dice de sí mismo. `null` en este equipo sin nombre: se muestra
    * «Este equipo» (`environmentLabel`).
    */
   name: string | null
+  /** Un servidor o una PC de fuera: el nombre con que se emparejó, tal cual. */
+  pairingName?: string | null
   /** El nombre de la máquina, del `hello`. */
   machineName: string | null
   kind: 'local' | 'remote'
@@ -50,14 +53,30 @@ interface EnvironmentsState {
   setSettingsEngine(engine: string | null): void
 }
 
+/** Un nombre de emparejamiento que solo repite la dirección del servidor no lo eligió nadie. */
+function chosenPairingName(base: Partial<EnvironmentView>): string | null {
+  if (!base.name) return null
+  if (!base.server) return base.name
+  try {
+    return new URL(base.server).host === base.name ? null : base.name
+  } catch {
+    return base.name
+  }
+}
+
 function fromStatus(status: EngineStatus | undefined, base: Partial<EnvironmentView> & { engine: string }): EnvironmentView {
   const environmentName = status?.environment?.name_set ? status.environment.name : null
+  const machineName = status?.environment?.name ?? null
+  const remote = base.engine !== LOCAL_ENGINE
   return {
     engine: base.engine,
-    kind: base.engine === LOCAL_ENGINE ? 'local' : 'remote',
-    // El nombre que le puso el dueño gana; si no, el del emparejamiento.
-    name: environmentName ?? base.name ?? null,
-    machineName: status?.environment?.name ?? null,
+    kind: remote ? 'remote' : 'local',
+    // El nombre que le puso el dueño gana; si no, el del emparejamiento. Uno que
+    // solo repite la dirección no lo eligió nadie: entonces vale el que el
+    // entorno dice de sí mismo, el mismo de sus encargos e informes.
+    name: environmentName ?? chosenPairingName(base) ?? (remote ? machineName : null) ?? base.name ?? null,
+    pairingName: remote ? (base.name ?? null) : null,
+    machineName,
     state: status?.state ?? 'stopped',
     environmentId: status?.environment?.id ?? null,
     server: base.server,
@@ -107,7 +126,7 @@ export const useEnvironments = create<EnvironmentsState>((set, get) => ({
     const index = environments.findIndex((item) => item.engine === engine)
     if (index < 0) return // un servidor recién emparejado llega con la próxima vista
     const current = environments[index]
-    const pairingName = current.kind === 'remote' ? (current.name ?? undefined) : undefined
+    const pairingName = current.kind === 'remote' ? (current.pairingName ?? undefined) : undefined
     const next = fromStatus(status, { engine, name: pairingName, server: current.server })
     const copy = [...environments]
     copy[index] = next

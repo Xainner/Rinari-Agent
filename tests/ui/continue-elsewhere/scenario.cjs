@@ -42,6 +42,9 @@ async function exercise() {
   const paired = (await engines()).remotes[0]
   assert.ok(paired, 'the server is stored')
   await wait(`(async () => (await ${remoteState(paired.id)})?.state === 'ready')()`, 60_000)
+  // Se emparejó solo con su dirección: se le llama por el nombre que dice de sí mismo.
+  const serverName = (await evaluate(remoteState(paired.id))).environment?.name
+  assert.ok(serverName, 'the server says its name in its hello')
   await useLocalModel({ engine: 'local' })
   await useLocalModel({ engine: paired.id })
   await reload()
@@ -90,8 +93,8 @@ async function exercise() {
   await openServers()
   await wait(`Boolean(document.querySelector('[data-testid="presence-home"]'))`, 30_000)
   await click('[data-testid="presence-home-select"]')
-  await wait(`[...document.querySelectorAll('[role="menuitem"], [role="menuitemradio"]')].some((item) => item.innerText.includes('127.0.0.1'))`, 10_000)
-  await evaluate(`[...document.querySelectorAll('[role="menuitem"], [role="menuitemradio"]')].find((item) => item.innerText.includes('127.0.0.1')).click()`)
+  await wait(`[...document.querySelectorAll('[role="menuitem"], [role="menuitemradio"]')].some((item) => item.innerText.includes(${JSON.stringify(serverName)}))`, 10_000)
+  await evaluate(`[...document.querySelectorAll('[role="menuitem"], [role="menuitemradio"]')].find((item) => item.innerText.includes(${JSON.stringify(serverName)})).click()`)
   await clickText('Mover', 'button')
   await wait(`(async () => (await window.rinariDesktop.command('presence_get', {}, ${JSON.stringify(paired.id)})).presence.enabled === true)()`, 60_000)
   const theirs = (await command('presence_get', {}, paired.id)).presence.session

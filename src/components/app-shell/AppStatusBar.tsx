@@ -1,6 +1,7 @@
 import { useSyncExternalStore, type ReactNode } from 'react'
 import { Menu } from 'lucide-react'
 import { useI18n } from '../../i18n'
+import OutsideIndicator from '../../features/remote/OutsideIndicator'
 import type { WorkspaceView } from '../../stores/ui'
 import WorkspaceViewSwitcher from './WorkspaceViewSwitcher'
 
@@ -103,6 +104,7 @@ export default function AppStatusBar({
         )}
       </div>
       <div className="app-topbar-trailing">
+        <OutsideIndicator />
         {attentionCount > 0 && (
           <span className="app-topbar-summary" role="status" aria-live="polite">{attentionCount === 1 ? t('topbar.attentionOne') : t('topbar.attention', { n: attentionCount })}</span>
         )}

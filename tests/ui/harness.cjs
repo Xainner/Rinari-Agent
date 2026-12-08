@@ -30,10 +30,16 @@ if (process.env.RINARI_UI_REDUCED_MOTION === '1') app.commandLine.appendSwitch('
 // lista virtualizada del chat no monta las respuestas nuevas y el escenario lee
 // un DOM viejo hasta que una captura fuerza el repintado. A quien usa la app no
 // le afecta (si no ve la ventana, no hace falta pintarla); a las pruebas sí.
-app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
-app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
-app.commandLine.appendSwitch('disable-renderer-backgrounding')
-app.commandLine.appendSwitch('disable-background-timer-throttling')
+//
+// `RINARI_UI_REAL_BACKGROUND=1` deja la ventana como la de quien usa la app:
+// una prueba que oculta la ventana a propósito (el navegador desde fuera, R10
+// del plan «Entornos») tiene que ver lo que pasa de verdad.
+if (process.env.RINARI_UI_REAL_BACKGROUND !== '1') {
+  app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
+  app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
+  app.commandLine.appendSwitch('disable-renderer-backgrounding')
+  app.commandLine.appendSwitch('disable-background-timer-throttling')
+}
 require('../../dist-electron/main.cjs')
 
 /** Proveedor local sin credenciales que nunca contesta: el turno falla. */
@@ -164,9 +170,11 @@ async function input(selector, value) {
 }
 
 /** Comando del Engine por el mismo IPC validado que usa la app. */
-function command(commandName, args = {}) {
+/** Un comando al Engine; `engine` lo manda a un entorno concreto (plan «Entornos»). */
+function command(commandName, args = {}, engine) {
   const payload = commandName === 'session_create' ? { mode: 'build', permission_profile: 'workspace', ...args } : args
-  return evaluate(`window.rinariDesktop.command(${JSON.stringify(commandName)},${JSON.stringify(payload)})`)
+  const target = engine ? `,${JSON.stringify(engine)}` : ''
+  return evaluate(`window.rinariDesktop.command(${JSON.stringify(commandName)},${JSON.stringify(payload)}${target})`)
 }
 const stored = (storageKey) => evaluate(`JSON.parse(localStorage.getItem(${JSON.stringify(storageKey)}) || '{}')`)
 
@@ -222,10 +230,10 @@ async function language(lang) {
 }
 
 /** Registra el modelo local del escenario como modelo activo. */
-async function useLocalModel({ capabilities } = {}) {
-  await command('provider_create', { alias: 'prueba-local', provider_type: 'custom', auth_method: 'none', endpoint: ui.model })
-  await command('model_add', { provider: 'prueba-local', provider_model_id: 'fake-vertical', alias: 'prueba-local', ...(capabilities ? { capabilities } : {}) })
-  await command('model_use', { reference: 'prueba-local' })
+async function useLocalModel({ capabilities, engine } = {}) {
+  await command('provider_create', { alias: 'prueba-local', provider_type: 'custom', auth_method: 'none', endpoint: ui.model }, engine)
+  await command('model_add', { provider: 'prueba-local', provider_model_id: 'fake-vertical', alias: 'prueba-local', ...(capabilities ? { capabilities } : {}) }, engine)
+  await command('model_use', { reference: 'prueba-local' }, engine)
 }
 
 /**

@@ -8,7 +8,7 @@
  */
 
 import type { AttentionIndicators } from '../../electron/shared/indicators'
-import type { EnginesView, PairServerRequest } from '../../electron/shared/contracts'
+import type { EnginesView, OutsidePatch, OutsideView, PairServerRequest, SecretCopyRequest, SecretCopyResult, SignInRelayRequest } from '../../electron/shared/contracts'
 import type { FlowResult } from '../types/protocol.generated'
 import type {
   ContextMenuItem,
@@ -70,6 +70,22 @@ export interface TestBridge extends DesktopBridge {
   /** Si no es `null`, el próximo `engines.pair` falla con este error del host. */
   nextPairError: { code: string; message: string } | null
   engineStatus: EngineStatus
+  /**
+   * Estado de cada servidor emparejado, por id (plan «Entornos»: todos
+   * conectados a la vez). Sin entrada, el servidor está `ready`.
+   */
+  remoteStatuses: Record<string, EngineStatus>
+  /** «Usar este equipo desde fuera» del host de prueba y los cambios pedidos. */
+  outside: OutsideView
+  readonly outsidePatches: OutsidePatch[]
+  /** Copias de claves pedidas (E7c) y la respuesta de la próxima: un resultado o un error. */
+  readonly secretCopies: SecretCopyRequest[]
+  nextSecretCopy: SecretCopyResult | { code: string; message: string } | null
+  /** Inicios de sesión con el navegador de este equipo (E7c): pedidos y cancelados. */
+  readonly signInRelays: SignInRelayRequest[]
+  readonly signInRelayCancels: SignInRelayRequest[]
+  /** Simula un cambio de estado de la conexión de salida. */
+  emitOutside(view: OutsideView): void
   initialHandoff: OpenRequest
   /** Archivos que se pidió abrir con la aplicación del sistema. */
   readonly openedFiles: Array<{ session_id: string; path: string; turn_id?: string }>
@@ -150,6 +166,7 @@ export function createTestBridge(): TestBridge {
   const handlers = new Map<DesktopCommand, CommandHandler>()
   const engineListeners = new Set<(event: EngineEventMessage) => void>()
   const statusListeners = new Set<(status: EngineStatus) => void>()
+  const outsideListeners = new Set<(view: OutsideView) => void>()
   const menuListeners = new Set<(action: string) => void>()
   const openListeners = new Set<(request: OpenRequest) => void>()
   const notificationListeners = new Set<(target: NotificationTarget) => void>()
@@ -208,6 +225,24 @@ function emptyFlow(scope: FlowScopeRequest): FlowResult {
       detail: null,
       capabilities: {},
       home_id: null,
+    },
+    remoteStatuses: {},
+    outside: {
+      remote: null,
+      keepAwake: true,
+      status: { state: 'off', remote: null, windows: [], detail: null },
+      log: [],
+      keepingAwake: false,
+      onBattery: false,
+    },
+    outsidePatches: [],
+    secretCopies: [],
+    nextSecretCopy: null,
+    signInRelays: [],
+    signInRelayCancels: [],
+    emitOutside(view) {
+      bridge.outside = view
+      for (const listener of outsideListeners) listener(view)
     },
     initialHandoff: { project: null, session: null },
     openedFiles: [],
@@ -285,7 +320,23 @@ function emptyFlow(scope: FlowScopeRequest): FlowResult {
 
     engines: {
       async list() {
-        return bridge.engineTargets
+        const statuses: EngineStatus[] = [
+          { ...bridge.engineStatus, engine: 'local' },
+          ...bridge.engineTargets.remotes.map(
+            (remote): EngineStatus =>
+              bridge.remoteStatuses[remote.id] ?? {
+                state: 'ready',
+                engine_version: null,
+                protocol_version: null,
+                detail: null,
+                capabilities: {},
+                home_id: null,
+                engine: remote.id,
+                remote: { id: remote.id, name: remote.name, server: remote.server },
+              },
+          ),
+        ]
+        return { ...bridge.engineTargets, statuses: statuses as NonNullable<EnginesView['statuses']> }
       },
       async pair(request) {
         bridge.pairRequests.push(request)
@@ -305,20 +356,54 @@ function emptyFlow(scope: FlowScopeRequest): FlowResult {
         return remote
       },
       async use(id) {
+        // Solo elige dónde nace una conversación nueva: nadie se reconecta.
         bridge.engineCalls.push(`use:${id}`)
         bridge.engineTargets = { ...bridge.engineTargets, active: id }
-        const remote = bridge.engineTargets.remotes.find((item) => item.id === id) ?? null
-        bridge.engineStatus = {
-          ...bridge.engineStatus,
-          state: 'ready',
-          remote: remote && { id: remote.id, name: remote.name, server: remote.server },
-        }
-        return bridge.engineTargets
+        return bridge.engines.list()
       },
       async forget(id) {
         const remotes = bridge.engineTargets.remotes.filter((item) => item.id !== id)
         bridge.engineTargets = { active: bridge.engineTargets.active === id ? 'local' : bridge.engineTargets.active, remotes }
         return bridge.engineTargets
+      },
+      async outside() {
+        return bridge.outside
+      },
+      async setOutside(patch) {
+        bridge.outsidePatches.push(patch)
+        const remote = patch.remote === undefined ? bridge.outside.remote : patch.remote
+        const keepAwake = patch.keepAwake ?? bridge.outside.keepAwake
+        bridge.outside = {
+          ...bridge.outside,
+          remote,
+          keepAwake,
+          status: { ...bridge.outside.status, state: remote ? 'connecting' : 'off', remote },
+        }
+        return bridge.outside
+      },
+      async onOutside(callback) {
+        outsideListeners.add(callback)
+        return () => outsideListeners.delete(callback)
+      },
+      async copySecret(request) {
+        bridge.secretCopies.push(request)
+        const next = bridge.nextSecretCopy
+        bridge.nextSecretCopy = null
+        if (next && 'code' in next) throw Object.assign(new Error(next.message), next)
+        return next ?? { kind: request.kind, key: request.key, filled: [request.kind === 'provider' ? 'api_key' : 'auth-token'] }
+      },
+      async signInRelayStart(request) {
+        bridge.signInRelays.push(request)
+        return {
+          name: request.name,
+          flow_id: `relay-${bridge.signInRelays.length}`,
+          authorize_url: 'https://auth.example.test/authorize',
+          redirect_uri: 'http://127.0.0.1:47123/callback',
+          browser_opened: true,
+        }
+      },
+      async signInRelayCancel(request) {
+        bridge.signInRelayCancels.push(request)
       },
     },
 
@@ -427,6 +512,10 @@ function emptyFlow(scope: FlowScopeRequest): FlowResult {
         return () => engineListeners.delete(callback)
       },
       async onEngineStatus(callback): Promise<Unsubscribe> {
+        statusListeners.add(callback)
+        return () => statusListeners.delete(callback)
+      },
+      async onEnvironmentStatus(callback): Promise<Unsubscribe> {
         statusListeners.add(callback)
         return () => statusListeners.delete(callback)
       },

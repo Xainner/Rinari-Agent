@@ -484,6 +484,15 @@
       ]
     },
     {
+      "command": "approval_list",
+      "kind": "engine",
+      "method": "approval.list",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
+    },
+    {
       "command": "approval_resolve",
       "kind": "engine",
       "method": "approval.resolve",
@@ -905,6 +914,51 @@
       "method": null,
       "manual": false,
       "callers": []
+    },
+    {
+      "command": "instructions_global_get",
+      "kind": "engine",
+      "method": "instructions.global.get",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
+    },
+    {
+      "command": "instructions_global_set",
+      "kind": "engine",
+      "method": "instructions.global.set",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
+    },
+    {
+      "command": "library_conflict_resolve",
+      "kind": "engine",
+      "method": "library.conflict.resolve",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
+    },
+    {
+      "command": "library_trash_restore",
+      "kind": "engine",
+      "method": "library.trash.restore",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
+    },
+    {
+      "command": "library_view",
+      "kind": "engine",
+      "method": "library.view",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
     },
     {
       "command": "mcp_auth_cancel",
@@ -1420,6 +1474,13 @@
       "callers": []
     },
     {
+      "command": "presence_adopt",
+      "kind": "engine",
+      "method": "presence.adopt",
+      "manual": false,
+      "callers": []
+    },
+    {
       "command": "presence_get",
       "kind": "engine",
       "method": "presence.get",
@@ -1427,6 +1488,13 @@
       "callers": [
         "src/services/engine.ts"
       ]
+    },
+    {
+      "command": "presence_release",
+      "kind": "engine",
+      "method": "presence.release",
+      "manual": false,
+      "callers": []
     },
     {
       "command": "presence_set",
@@ -2072,6 +2140,13 @@
       ]
     },
     {
+      "command": "session_continued",
+      "kind": "engine",
+      "method": "session.continued",
+      "manual": false,
+      "callers": []
+    },
+    {
       "command": "session_create",
       "kind": "engine",
       "method": "session.create",
@@ -2093,6 +2168,15 @@
       "method": "session.events",
       "manual": false,
       "callers": []
+    },
+    {
+      "command": "session_export",
+      "kind": "engine",
+      "method": "session.export",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
     },
     {
       "command": "session_fork",
@@ -2179,6 +2263,24 @@
       ]
     },
     {
+      "command": "session_import",
+      "kind": "engine",
+      "method": "session.import",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
+    },
+    {
+      "command": "session_import_check",
+      "kind": "engine",
+      "method": "session.import.check",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
+    },
+    {
       "command": "session_list",
       "kind": "engine",
       "method": "session.list",
@@ -2248,6 +2350,15 @@
       "command": "session_pin",
       "kind": "engine",
       "method": "session.pin",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
+    },
+    {
+      "command": "session_read",
+      "kind": "engine",
+      "method": "session.read",
       "manual": false,
       "callers": [
         "src/services/engine.ts"
@@ -2414,6 +2525,7 @@
       "method": "skill.list",
       "manual": false,
       "callers": [
+        "src/features/skills/requirements.ts",
         "src/services/engine.ts"
       ]
     },
@@ -2955,10 +3067,10 @@
     }
   ],
   "summary": {
-    "commands": 353,
-    "engine_backed": 347,
+    "commands": 366,
+    "engine_backed": 360,
     "host_only": 6,
     "manual_adapters": 8,
-    "without_callers": 116
+    "without_callers": 119
   }
 }

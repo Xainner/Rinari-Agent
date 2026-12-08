@@ -20,6 +20,9 @@ import { unreadTurnIds, useBoardAttentionStore } from '../../stores/boardAttenti
 import { sessionForDraft, useConversationDraftStore, type ConversationDraft } from '../../stores/conversationDraft'
 import { useProjectExpansionStore } from '../../stores/projectExpansion'
 import { useUnknownProjectRefresh } from '../projects/useUnknownProjectRefresh'
+import { useContextEngine, useEnvironmentSync } from '../environments/useEnvironmentSync'
+import { useEnvironments } from '../../stores/environments'
+import { LOCAL_ENGINE, engineOfSession } from '../../platform/environments'
 
 export interface SendOptions {
   reasoningEffort?: ReasoningEffort
@@ -74,6 +77,18 @@ export function useEngineSession() {
   }, [sessions.refreshSessions])
 
   const activeRecord = sessions.sessionsById[sessions.activeSession]
+  // Plan «Entornos», E2: todos los Engines a la vez. El de contexto es el de
+  // la conversación abierta (o el elegido para una nueva, o el de Ajustes).
+  useEnvironmentSync()
+  const contextEngine = useContextEngine(sessions.activeSession, activeRecord)
+  const contextSeen = useRef(contextEngine)
+  useEffect(() => {
+    if (contextSeen.current === contextEngine) return
+    contextSeen.current = contextEngine
+    // Modelos, skills y conectores son de cada entorno.
+    if (connection.ready) void catalog.refreshCatalog(false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [contextEngine])
   const activeProjectRoot =
     activeRecord?.kind === 'PROJECT' ? (activeRecord.project_root ?? null) : null
 
@@ -84,8 +99,30 @@ export function useEngineSession() {
     runtime.resetForNewEngine()
     setEngineGeneration((value) => value + 1)
     await sessions.refreshSessions()
-    await runtime.restoreSnapshot()
+    await runtime.restoreSnapshot(LOCAL_ENGINE)
   }, [runtime, sessions.refreshSessions])
+
+  // Plan «Entornos», sección 9: un servidor que conecta o vuelve a conectar
+  // trae su estado vivo (turnos y aprobaciones que esperan) y lo leído de sus
+  // conversaciones se relee. Lo de los demás entornos no se toca.
+  const environments = useEnvironments((state) => state.environments)
+  const readySeen = useRef(new Map<string, boolean>())
+  useEffect(() => {
+    for (const item of environments) {
+      if (item.kind !== 'remote') continue
+      const wasReady = readySeen.current.get(item.engine) === true
+      const isReady = item.state === 'ready'
+      readySeen.current.set(item.engine, isReady)
+      if (!isReady || wasReady) continue
+      runtime.resetForEngine(item.engine)
+      sessions.forgetHistoryOf(item.engine)
+      void runtime.restoreSnapshot(item.engine)
+    }
+    for (const id of [...readySeen.current.keys()]) {
+      if (!environments.some((item) => item.engine === id)) readySeen.current.delete(id)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [environments])
 
   // Cada Engine nuevo (arranque, reinicio, otro servidor, reconexión) trae
   // sus propias sesiones, su estado y su catálogo de modelos. Da igual quién
@@ -295,6 +332,9 @@ export function useEngineSession() {
    * proyecto (o general) con su composer. La sesión nace con el primer envío.
    */
   const openDraft = useCallback((projectId?: string | null) => {
+    // Una conversación de un proyecto nace en el entorno del proyecto (E2).
+    const projectEngine = projectId ? engineOfSession(projectId) : null
+    if (projectEngine) useEnvironments.getState().setDraftEngine(projectEngine)
     useConversationDraftStore.getState().openNormal(projectId ?? null)
     sessions.setActiveSession('')
     if (projectId) useProjectExpansionStore.getState().reveal(projectId)

@@ -11,7 +11,7 @@
 
 import { locateEngine, EngineNotFound, type EngineCommand } from './engineLocator'
 import { NdjsonTransport, TransportError } from './NdjsonTransport'
-import { CLOSE_UNPAIRED, WebSocketTransport, type SocketFactory } from './WebSocketTransport'
+import { CLOSE_ENVIRONMENT_OFFLINE, CLOSE_UNPAIRED, WebSocketTransport, type SocketFactory } from './WebSocketTransport'
 import type { EngineTarget } from '../remote/engineTargets'
 import type { EngineEvent, Hello } from '../../shared/protocol'
 import type { EngineState, EngineStatus } from '../../shared/contracts'
@@ -134,6 +134,11 @@ type EngineTransport = Pick<NdjsonTransport, 'epoch' | 'engineHello' | 'request'
 const RECONNECT_MAX_MS = 30_000
 
 export interface SupervisorOptions {
+  /**
+   * Qué Engine es en el grupo (plan «Entornos», E2): `local` o el id del
+   * servidor emparejado. Va en cada estado.
+   */
+  id?: string
   /** Reenvío al renderer. Un solo canal, no un lector por panel. */
   onEvent: (event: EngineEvent, epoch: number) => void
   onStderr?: (line: string) => void
@@ -173,6 +178,11 @@ export class EngineSupervisor {
 
   constructor(private readonly options: SupervisorOptions) {}
 
+  /** `local` o el id del servidor: su lugar en el grupo de Engines. */
+  get id(): string {
+    return this.options.id ?? 'local'
+  }
+
   status(): EngineStatus {
     let state = this.state
     let detail = this.detail
@@ -190,6 +200,8 @@ export class EngineSupervisor {
       capabilities: this.hello?.capabilities ?? {},
       home_id: this.hello?.home_id ?? null,
       remote: this.remote,
+      engine: this.id,
+      environment: this.hello?.environment ?? null,
       // La época de la conexión viva: con cada arranque, reinicio, cambio de
       // servidor o reconexión es otra. Sin conexión no hay nada que nombrar.
       connection: this.transport ? this.epoch : null,
@@ -264,6 +276,7 @@ export class EngineSupervisor {
       transport = await WebSocketTransport.connect({
         server: target.server,
         token: target.token,
+        environment: target.environment,
         epoch,
         handshakeTimeoutMs: this.options.handshakeTimeoutMs?.(),
         socket: this.options.socket,
@@ -279,6 +292,10 @@ export class EngineSupervisor {
     } catch (reason) {
       const error = toCommandError(reason)
       this.setState('failed', error.message)
+      // Con varios entornos a la vez (E2), un servidor apagado al abrir la app
+      // vuelve solo cuando responda; uno que revocó este equipo, no. Una PC
+      // sin conexión (E3) vuelve cuando la lista del servidor dice que volvió.
+      if (error.code !== 'REMOTE_UNPAIRED' && error.code !== 'ENVIRONMENT_OFFLINE') this.scheduleReconnect()
       throw error
     }
     return this.accept(transport, Date.now())
@@ -288,6 +305,10 @@ export class EngineSupervisor {
   private remoteClosed(code: number): void {
     if (code === CLOSE_UNPAIRED) {
       this.setState('failed', 'REMOTE_UNPAIRED: this computer is no longer paired with the server')
+      return
+    }
+    if (code === CLOSE_ENVIRONMENT_OFFLINE) {
+      this.setState('failed', 'ENVIRONMENT_OFFLINE: that computer is not connected now')
       return
     }
     if (this.state === 'ready') this.setState('degraded', 'server connection lost')
@@ -306,11 +327,13 @@ export class EngineSupervisor {
           this.reconnectDelay = 1_000
         },
         (error: unknown) => {
-          if (error instanceof EngineCommandError && error.code === 'REMOTE_UNPAIRED') return
+          if (error instanceof EngineCommandError && (error.code === 'REMOTE_UNPAIRED' || error.code === 'ENVIRONMENT_OFFLINE')) return
           this.scheduleReconnect()
         },
       )
     }, delay)
+    // Un reintento pendiente no retiene el proceso al salir (ni las pruebas).
+    this.reconnectTimer.unref?.()
   }
 
   private cancelReconnect(): void {

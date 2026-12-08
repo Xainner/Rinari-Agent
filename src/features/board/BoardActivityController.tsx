@@ -108,7 +108,7 @@ export default function BoardActivityController() {
         // vivo es nuevo; lo demás que ya conocemos, baseline (#103).
         const known = Object.values(store.getState().timelines).flatMap((other) => {
           const done = other.sessionId === turn.sessionId && other.turnId !== turn.turnId ? terminalOutcomeOf(other) : null
-          return done ? [{ turnId: other.turnId, outcome: done as TerminalOutcome, completedAt: other.completedAt }] : []
+          return done ? [{ turnId: other.turnId, outcome: done as TerminalOutcome, completedAt: other.completedAt, seq: other.terminalSeq }] : []
         })
         watch.liveBeforeInit.delete(turn.turnId)
         attention.initializeSessionAttention(turn.sessionId, known, { liveTerminalTurnIds: [...watch.liveBeforeInit] })
@@ -118,6 +118,7 @@ export default function BoardActivityController() {
       attention.observeTerminal(turn.sessionId, turn.turnId, outcome, source, turn.completedAt, {
         quiet: !hasResultBlock(turn),
         away: !getWindowAttention().attended,
+        seq: turn.terminalSeq,
       })
     }
 
@@ -132,7 +133,7 @@ export default function BoardActivityController() {
           // Historial cargado: los terminales conocidos son baseline.
           const terminals = turns.flatMap((turn) => {
             const outcome = terminalOutcomeOf(turn)
-            return outcome ? [{ turnId: turn.turnId, outcome: outcome as TerminalOutcome, completedAt: turn.completedAt }] : []
+            return outcome ? [{ turnId: turn.turnId, outcome: outcome as TerminalOutcome, completedAt: turn.completedAt, seq: turn.terminalSeq }] : []
           })
           attention.initializeSessionAttention(sessionId, terminals, { liveTerminalTurnIds: [...watch.liveBeforeInit] })
           watch.liveBeforeInit.clear()
@@ -278,9 +279,21 @@ export default function BoardActivityController() {
   }, [])
   // Una sola cuenta para el título, la barra de tareas y la bandeja.
   const { lang } = useI18n()
+  // Más las que el Engine dice que esperan una respuesta a una pregunta: así
+  // cuentan como «te espera» aunque se preguntara antes de conectar (plan
+  // «Entornos», sección 9).
+  const waitingKey = Object.values(data.sessionsById)
+    .filter((row) => (row.waiting?.questions ?? 0) > 0)
+    .map((row) => row.id)
+    .sort()
+    .join('|')
   const liveSessionIds = useMemo(
-    () => [...new Set([...members.map((pane) => pane.sessionId), ...(data.activeSession ? [data.activeSession] : [])])],
-    [members, data.activeSession],
+    () => [...new Set([
+      ...members.map((pane) => pane.sessionId),
+      ...(data.activeSession ? [data.activeSession] : []),
+      ...(waitingKey ? waitingKey.split('|') : []),
+    ])],
+    [members, data.activeSession, waitingKey],
   )
   const profileFor = useCallback((sessionId: string): string | null => {
     const record = data.sessionsById[sessionId]

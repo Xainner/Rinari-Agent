@@ -6,7 +6,7 @@
  * herramientas y proveedores siguen siendo del Engine Python.
  */
 
-import { app, protocol, BrowserWindow, ClipboardItem, Menu, Notification, clipboard, crashReporter, dialog, nativeImage, safeStorage, shell } from 'electron'
+import { app, protocol, BrowserWindow, ClipboardItem, Menu, Notification, clipboard, crashReporter, dialog, nativeImage, powerMonitor, powerSaveBlocker, safeStorage, shell } from 'electron'
 import { spawn } from 'node:child_process'
 import { statSync } from 'node:fs'
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -18,6 +18,7 @@ import { APP_USER_MODEL_ID, IS_NIGHTLY, NIGHTLY_USER_DATA_DIR, PRODUCT_NAME } fr
 import { listBackups, pickBackup, restoreBackup, stableExecutable } from './native/backToStable'
 import { OTHER_EXECUTABLE, isImageRunning } from './otherChannel'
 import { BrowserRegistry, type ContextEntry } from './browser/BrowserRegistry'
+import { HiddenWake } from './browser/hiddenWake'
 import { isHostChannelEvent, isNavigableUrl } from './browser/operations'
 import { loadPage } from './browser/loadPage'
 import { withTargetStates } from './browser/tabs'
@@ -26,9 +27,17 @@ import { ViewLayoutCoordinator } from './browser/ViewLayoutCoordinator'
 import { ENGINE_BROKER_CAPABILITY, NativeBrowserHost } from './browser/NativeBrowserHost'
 import { bundleFileName, createDiagnostics, logsDirFor } from './diagnostics'
 import { EngineCommandError, EngineSupervisor } from './engine/EngineSupervisor'
+import { EnginePool, EngineRoutes, LOCAL_ENGINE } from './engine/EnginePool'
 import { translateCommand } from './engine/translateCommand'
-import { EngineTargets, RemoteSetupError, enginesFile, type EnginesView } from './remote/engineTargets'
+import { EngineTargets, RemoteSetupError, enginesFile, type EngineTarget, type EnginesView } from './remote/engineTargets'
 import { RemoteFileError, createRemoteFiles, uploadLocalPaths } from './remote/remoteFiles'
+import { HostLink, type OutsideServer } from './remote/hostLink'
+import { HostFiles } from './remote/hostFiles'
+import { PcEnvironments, fetchEnvironments } from './remote/pcEnvironments'
+import { copySecret } from './remote/secretCopy'
+import { SignInRelay } from './remote/signInRelay'
+import { nodeSocket } from './engine/WebSocketTransport'
+import { PROTOCOL_NAME, type EnvironmentIdentity, type Hello } from '../shared/protocol'
 import { registerIpc, type HostServices } from './ipc/register'
 import { SenderRegistry, originOf } from './ipc/validateSender'
 import { canPush } from './ipc/pushGuard'
@@ -59,7 +68,7 @@ import {
   loadHostSettings,
   saveHostSettings,
 } from './native/hostSettings'
-import { PUSH, type EngineStatus, type HostSettings, type OpenRequest } from '../shared/contracts'
+import { PUSH, type EngineStatus, type HostSettings, type OpenRequest, type OutsideUse, type OutsideView } from '../shared/contracts'
 
 const DEV_SERVER = process.env.RINARI_DEV_SERVER_URL
 const isDev = Boolean(DEV_SERVER)
@@ -265,12 +274,78 @@ const engineTargets = new EngineTargets({
 const remoteFilesDir = join(app.getPath('userData'), 'remote-files')
 const remoteFiles = createRemoteFiles({ cacheDir: remoteFilesDir, fetch: (input, init) => fetch(input, init) })
 
-/** El servidor activo con su token, o `null` si la app usa el Engine de este equipo. */
-function activeRemote(): { id: string; server: string; token: string } | null {
-  if (!engine.remoteTarget()) return null
-  const target = engineTargets.target()
-  return target.kind === 'remote' ? { id: target.id, server: target.server, token: target.token } : null
+/**
+ * Las PCs que se ofrecen desde fuera a través de cada servidor emparejado
+ * (plan «Entornos», E3): una conexión más por PC, con el token del servidor.
+ */
+const pcEnvironments = new PcEnvironments()
+
+/** Con qué conectar el Engine `engineId` del grupo: este equipo, un servidor o una PC de un servidor. */
+function targetFor(engineId: string): EngineTarget | null {
+  const pc = pcEnvironments.view(engineId)
+  if (pc) {
+    const server = engineTargets.targetFor(pc.remote)
+    if (server?.kind !== 'remote') return null
+    return { ...server, id: engineId, name: pc.name, environment: pc.environment_id }
+  }
+  return engineTargets.targetFor(engineId)
 }
+
+/** El servidor de un Engine del grupo con su token (y la PC, si es una), o `null` con el de este equipo. */
+function remoteFor(
+  engineId: string | null | undefined,
+): { id: string; server: string; token: string; environment?: string } | null {
+  if (!engineId || engineId === LOCAL_ENGINE) return null
+  const target = targetFor(engineId)
+  return target?.kind === 'remote'
+    ? { id: target.id, server: target.server, token: target.token, environment: target.environment }
+    : null
+}
+
+/** Los servidores emparejados que se pueden conectar (su token se descifra). */
+function pairedRemoteIds(): string[] {
+  return engineTargets.remoteIds().filter((id) => engineTargets.targetFor(id) !== null)
+}
+
+/**
+ * Deja el grupo con los servidores emparejados y sus PCs. Una PC sin conexión
+ * entra sin conectar (se ve «sin conexión»); cuando la lista dice que volvió,
+ * se conecta. No se reintenta en bucle (D3).
+ */
+async function syncPool(): Promise<void> {
+  const pcs = pcEnvironments.views()
+  const online = new Set(pcs.filter((pc) => pc.state === 'online').map((pc) => pc.id))
+  const known = new Set(engines.ids())
+  await engines.sync([...pairedRemoteIds(), ...pcs.map((pc) => pc.id)], (id) => !pcEnvironments.view(id) || online.has(id))
+  for (const pc of pcs) {
+    if (!engines.has(pc.id)) continue
+    const supervisor = engines.get(pc.id)
+    const state = supervisor.status().state
+    if (online.has(pc.id) && (state === 'failed' || state === 'stopped') && known.has(pc.id)) {
+      void supervisor.start().catch(() => undefined)
+    }
+    // El renderer conoce las entradas nuevas por su estado.
+    send(PUSH.engineStatus, supervisor.status())
+  }
+}
+
+/** La lista de entornos de un servidor, al conectar con él. */
+async function refreshPcs(remoteId: string): Promise<void> {
+  const target = engineTargets.targetFor(remoteId)
+  if (target?.kind !== 'remote') return
+  try {
+    const list = await fetchEnvironments((input, init) => fetch(input, init), target.server, target.token)
+    if (pcEnvironments.apply(remoteId, list)) await syncPool()
+  } catch (error) {
+    diagnostics.log('warn', `environment ${remoteId}: could not read its environments (${error instanceof Error ? error.message : String(error)})`)
+  }
+}
+
+/**
+ * De qué entorno es cada conversación, aprobación y pregunta (plan
+ * «Entornos», E2): un comando o un archivo de una conversación va a su Engine.
+ */
+const engineRoutes = new EngineRoutes()
 
 function remoteError(error: unknown): unknown {
   if (error instanceof RemoteFileError || error instanceof RemoteSetupError) {
@@ -279,9 +354,46 @@ function remoteError(error: unknown): unknown {
   return error
 }
 
+/**
+ * El Engine de un servidor emparejado, en el grupo. Sus eventos y su estado
+ * van al renderer con su id; lo privado del broker de este equipo no aplica.
+ */
+function remoteEngine(id: string): EngineSupervisor {
+  return new EngineSupervisor({
+    id,
+    // Ya olvidado o con un token ilegible: la conexión falla y se dice.
+    target: () => targetFor(id) ?? { kind: 'remote', id, name: '', server: '', token: '' },
+    handshakeTimeoutMs: () => handshakeLimitMs(hostSettings),
+    onEvent: (event) => {
+      if (isHostChannelEvent(event)) return
+      const frame = event as { event?: unknown; payload?: unknown }
+      if (frame.event === 'environments.changed') {
+        // La lista del servidor cambió (una PC entró o salió): llega por
+        // cualquier conexión con él, también por la de una de sus PCs.
+        const remote = pcEnvironments.view(id)?.remote ?? id
+        if (pcEnvironments.apply(remote, frame.payload)) void syncPool()
+        return
+      }
+      engineRoutes.learnEvent(id, event)
+      signInRelay.engineEvent(id, event)
+      send(PUSH.engineEvent, { ...event, engine: id })
+    },
+    onStatus: (status: EngineStatus) => {
+      if (status.state === 'ready' || status.state === 'failed') {
+        diagnostics.log('info', `environment ${id}: ${status.state}${status.detail ? ` (${status.detail})` : ''}`)
+      }
+      // Al conectar con un servidor se lee su lista de PCs (E3).
+      if (status.state === 'ready' && !pcEnvironments.view(id)) void refreshPcs(id)
+      send(PUSH.engineStatus, status)
+    },
+    onStderr: (line) => diagnostics.engineStderr(line),
+  })
+}
+
 const engine = new EngineSupervisor({
-  // Con qué Engine trabajar: el de este equipo o el de un servidor emparejado.
-  target: () => engineTargets.target(),
+  id: LOCAL_ENGINE,
+  // El de este equipo. Los servidores emparejados tienen el suyo en el grupo.
+  target: () => ({ kind: 'local' }),
   // El plazo del saludo se adapta a lo que tardó la última vez (#70).
   handshakeTimeoutMs: () => handshakeLimitMs(hostSettings),
   // Registros detallados: el Engine también escribe sus avisos de detalle.
@@ -314,11 +426,33 @@ const engine = new EngineSupervisor({
       }
     }
     for (const tap of engineEventTaps) tap(event as unknown as Record<string, unknown>)
-    send(PUSH.engineEvent, event)
+    if (frame.event === 'environment.changed' && frame.payload) {
+      // Nombre nuevo o id renovado: lo que se registra fuera y la PC que no se lista.
+      const environment = frame.payload.environment as EnvironmentIdentity | undefined
+      if (environment && typeof environment.id === 'string') {
+        localEnvironment = environment
+        if (pcEnvironments.setOwn(environment.id)) void syncPool()
+      }
+    }
+    hostLink?.engineEvent(event as unknown as Record<string, unknown>)
+    engineRoutes.learnEvent(LOCAL_ENGINE, event)
+    send(PUSH.engineEvent, { ...event, engine: LOCAL_ENGINE })
   },
   onStatus: (status: EngineStatus) => {
     diagnostics.engineStatus(status)
     send(PUSH.engineStatus, status)
+    // «Usar este equipo desde fuera»: con cada conexión nueva se registra otra
+    // vez con su `hello`; caído, fuera se ve «sin conexión».
+    if (status.state === 'ready') {
+      localEnvironment = status.environment ?? null
+      if (pcEnvironments.setOwn(localEnvironment?.id ?? null)) void syncPool()
+      // Un Engine nuevo no sabe por qué servidor se ofrece este equipo.
+      hostDeclared = false
+      void declareHost(hostLink?.serverInfo() ?? null)
+      hostLink?.engineReady()
+    } else if (status.state !== 'starting' && status.state !== 'handshaking') {
+      hostLink?.engineDown()
+    }
     // Dejar de estar listo revoca el binding. Sin esto, reiniciar el Engine
     // sin cerrar la ventana dejaba `registered` en `true` para siempre y la
     // instancia nueva no se registraba nunca.
@@ -348,6 +482,200 @@ const engine = new EngineSupervisor({
   packaged: app.isPackaged,
 })
 
+/**
+ * Todos los Engines a la vez (plan «Entornos», E2): el de este equipo
+ * (`engine`, que conserva el navegador nativo, los procesos y el
+ * diagnóstico) y uno por servidor emparejado.
+ */
+const engines = new EnginePool((id) => (id === LOCAL_ENGINE ? engine : remoteEngine(id)))
+
+/**
+ * Iniciar sesión en un conector de otro entorno con el navegador de este
+ * equipo (plan «Entornos», E7c, D31): main escucha la vuelta y se la pasa.
+ */
+const signInRelay = new SignInRelay({
+  engine: (id) => engines.get(id),
+  openExternal: (url) => shell.openExternal(url),
+  log: (level, message) => diagnostics.log(level, message),
+})
+
+/**
+ * «Usar este equipo desde fuera» (plan «Entornos», E3): la conexión de salida
+ * de esta PC a su servidor. Apagada por defecto.
+ */
+let localEnvironment: EnvironmentIdentity | null = null
+const outsideUploadsDir = join(app.getPath('userData'), 'remote-uploads')
+const outsideLogPath = join(app.getPath('userData'), 'outside-use.json')
+const OUTSIDE_LOG_MAX = 200
+let outsideLog: OutsideUse[] = []
+let outsideLogTimer: NodeJS.Timeout | null = null
+let awakeBlocker: number | null = null
+
+/** El `hello` del Engine de este equipo con su identidad actual (también tras renovarla). */
+function localHello(): Hello | null {
+  const status = engine.status()
+  if (status.state !== 'ready' || status.protocol_version === null || status.engine_version === null) return null
+  return {
+    type: 'hello',
+    protocol: PROTOCOL_NAME,
+    protocol_version: status.protocol_version,
+    engine_version: status.engine_version,
+    capabilities: status.capabilities,
+    home_id: status.home_id,
+    environment: localEnvironment ?? status.environment ?? null,
+  }
+}
+
+const hostFiles = new HostFiles({
+  uploadsDir: outsideUploadsDir,
+  resolve: async (kind, params) => {
+    const call =
+      kind === 'artifact'
+        ? translateCommand('artifact_resolve', { uri: params.uri })
+        : translateCommand('workspace_file_resolve', {
+          session_id: params.session_id,
+          path: params.path,
+          turn_id: params.turn_id,
+        })
+    const resolved = (await engine.request(call.method, call.params)) as { path?: unknown; name?: unknown; mime?: unknown } | null
+    if (!resolved || typeof resolved.path !== 'string' || !resolved.path) {
+      throw new EngineCommandError('NOT_FOUND', 'Engine returned no file path')
+    }
+    return {
+      path: resolved.path,
+      name: typeof resolved.name === 'string' ? resolved.name : undefined,
+      mime: typeof resolved.mime === 'string' ? resolved.mime : undefined,
+    }
+  },
+})
+
+function loadOutsideLog(): void {
+  void readFile(outsideLogPath, 'utf8')
+    .then((text) => {
+      const parsed = JSON.parse(text) as unknown
+      if (Array.isArray(parsed)) outsideLog = (parsed as OutsideUse[]).filter((row) => row && typeof row.at === 'string').slice(0, OUTSIDE_LOG_MAX)
+    })
+    .catch(() => undefined)
+}
+
+function recordOutsideUse(entry: OutsideUse): void {
+  outsideLog = [entry, ...outsideLog].slice(0, OUTSIDE_LOG_MAX)
+  diagnostics.log('info', `outside: ${entry.kind} ${entry.window} (${entry.label})${entry.session_id ? ` session ${entry.session_id}` : ''}`)
+  if (outsideLogTimer) return
+  outsideLogTimer = setTimeout(() => {
+    outsideLogTimer = null
+    void writeFile(outsideLogPath, JSON.stringify(outsideLog), 'utf8').catch(() => undefined)
+  }, 1_000)
+  outsideLogTimer.unref?.()
+}
+
+function outsideView(): OutsideView {
+  const settings = engineTargets.outside()
+  return {
+    ...settings,
+    status: hostLink?.status() ?? { state: 'off', remote: null, windows: [], detail: null },
+    log: outsideLog.slice(0, 100),
+    keepingAwake: awakeBlocker !== null,
+    onBattery: app.isReady() ? powerMonitor.isOnBatteryPower() : false,
+  }
+}
+
+function pushOutside(): void {
+  send(PUSH.outsideChanged, outsideView())
+}
+
+/** Enchufada y ofrecida desde fuera, la PC no se suspende por inactividad (la pantalla sí se apaga). */
+function updateKeepAwake(): void {
+  const settings = engineTargets.outside()
+  const state = hostLink?.status().state ?? 'off'
+  const stopped = state === 'off' || state === 'duplicate' || state === 'removed' || state === 'unpaired'
+  const want = app.isReady() && settings.remote !== null && settings.keepAwake && !stopped && !powerMonitor.isOnBatteryPower()
+  if (want && awakeBlocker === null) {
+    awakeBlocker = powerSaveBlocker.start('prevent-app-suspension')
+  } else if (!want && awakeBlocker !== null) {
+    powerSaveBlocker.stop(awakeBlocker)
+    awakeBlocker = null
+  }
+}
+
+/** Ya se le dijo al Engine un servidor: al dejar de ofrecer el equipo se le quita. */
+let hostDeclared = false
+
+/**
+ * `host.declare` (plan «Entornos», E4): el Engine de este equipo sabe por qué
+ * servidor se ofrece, si está conectado y qué chats del dueño tiene. Así una
+ * conversación de esta app puede dejar algo en Telegram por ese servidor.
+ */
+async function declareHost(server: OutsideServer | null): Promise<void> {
+  if (!server && !hostDeclared) return
+  if (localHello()?.capabilities?.host_declaration_v1 !== true) return
+  try {
+    const errands = localHello()?.capabilities?.environment_errand_v1 === true
+    await engine.request('host.declare', {
+      kind: 'desktop',
+      server: server ? { name: server.name, online: server.online, channels: server.channels } : null,
+      browser: true,
+      // Adónde puede mandar un encargo (E6a): lo enruta ese servidor.
+      ...(errands ? { environments: server?.environments ?? [] } : {}),
+    })
+    hostDeclared = server !== null
+  } catch (error) {
+    diagnostics.log('warn', `outside: host.declare failed: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+const hostLink: HostLink | null = new HostLink({
+  socket: nodeSocket,
+  hello: () => localHello(),
+  request: (method, params) => engine.request(method, params),
+  renew: async () => {
+    const result = (await engine.request('environment.renew', {})) as { environment?: EnvironmentIdentity } | null
+    if (result?.environment) {
+      localEnvironment = result.environment
+      if (pcEnvironments.setOwn(result.environment.id)) void syncPool()
+    }
+    return localEnvironment
+  },
+  files: hostFiles,
+  onStatus: () => {
+    updateKeepAwake()
+    pushOutside()
+  },
+  onUse: (entry) => {
+    recordOutsideUse(entry)
+    pushOutside()
+  },
+  onServer: (server) => void declareHost(server),
+  log: (level, message) => diagnostics.log(level, message),
+})
+
+/**
+ * El servidor por el que este equipo entrega a los chats del dueño cuando no
+ * se ofrece (D11): el entorno activo si es un servidor; si no, el primero
+ * emparejado.
+ */
+function linkedTarget(): EngineTarget | null {
+  const view = engineTargets.view()
+  const id = view.remotes.some((remote) => remote.id === view.active) ? view.active : view.remotes[0]?.id
+  return id ? engineTargets.targetFor(id) : null
+}
+
+/**
+ * Lo que dice el ajuste: ofrecer este equipo por ese servidor. Sin ofrecerlo,
+ * con un servidor emparejado igual se vincula, para que «mándalo a Telegram»
+ * funcione (D11).
+ */
+function applyOutside(): void {
+  const settings = engineTargets.outside()
+  const offered = settings.remote ? engineTargets.targetFor(settings.remote) : null
+  const target = offered?.kind === 'remote' ? offered : linkedTarget()
+  if (target?.kind === 'remote') hostLink?.enable({ remote: target.id, server: target.server, token: target.token }, offered?.kind === 'remote')
+  else hostLink?.disable()
+  // El navegador sigue funcionando con la ventana oculta mientras se ofrezca (R10).
+  browserRegistry?.keepPainting(offered?.kind === 'remote')
+  updateKeepAwake()
+}
+
 const notifications = createNotifications({
   onActivate: (target) => send(PUSH.notificationActivated, target),
   onReply: (reply) => send(PUSH.notificationReplied, reply),
@@ -376,7 +704,8 @@ interface ResolvedFile {
 async function resolveWorkspaceFile(request: { session_id: string; path: string; turn_id?: string }): Promise<ResolvedFile> {
   // Con el Engine de un servidor, su Gateway sirve el archivo que el Engine
   // autoriza; se baja a una caché de este equipo y desde ahí se abre.
-  const remote = activeRemote()
+  const owner = engineRoutes.sessionOwner(request.session_id)
+  const remote = remoteFor(owner)
   if (remote) {
     try {
       return await remoteFiles.download(remote, request)
@@ -508,7 +837,7 @@ function retirePresentation(sessionId: string): void {
 function flowServices(): HostServices['flow'] {
   return {
     get: (scope) =>
-      engine.request('flow.get', {
+      engines.get((scope.session_id && engineRoutes.sessionOwner(scope.session_id)) || LOCAL_ENGINE).request('flow.get', {
         project_id: scope.project_id ?? null,
         session_id: scope.session_id ?? null,
         ...(scope.before ? { before: scope.before } : {}),
@@ -766,22 +1095,31 @@ function buildServices(): HostServices {
       // El renderer llama por nombre de comando; el Engine habla por método
       // del protocolo y con otras claves. Sin traducir, ninguna llamada de
       // dominio llegaría a su destino.
-      request: async (name, params) => {
+      request: async (name, params, engineId) => {
         const started = performance.now()
         try {
           const call = translateCommand(name, params ?? {})
-          const remote = activeRemote()
+          // Su entorno: el que nombra el renderer, o el de la conversación,
+          // aprobación o pregunta que lleva; sin nada de eso, este equipo.
+          const owner = engineId ?? engineRoutes.ownerOf(call.params) ?? engineRoutes.ownerOf(params) ?? LOCAL_ENGINE
+          const target = engines.get(owner)
+          if (engineId) engineRoutes.learnParams(owner, call.params)
+          const remote = remoteFor(owner)
           // Con un servidor, las rutas de este equipo (adjuntos, almas, la
           // fuente de una skill) se suben antes: su Engine no las vería.
           const engineParams =
             remote && call.params && typeof call.params === 'object'
-              ? await uploadLocalPaths(call.method, call.params as Record<string, unknown>, (path) =>
-                remoteFiles.upload(remote, path),
+              ? await uploadLocalPaths(
+                call.method,
+                call.params as Record<string, unknown>,
+                (path) => remoteFiles.upload(remote, path),
+                (path) => remoteFiles.discardDownload(path),
               ).catch((error: unknown) => {
                 throw remoteError(error)
               })
               : call.params
-          const result = await engine.request(call.method, engineParams)
+          const result = await target.request(call.method, engineParams)
+          engineRoutes.learnResult(owner, result)
           diagnostics.commandDone(name, performance.now() - started)
           return result
         } catch (error) {
@@ -805,37 +1143,65 @@ function buildServices(): HostServices {
       },
     },
     engines: {
-      list: () => engineTargets.view(),
+      list: () => ({ ...engineTargets.view(), pcs: pcEnvironments.views(), upload_limits: pcEnvironments.uploadLimits(), statuses: engines.statuses() }),
       pair: async (request) => {
+        let remote
         try {
-          return await engineTargets.pair(request)
+          remote = await engineTargets.pair(request)
         } catch (error) {
           throw remoteError(error)
         }
+        // Un entorno más en el grupo: se conecta ya, junto a los demás.
+        diagnostics.log('info', 'environment paired: connecting')
+        await syncPool()
+        applyOutside() // vinculado: ya puede entregar a sus chats (D11)
+        return remote
       },
       use: async (id) => {
         let view: EnginesView
         try {
-          view = engineTargets.use(id)
+          view = engineTargets.use(id, pcEnvironments.engineIds())
         } catch (error) {
           throw remoteError(error)
         }
-        // Otro Engine: se cierra la conexión actual y se abre la elegida.
-        diagnostics.log('info', `engine target changed: ${id === 'local' ? 'this computer' : 'server'}`)
-        await engine.restart().catch(() => undefined)
-        return view
+        // Solo el entorno propuesto para conversaciones nuevas: nadie se desconecta.
+        // Sin ofrecer el equipo, se entrega por el servidor activo (D11).
+        applyOutside()
+        return { ...view, pcs: pcEnvironments.views(), upload_limits: pcEnvironments.uploadLimits(), statuses: engines.statuses() }
       },
       forget: async (id) => {
-        const wasActive = engineTargets.view().active === id
         let view: EnginesView
         try {
           view = engineTargets.forget(id)
         } catch (error) {
           throw remoteError(error)
         }
-        if (wasActive) await engine.restart().catch(() => undefined)
-        return view
+        // Sus PCs se van con él, y deja de ofrecerse este equipo por él.
+        const pcs = pcEnvironments.views().filter((pc) => pc.remote === id).map((pc) => pc.id)
+        pcEnvironments.forgetRemote(id)
+        await syncPool()
+        for (const engineId of [id, ...pcs]) {
+          engineRoutes.forget(engineId)
+          signInRelay.forget(engineId)
+        }
+        applyOutside()
+        return { ...view, pcs: pcEnvironments.views(), upload_limits: pcEnvironments.uploadLimits(), statuses: engines.statuses() }
       },
+      outside: () => outsideView(),
+      setOutside: async (patch) => {
+        try {
+          engineTargets.setOutside(patch)
+        } catch (error) {
+          throw remoteError(error)
+        }
+        diagnostics.log('info', `outside: ${engineTargets.outside().remote ? 'offered' : 'off'}`)
+        applyOutside()
+        return outsideView()
+      },
+      // La clave pública sale del hello del destino, nunca de la ventana (D30).
+      copySecret: (request) => copySecret(engines, request),
+      signInRelayStart: (request) => signInRelay.start(request),
+      signInRelayCancel: (request) => signInRelay.cancel(request),
     },
     dialog: createDialogs(getWindow),
     opener: createOpener(),
@@ -939,10 +1305,8 @@ function buildServices(): HostServices {
       openFolder: async (place) => {
         // Solo lugares conocidos: la carpeta de Rinari, los registros de la
         // app o el RINARI.md global (que se crea vacío si no existe).
-        // Con un servidor, su carpeta de Rinari y su RINARI.md están allí.
-        if (place !== 'logs' && activeRemote()) {
-          throw new EngineCommandError('REMOTE_LOCAL_ONLY', 'That folder is on the server, not on this computer')
-        }
+        // Siempre las de este equipo: las de un servidor están allí (el
+        // renderer no las ofrece para un entorno remoto).
         const home = rinariHome()
         if (place === 'logs') {
           const failure = await shell.openPath(logsDirFor(app.getPath('userData')))
@@ -1074,7 +1438,12 @@ const quitCoordinator = new QuitCoordinator({
   },
   async shutdown() {
     await askAboutPersistentProcesses()
-    await engine.shutdown()
+    // Fuera se ve «sin conexión» antes de que se vaya el Engine.
+    hostLink?.disable()
+    signInRelay.closeAll()
+    if (awakeBlocker !== null) powerSaveBlocker.stop(awakeBlocker)
+    awakeBlocker = null
+    await engines.shutdownAll()
   },
   commit(reason) {
     // La ventana se va antes que los canales: viva, seguía pidiendo, y cada
@@ -1106,7 +1475,15 @@ const quitCoordinator = new QuitCoordinator({
 })
 
 const updates = createUpdates({
-  requestApply: (confirmed) => quitCoordinator.requestQuit('update', { confirmed }),
+  requestApply: async (confirmed) => {
+    // Un turno pedido desde fuera termina antes de reiniciar (plan «Entornos», §10).
+    if (hostLink.outsideTurns() > 0) {
+      updates.waiting(updates.waitsOutsideText())
+      await hostLink.outsideTurnsDone()
+      updates.waiting(null)
+    }
+    return quitCoordinator.requestQuit('update', { confirmed })
+  },
   onState: (state) => send(PUSH.updateState, state),
   text: currentHostText,
 })
@@ -1213,8 +1590,10 @@ function openWindow(): void {
     const size = mainWindow?.getContentBounds() ?? { width: 0, height: 0 }
     return { width: size.width, height: size.height }
   })
+  const hiddenWake = new HiddenWake(mainWindow)
   browserRegistry = new BrowserRegistry({
     window: mainWindow,
+    onPageNeedsFrame: () => hiddenWake.wake(),
     onEvent: (event) =>
       browserHost?.notify(event.kind, event.contextId, event.targetId, event.detail),
     onInput: (context, entry, kind) => browserHost?.ownerInput(context, entry, kind),
@@ -1234,6 +1613,7 @@ function openWindow(): void {
       return true
     },
   })
+  browserRegistry.keepPainting(engineTargets.outside().remote !== null)
   browserHost = new NativeBrowserHost({
     registry: browserRegistry,
     request: (method, params) => engine.request(method, params),
@@ -1646,6 +2026,21 @@ if (!app.requestSingleInstanceLock({ handoff: launchRequest, update: launchUpdat
     void rm(remoteFilesDir, { recursive: true, force: true }).catch(() => undefined)
     void engine.start().catch(() => {
       // El estado «failed» llega al renderer, que muestra el error y reintenta.
+    })
+    // Los servidores emparejados, a la vez (plan «Entornos», E2).
+    void syncPool()
+    // «Usar este equipo desde fuera» (E3): se registra cuando el Engine esté listo.
+    loadOutsideLog()
+    applyOutside()
+    void hostFiles.cleanup()
+    setInterval(() => void hostFiles.cleanup(), 60 * 60 * 1000).unref()
+    powerMonitor.on('on-ac', () => {
+      updateKeepAwake()
+      pushOutside()
+    })
+    powerMonitor.on('on-battery', () => {
+      updateKeepAwake()
+      pushOutside()
     })
     openWindow()
     if (launchUpdate) void runRequestedUpdate(updates)

@@ -20,7 +20,7 @@
 
 import type { AttentionIndicators } from '../../electron/shared/indicators'
 import type { EngineBackedCommand } from './commands.generated'
-import type { BackgroundPatch, BackgroundSettings, HostSettings, HostSettingsPatch, ReviewExportRequest, DiagnosticsExportResult, DiagnosticsPreview, EnginesView, FlowScopeRequest, OpenJsonRequest, OpenJsonResult, PairServerRequest, RemoteEngine, SaveJsonRequest, SaveJsonResult, WorkspaceMedia } from '../../electron/shared/contracts'
+import type { BackgroundPatch, BackgroundSettings, HostSettings, HostSettingsPatch, ReviewExportRequest, DiagnosticsExportResult, DiagnosticsPreview, EnginesView, FlowScopeRequest, OutsidePatch, OutsideView, OpenJsonRequest, OpenJsonResult, PairServerRequest, RemoteEngine, SaveJsonRequest, SaveJsonResult, SecretCopyRequest, SecretCopyResult, SignInRelayRequest, SignInRelayStart, WorkspaceMedia } from '../../electron/shared/contracts'
 import type { FlowResult } from '../types/protocol.generated'
 import type { EngineStatus } from './engineStatus'
 import type { Language } from '../types'
@@ -50,6 +50,13 @@ export interface EngineEventMessage {
   event: string
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   payload: Record<string, any>
+  /** De qué entorno viene (plan «Entornos», E2): `local` o el id del servidor. */
+  engine?: string
+}
+
+/** A qué entorno va una llamada; sin `engine`, el de su conversación o el de contexto. */
+export interface CommandOptions {
+  engine?: string
 }
 
 /** Handoff de `rinari desktop [ruta] [--session id]`. */
@@ -137,7 +144,7 @@ export interface DesktopBridge {
    * tienen su propia sección, porque tratarlos como si lo fueran es
    * exactamente lo que rompía el host nuevo.
    */
-  command<T>(name: EngineBackedCommand, args?: Record<string, unknown>): Promise<T>
+  command<T>(name: EngineBackedCommand, args?: Record<string, unknown>, options?: CommandOptions): Promise<T>
 
   /**
    * Ciclo de vida del proceso del Engine. Es del host: no viaja por el
@@ -151,14 +158,27 @@ export interface DesktopBridge {
   }
 
   /**
-   * «Conectar a mi servidor»: con qué Engine trabaja la app, uno a la vez.
-   * `use` y `forget` reconectan; el token de cada servidor nunca llega aquí.
+   * Los entornos: este equipo y cada servidor emparejado, todos a la vez
+   * (plan «Entornos», E2). `use` elige el propuesto para conversaciones
+   * nuevas; `forget` saca uno. El token de cada servidor nunca llega aquí.
    */
   engines: {
     list(): Promise<EnginesView>
     pair(request: PairServerRequest): Promise<RemoteEngine>
     use(id: string): Promise<EnginesView>
     forget(id: string): Promise<EnginesView>
+    /** «Usar este equipo desde fuera» (E3): por qué servidor, despierto y el registro. */
+    outside(): Promise<OutsideView>
+    setOutside(patch: OutsidePatch): Promise<OutsideView>
+    onOutside(callback: (view: OutsideView) => void): Promise<Unsubscribe>
+    /**
+     * Tu biblioteca (E7c, D30): la clave de un proveedor o conector pasa
+     * sellada de un entorno a otro. Aquí solo vuelve qué se llenó.
+     */
+    copySecret(request: SecretCopyRequest): Promise<SecretCopyResult>
+    /** Iniciar sesión en un conector de otro entorno con el navegador de este equipo (D31). */
+    signInRelayStart(request: SignInRelayRequest): Promise<SignInRelayStart>
+    signInRelayCancel(request: SignInRelayRequest): Promise<void>
   }
 
   handoff: {
@@ -246,6 +266,11 @@ export interface DesktopBridge {
      * cambiar de servidor, una reconexión o un Engine que se cae.
      */
     onEngineStatus(callback: (status: EngineStatus) => void): Promise<Unsubscribe>
+    /**
+     * El estado de cualquier Engine del grupo (este equipo y cada servidor),
+     * con su `engine`. `onEngineStatus` solo da el de este equipo.
+     */
+    onEnvironmentStatus(callback: (status: EngineStatus) => void): Promise<Unsubscribe>
     /** Acción del menú nativo, por id. */
     onMenuAction(callback: (action: string) => void): Promise<Unsubscribe>
     /** Una segunda instancia entregó un proyecto/sesión. */

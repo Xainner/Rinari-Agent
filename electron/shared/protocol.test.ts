@@ -32,6 +32,15 @@ describe('handshake', () => {
     expect(without.ok && without.hello.home_id).toBeNull()
   })
 
+  it('conserva la identidad del entorno con su clave pública (D1)', () => {
+    const parsed = parseHello(
+      helloValue({ environment: { id: 'env-1', name: 'PC de casa', name_set: true, public_key: 'x25519:abc', extra: 1 } }),
+    )
+    expect(parsed.ok && parsed.hello.environment).toEqual({ id: 'env-1', name: 'PC de casa', name_set: true, public_key: 'x25519:abc' })
+    const old = parseHello(helloValue({ environment: { id: 'env-1', name: 'PC' } }))
+    expect(old.ok && old.hello.environment).toEqual({ id: 'env-1', name: 'PC', name_set: false })
+  })
+
   it('rechaza otro protocolo', () => {
     const parsed = parseHello(helloValue({ protocol: 'otro-engine' }))
     expect(parsed.ok).toBe(false)

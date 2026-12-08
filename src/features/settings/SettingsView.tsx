@@ -1,3 +1,4 @@
+import { useLayoutEffect } from 'react'
 import VisionSettings from '../../components/settings/VisionSettings'
 import ContextSettings from '../../components/settings/ContextSettings'
 import { useI18n } from '../../i18n'
@@ -26,7 +27,11 @@ import DictationSettings from '../dictation/DictationSettings'
 import NotificationSettings from '../../components/settings/NotificationSettings'
 import BrowserSettings from '../../components/settings/BrowserSettings'
 import ServerSettings from '../remote/ServerSettings'
+import LibrarySettings from '../library/LibrarySettings'
 import { ZoneBoundary } from '../../components/ZoneBoundary'
+import { contextEngine } from '../../platform/environments'
+import { useEnvironments } from '../../stores/environments'
+import { ENVIRONMENT_SECTIONS, SettingsEnvironmentPicker } from '../environments/SettingsEnvironmentPicker'
 
 /** Vista de ajustes: shell + sección activa. Terminal llega en Fase 10. */
 export default function SettingsView({
@@ -52,10 +57,21 @@ export default function SettingsView({
   const goBackToWork = useUIStore((s) => s.goBackToWork)
   const setLang = useUIStore((s) => s.setLang)
   const setSection = useUIStore((s) => s.setSettingsSection)
+  const settingsEngine = useEnvironments((s) => s.settingsEngine)
+  const perEnvironment = ENVIRONMENT_SECTIONS.has(section)
+
+  // Plan «Entornos» (E2): lo del Engine se edita en un entorno a la vez. Se
+  // abre en el de la conversación de la que se viene y se suelta al salir.
+  useLayoutEffect(() => {
+    useEnvironments.getState().setSettingsEngine(contextEngine())
+    return () => useEnvironments.getState().setSettingsEngine(null)
+  }, [])
 
   return (
     <SettingsShell onBack={goBackToWork}>
-      <ZoneBoundary zone="settings" key={section}>
+      {perEnvironment && <SettingsEnvironmentPicker />}
+      {/* Otro entorno vuelve a montar la sección: lee lo de ese entorno. */}
+      <ZoneBoundary zone="settings" key={perEnvironment ? `${section}:${settingsEngine ?? 'local'}` : section}>
       {section === 'general' && (
         <GeneralSettings language={lang} onLanguageChange={(next) => setLang(next)} />
       )}
@@ -98,10 +114,11 @@ export default function SettingsView({
       )}
       {section === 'terminal' && <TerminalView />}
       {section === 'servers' && <ServerSettings />}
+      {section === 'library' && <LibrarySettings />}
       {section === 'advanced' && <AdvancedSettings models={models} providers={providers} activeSessionId={activeSessionId} />}
       {section === 'about' && <AboutSettings version={appVersion} />}
       {/* Solo lo que aún no tiene página: Dictado, Notificaciones y Navegador ya la tienen. */}
-      {!['presence', 'context', 'memory', 'vision', 'general', 'shortcuts', 'appearance', 'providers', 'models', 'agents', 'soul', 'skills', 'mcp', 'plugins', 'tools', 'profiles', 'terminal', 'dictation', 'notifications', 'browser', 'advanced', 'servers', 'about'].includes(section) && (
+      {!['presence', 'context', 'memory', 'vision', 'general', 'shortcuts', 'appearance', 'providers', 'models', 'agents', 'soul', 'skills', 'mcp', 'plugins', 'tools', 'profiles', 'terminal', 'dictation', 'notifications', 'browser', 'advanced', 'servers', 'library', 'about'].includes(section) && (
         <SoonSettings />
       )}
       </ZoneBoundary>

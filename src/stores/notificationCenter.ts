@@ -82,6 +82,8 @@ interface NotificationCenterState {
   push: (item: Omit<CenterNotification, 'id' | 'at' | 'read'> & { id?: string; at?: number }) => void
   /** Con `profileId`, solo los que se ven en ese perfil (los de otro siguen sin leer allí). */
   markRead: (module?: NotificationModule, profileId?: string | null) => void
+  /** Los avisos de una conversación, cuando se lee en cualquier ventana (E5, D15). */
+  markSessionRead: (sessionId: string) => void
   dismiss: (id: string) => void
   clear: (module?: NotificationModule, profileId?: string | null) => void
 }
@@ -103,6 +105,15 @@ export const useNotificationCenter = create<NotificationCenterState>((set) => ({
     set((state) => {
       const items = state.items.map((item) => (
         (!module || item.module === module) && (profileId === undefined || visibleIn(item, profileId)) ? { ...item, read: true } : item
+      ))
+      save(items)
+      return { items }
+    }),
+  markSessionRead: (sessionId) =>
+    set((state) => {
+      if (!state.items.some((item) => !item.read && item.target?.kind === 'session' && item.target.sessionId === sessionId)) return state
+      const items = state.items.map((item) => (
+        item.target?.kind === 'session' && item.target.sessionId === sessionId ? { ...item, read: true } : item
       ))
       save(items)
       return { items }

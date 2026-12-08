@@ -7,6 +7,8 @@
  * tipado de TypeScript no valida nada en tiempo de ejecución—.
  */
 
+import type { EnvironmentIdentity } from './protocol'
+
 /** Canales petición/respuesta del renderer de confianza hacia el main. */
 export const CHANNEL = {
   engineStatus: 'rinari:engine.status',
@@ -18,6 +20,13 @@ export const CHANNEL = {
   enginesPair: 'rinari:engines.pair',
   enginesUse: 'rinari:engines.use',
   enginesForget: 'rinari:engines.forget',
+  /** «Usar este equipo desde fuera» (E3): por qué servidor, mantener despierto y el registro. */
+  enginesOutsideGet: 'rinari:engines.outside.get',
+  enginesOutsideSet: 'rinari:engines.outside.set',
+  /** Tu biblioteca (E7c): una clave sellada de un entorno a otro y el relevo del inicio de sesión. */
+  enginesCopySecret: 'rinari:engines.copySecret',
+  enginesSignInRelayStart: 'rinari:engines.signInRelay.start',
+  enginesSignInRelayCancel: 'rinari:engines.signInRelay.cancel',
   /** Despachador de dominio: método de la allowlist + parámetros. */
   command: 'rinari:command',
   windowMinimize: 'rinari:window.minimize',
@@ -125,6 +134,8 @@ export const PUSH = {
   browserShortcut: 'rinari:push.browserShortcut',
   /** Progreso y estados del updater Electron; nunca contiene rutas ni tokens. */
   updateState: 'rinari:push.updateState',
+  /** «Usar este equipo desde fuera»: estado de la conexión, ventanas y registro (E3). */
+  outsideChanged: 'rinari:push.outside',
 } as const
 
 export type RequestChannel = (typeof CHANNEL)[keyof typeof CHANNEL]
@@ -154,8 +165,15 @@ export interface EngineStatus {
   capabilities: Record<string, boolean>
   /** Del hello: espacia por home el estado de presentación por sesión. */
   home_id: string | null
-  /** El servidor cuando la app trabaja con el Engine de un Gateway; `null` en este equipo. */
+  /** El servidor cuando este Engine es el de un Gateway; `null` en este equipo. */
   remote?: { id: string; name: string; server: string } | null
+  /**
+   * De qué Engine es este estado (plan «Entornos», E2): `local` o el id del
+   * servidor emparejado. La app trabaja con todos a la vez.
+   */
+  engine?: string
+  /** El entorno que dijo su `hello`: id, nombre y si el dueño se lo puso. */
+  environment?: EnvironmentIdentity | null
   /**
    * La conexión con la que se llegó a `ready`: cambia con cada arranque,
    * reinicio, cambio de servidor o reconexión. El renderer recarga sesiones,
@@ -174,10 +192,135 @@ export interface RemoteEngine {
   paired_at: string
 }
 
+/**
+ * Una PC que se ofrece desde fuera a través de un servidor emparejado (E3).
+ * `id` es su lugar en el grupo de Engines; `remote`, el servidor por el que llega.
+ */
+export interface PcEnvironmentView {
+  id: string
+  remote: string
+  environment_id: string
+  name: string
+  state: 'online' | 'offline'
+  engine_version: string | null
+  /** Última vez que se vio conectada, en segundos epoch. */
+  last_seen: number | null
+}
+
 /** Con qué Engine trabaja la app: `active` es `local` o el id de un servidor. */
 export interface EnginesView {
+  /** El entorno propuesto para una conversación nueva (`local` o un servidor). */
   active: string
   remotes: RemoteEngine[]
+  /** Las PCs de esos servidores que se ofrecen desde fuera (E3). */
+  pcs?: PcEnvironmentView[]
+  /**
+   * El límite de subida de cada servidor emparejado, en bytes, de su lista de
+   * entornos (E6b): vale para él y para las PCs a las que se llega por él.
+   */
+  upload_limits?: Record<string, number>
+  /** El estado de cada Engine del grupo, el de este equipo incluido (E2). */
+  statuses?: EngineStatus[]
+}
+
+/** La conexión de salida de este equipo hacia su servidor (E3). */
+export type OutsideState =
+  | 'off'
+  | 'waiting-engine'
+  | 'connecting'
+  | 'online'
+  | 'retrying'
+  | 'duplicate'
+  | 'removed'
+  | 'unpaired'
+
+/** Una ventana de fuera que usa este equipo ahora. */
+export interface OutsideWindow {
+  id: string
+  label: string
+  /** desktop, mobile, web, telegram… */
+  window: string
+}
+
+export interface OutsideLinkStatus {
+  state: OutsideState
+  /** El servidor emparejado por el que se ofrece este equipo. */
+  remote: string | null
+  windows: OutsideWindow[]
+  /** Por qué no está conectado, con un código delante (`DUPLICATE_ENVIRONMENT: …`). */
+  detail: string | null
+}
+
+/** Una línea del registro de lo hecho desde fuera. */
+export interface OutsideUse {
+  at: string
+  kind: 'opened' | 'closed' | 'message'
+  label: string
+  window: string
+  session_id?: string
+}
+
+/** Lo que guarda este equipo de «Usar este equipo desde fuera»; apagado por defecto. */
+export interface OutsideSettings {
+  /** El servidor emparejado por el que se ofrece; `null` = apagado. */
+  remote: string | null
+  /** Enchufado, evita que se suspenda por inactividad (encendido por defecto). */
+  keepAwake: boolean
+}
+
+export interface OutsideView extends OutsideSettings {
+  status: OutsideLinkStatus
+  /** Lo último hecho desde fuera, lo más reciente primero. */
+  log: OutsideUse[]
+  /** Ahora mismo se evita la suspensión (encendido, conectado y enchufado). */
+  keepingAwake: boolean
+  onBattery: boolean
+}
+
+export interface OutsidePatch {
+  remote?: string | null
+  keepAwake?: boolean
+}
+
+/**
+ * Copiar una clave de un entorno a otro (plan «Entornos», E7c, D30). Main la
+ * pide sellada al de origen y se la entrega al destino: ni la clave ni el
+ * sobre vuelven aquí.
+ */
+export interface SecretCopyRequest {
+  /** El Engine que tiene la clave y el que la recibe (ids del grupo). */
+  from: string
+  to: string
+  kind: 'provider' | 'mcp_remote'
+  /** La clave de biblioteca del proveedor o el nombre del conector. */
+  key: string
+}
+
+export interface SecretCopyResult {
+  kind: 'provider' | 'mcp_remote'
+  key: string
+  /** Lo que se llenó allí (`api_key`, `auth-token`, `header-x-api-key`…). */
+  filled: string[]
+}
+
+/**
+ * Iniciar sesión en un conector de otro equipo con el navegador de este
+ * (E7c, D31): main escucha aquí la vuelta del navegador y se la pasa a ese Engine.
+ */
+export interface SignInRelayRequest {
+  engine: string
+  name: string
+}
+
+/** Lo que dijo `mcp.auth.start` de ese Engine, con el navegador abierto aquí. */
+export interface SignInRelayStart {
+  name: string
+  flow_id: string
+  authorize_url: string
+  redirect_uri: string
+  browser_opened: boolean
+  client?: string
+  expires_at?: string
 }
 
 /** Emparejar: el enlace del panel o la dirección y el código. */

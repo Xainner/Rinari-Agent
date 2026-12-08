@@ -40,8 +40,14 @@ import {
   type DiagnosticsPreview,
   type EngineStatus,
   type EnginesView,
+  type OutsidePatch,
+  type OutsideView,
   type PairServerRequest,
   type RemoteEngine,
+  type SecretCopyRequest,
+  type SecretCopyResult,
+  type SignInRelayRequest,
+  type SignInRelayStart,
   type NotificationSupport,
   type NotificationReply,
   type NotificationTarget,
@@ -161,14 +167,20 @@ const api = {
     pair: (request: PairServerRequest) => call<RemoteEngine>(CHANNEL.enginesPair, request),
     use: (id: string) => call<EnginesView>(CHANNEL.enginesUse, id),
     forget: (id: string) => call<EnginesView>(CHANNEL.enginesForget, id),
+    outside: () => call<OutsideView>(CHANNEL.enginesOutsideGet),
+    setOutside: (patch: OutsidePatch) => call<OutsideView>(CHANNEL.enginesOutsideSet, patch),
+    copySecret: (request: SecretCopyRequest) => call<SecretCopyResult>(CHANNEL.enginesCopySecret, request),
+    signInRelayStart: (request: SignInRelayRequest) => call<SignInRelayStart>(CHANNEL.enginesSignInRelayStart, request),
+    signInRelayCancel: (request: SignInRelayRequest) => call<void>(CHANNEL.enginesSignInRelayCancel, request),
+    onOutside: (callback: (view: OutsideView) => void) => subscribe<OutsideView>(PUSH.outsideChanged, callback),
   },
 
   /**
    * Comando de dominio. El nombre se valida contra la allowlist **en el main**;
    * aquí no se filtra para no mantener dos listas que puedan divergir.
    */
-  command: <T>(name: string, params?: Record<string, unknown>) =>
-    call<T>(CHANNEL.command, name, params),
+  command: <T>(name: string, params?: Record<string, unknown>, engine?: string) =>
+    call<T>(CHANNEL.command, name, params, engine),
 
   window: {
     minimize: () => call<void>(CHANNEL.windowMinimize),

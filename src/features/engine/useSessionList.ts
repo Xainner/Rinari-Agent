@@ -1,3 +1,4 @@
+import { rememberReadMarks } from '../notifications/readMarks'
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch } from 'react'
 import { useBranchNoticeStore } from '../../stores/branchNotice'
 import { toast } from 'sonner'
@@ -24,6 +25,8 @@ import type { TimelineAction } from '../activity/turnTimelineReducer'
 import { isPresenceSession, isSessionHidden, partitionSessions } from './sessionVisibility'
 import { usePresenceStore } from '../../stores/presence'
 import { useTitleMotionStore } from '../../stores/titleMotion'
+import { useEnvironments } from '../../stores/environments'
+import { LOCAL_ENGINE, engineOfSession } from '../../platform/environments'
 
 /** The title each conversation was last renamed to by the Engine (`session.renamed`). */
 const renamedTitles = new Map<string, string>()
@@ -107,6 +110,8 @@ export function useSessionList(options: {
   const { dispatch, engineReady, timelineEnabled, engineGeneration = 0 } = options
   /** Filas conocidas por id, en cualquier estado. Una consulta de recientes actualiza pero no borra. */
   const [sessionsById, setSessionsById] = useState<Record<string, SessionSummary>>({})
+  const sessionsByIdRef = useRef(sessionsById)
+  sessionsByIdRef.current = sessionsById
   /** Orden del último listado (visibles), tal como lo devolvió el Engine. */
   const [recentSessionIds, setRecentSessionIds] = useState<string[]>([])
   const [activeSession, setActiveSession] = useState<string>('')
@@ -127,6 +132,8 @@ export function useSessionList(options: {
   const refreshSeq = useRef(0)
   /** Estado autoritativo de hidratación por sesión. Vacío no significa cargado. */
   const [historyPhases, setHistoryPhases] = useState<Record<string, HistoryPhase>>({})
+  const historyPhasesRef = useRef(historyPhases)
+  historyPhasesRef.current = historyPhases
   /** Cargas de historial en vuelo, compartidas entre callers. */
   const historyInFlight = useRef(new Map<string, Promise<void>>())
   const historyRequests = useRef(new Map<string, symbol>())
@@ -176,13 +183,29 @@ export function useSessionList(options: {
     setActiveSession(id)
   }, [])
 
-  const sessions = useMemo(
-    () =>
-      recentSessionIds
-        .map((id) => sessionsById[id])
-        .filter((row): row is SessionSummary => Boolean(row) && !isSessionHidden(row) && !isPresenceSession(row)),
-    [recentSessionIds, sessionsById],
+  /**
+   * Los entornos conectados (plan «Entornos», E2), como clave estable. Este
+   * equipo cuenta siempre: su estado lo lleva `engineReady`.
+   */
+  const onlineKey = useEnvironments((state) =>
+    state.environments
+      .filter((item) => item.engine === LOCAL_ENGINE || item.state === 'ready')
+      .map((item) => item.engine)
+      .join('|'),
   )
+  const onlineEngines = useMemo(() => onlineKey.split('|').filter(Boolean), [onlineKey])
+  const onlineRef = useRef(onlineEngines)
+  onlineRef.current = onlineEngines
+
+  const sessions = useMemo(() => {
+    const online = new Set(onlineEngines)
+    return recentSessionIds
+      .map((id) => sessionsById[id])
+      .filter((row): row is SessionSummary => Boolean(row) && !isSessionHidden(row) && !isPresenceSession(row))
+      // Un entorno sin conexión se ve atenuado y sin sus conversaciones; la
+      // que está abierta se queda donde está.
+      .filter((row) => online.has(row.engine ?? LOCAL_ENGINE) || row.id === activeSession)
+  }, [recentSessionIds, sessionsById, onlineEngines, activeSession])
 
   // Sessions learnt while a listing was in flight (created, opened): that
   // listing may predate them, so it cannot prove they are gone.
@@ -194,6 +217,8 @@ export function useSessionList(options: {
     // se recuerda aparte: session.list no la trae, y no por eso se fue.
     const agents = rows.filter((row) => row.agent_id).map((row) => row.id)
     if (agents.length > 0) useAgencyStore.getState().markAgentRows(agents)
+    // Las marcas de lectura de su Engine (E5), si las lleva.
+    rememberReadMarks(rows)
     setSessionsById((current) => {
       let changed = false
       const next = { ...current }
@@ -227,13 +252,20 @@ export function useSessionList(options: {
     })
   }), [])
 
-  const forgetMissing = useCallback((rows: SessionSummary[], seq: number) => {
+  /** `complete`: los entornos cuya lista llegó entera; solo en ellos lo que falta ya no está. */
+  const forgetMissing = useCallback((rows: SessionSummary[], seq: number, complete: readonly string[]) => {
     const present = new Set(rows.map((row) => row.id))
+    const authoritative = new Set(complete)
     setSessionsById((current) => {
       const stale = Object.keys(current).filter(
         // Las de la Agency no están en session.list: su fila (modelo, título) se queda.
         // Presencia tampoco está en session.list.
-        (id) => !present.has(id) && (learntDuring.current.get(id) ?? 0) < seq && !isAgencySession(id) && !isPresenceSession(current[id]),
+        (id) =>
+          !present.has(id) &&
+          authoritative.has(current[id]?.engine ?? LOCAL_ENGINE) &&
+          (learntDuring.current.get(id) ?? 0) < seq &&
+          !isAgencySession(id) &&
+          !isPresenceSession(current[id]),
       )
       if (stale.length === 0) return current
       const next = { ...current }
@@ -257,12 +289,17 @@ export function useSessionList(options: {
   const refreshSessions = useCallback(async (): Promise<void> => {
     const seq = ++refreshSeq.current
     try {
-      const result = await engineApi.sessions(undefined, true, undefined, undefined, SESSION_LIST_LIMIT)
+      // Todos los entornos conectados a la vez (E2): una sola lista.
+      const result = await engineApi.sessionsEverywhere(onlineRef.current, SESSION_LIST_LIMIT)
       if (refreshSeq.current !== seq) return
+      // El de este equipo es el que manda: si falla, se dice como siempre. Uno
+      // de un servidor que falla se queda atenuado en su sitio.
+      const localFailure = result.failed.find((item) => item.engine === LOCAL_ENGINE)
+      if (localFailure) throw localFailure.error
       // A complete list (under the limit) is authoritative: a session missing
       // from it was deleted —from here or with the Engine command— and its
       // cached row must go, or Boards kept its pane as if it still existed.
-      if (result.sessions.length < SESSION_LIST_LIMIT) forgetMissing(result.sessions, seq)
+      forgetMissing(result.sessions, seq, result.complete)
       // El engine expone estados de runtime (active/interrupted/stopped): solo
       // closed/archived se ocultan. Filtrar por `active` hacía que una sesión
       // interrumpida (p. ej. timeout de provider) desapareciera del sidebar al
@@ -283,6 +320,8 @@ export function useSessionList(options: {
       setSessionsError(null)
       setActiveSession((current) => {
         if (current !== '' && normalized.some((s) => s.id === current)) return current
+        // Una conversación de un entorno que no respondió esta vez sigue abierta.
+        if (current !== '' && result.failed.some((item) => item.engine === sessionsByIdRef.current[current]?.engine)) return current
         // Rinari Agency: sus chats y puestos no están en `session.list`; quien
         // escribe en el chat de un agente sigue en él.
         if (current !== '' && isAgencySession(current)) return current
@@ -303,8 +342,28 @@ export function useSessionList(options: {
     }
   }, [forgetMissing, rememberRows])
 
+  // Un entorno que conecta o se va (E2): la lista unida se vuelve a pedir.
+  // El primer valor no: el arranque ya pide la lista (afterEngineReady).
+  const onlineSeen = useRef(onlineKey)
+  useEffect(() => {
+    if (onlineSeen.current === onlineKey) return
+    onlineSeen.current = onlineKey
+    if (engineReady) void refreshSessions()
+  }, [onlineKey, engineReady, refreshSessions])
+
+  /**
+   * `last_active_at` de cada conversación cuando se leyó su historial: si la
+   * lista trae otro al volver a abrirla, pasó algo mientras no se miraba
+   * (otra ventana, un canal, un corte) y se relee (plan «Entornos», sección 9).
+   */
+  const historyMark = useRef(new Map<string, string>())
+
+  /**
+   * Lee una página del historial. `quiet` relee una conversación que ya se ve
+   * sin cambiarla por el esqueleto de carga, y si falla deja lo que había.
+   */
   const loadSessionHistory = useCallback(
-    (id: string): Promise<void> => {
+    (id: string, options: { quiet?: boolean } = {}): Promise<void> => {
       if (!id) return Promise.resolve()
       if (historyLoaded.current.has(id)) return historyInFlight.current.get(id) ?? Promise.resolve()
       historyLoaded.current.add(id)
@@ -312,7 +371,8 @@ export function useSessionList(options: {
       const request = Symbol(id)
       historyRequests.current.set(id, request)
       const isCurrent = () => generationRef.current === generation && historyRequests.current.get(id) === request
-      setHistoryPhases((prev) => ({ ...prev, [id]: 'loading' }))
+      const quiet = options.quiet === true
+      if (!quiet) setHistoryPhases((prev) => ({ ...prev, [id]: 'loading' }))
       const job = (async () => {
         try {
           // Una página, no la conversación entera (#70): lo anterior se pide
@@ -335,10 +395,12 @@ export function useSessionList(options: {
           // Lo vivo siempre gana a un fetch de historial que llega tarde.
           dispatch({ type: 'history/loaded', sessionId: id, messages: persisted })
           if (timeline) dispatch({ type: 'timeline/loaded', sessionId: id, turns: timeline.turns })
+          historyMark.current.set(id, sessionsByIdRef.current[id]?.last_active_at ?? '')
           setHistoryPhases((prev) => ({ ...prev, [id]: 'loaded' }))
         } catch (err) {
           if (!isCurrent()) return
           historyLoaded.current.delete(id)
+          if (quiet) return
           setHistoryPhases((prev) => ({ ...prev, [id]: 'error' }))
           toast.error(commandMessage(err))
         }
@@ -385,10 +447,41 @@ export function useSessionList(options: {
     return loadSessionHistory(id)
   }, [loadSessionHistory])
 
+  // Al abrir una conversación ya leída: si cambió mientras no se miraba, se
+  // relee sin esqueleto. Lo vivo sigue ganando a lo que llega tarde.
   useEffect(() => {
     if (!engineReady || activeSession === '') return
-    void loadSessionHistory(activeSession)
-  }, [engineReady, activeSession, engineGeneration, loadSessionHistory])
+    if (!historyLoaded.current.has(activeSession) || historyInFlight.current.has(activeSession)) return
+    const seen = historyMark.current.get(activeSession)
+    const now = sessionsByIdRef.current[activeSession]?.last_active_at ?? ''
+    if (seen === undefined || seen === now) return
+    historyLoaded.current.delete(activeSession)
+    void loadSessionHistory(activeSession, { quiet: true })
+    // Solo al cambiar de conversación: un turno visto en vivo no la relee.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSession])
+
+  /**
+   * Un entorno volvió a conectar (plan «Entornos», sección 9): lo leído de
+   * sus conversaciones puede haberse perdido en el corte. Se olvida, y la
+   * abierta se relee sin esqueleto.
+   */
+  const [historyEpoch, setHistoryEpoch] = useState(0)
+  const forgetHistoryOf = useCallback((engine: string) => {
+    for (const id of [...historyLoaded.current]) {
+      if ((engineOfSession(id) ?? LOCAL_ENGINE) !== engine) continue
+      historyLoaded.current.delete(id)
+      historyInFlight.current.delete(id)
+      historyRequests.current.delete(id)
+      historyMark.current.delete(id)
+    }
+    setHistoryEpoch((value) => value + 1)
+  }, [])
+
+  useEffect(() => {
+    if (!engineReady || activeSession === '') return
+    void loadSessionHistory(activeSession, { quiet: historyEpoch > 0 && historyPhasesRef.current[activeSession] === 'loaded' })
+  }, [engineReady, activeSession, engineGeneration, historyEpoch, loadSessionHistory])
 
   // Folders whose trust is being asked right now: the dialog explains it, and
   // the warning only makes sense if the answer is "later".
@@ -696,6 +789,7 @@ export function useSessionList(options: {
     refreshSessions,
     loadSessionHistory,
     retrySessionHistory,
+    forgetHistoryOf,
     loadEarlierHistory,
     ensureHistoryLoaded: loadSessionHistory,
     deferTrustWarning,

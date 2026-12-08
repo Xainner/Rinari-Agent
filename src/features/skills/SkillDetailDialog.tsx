@@ -22,6 +22,7 @@ import {
   AlertDialogTitle,
 } from '../../components/ui/alert-dialog'
 import ReviewFindings from './ReviewFindings'
+import { missingText, osName } from './requirements'
 import SkillChanges from './SkillChanges'
 import { runSkillJob } from './skillJobs'
 
@@ -235,6 +236,23 @@ export default function SkillDetailDialog({
                 {t('skills.provenance', { source: provenance.source })}
                 {provenance.installed_at ? ` · ${new Date(provenance.installed_at).toLocaleString(lang)}` : ''}
               </p>
+            )}
+            {detail.requires && (detail.requires.os.length > 0 || detail.requires.bins.length > 0 || detail.requires.compatibility) && (
+              <div className="text-xs text-[var(--text-subtle)]" data-testid="skill-requires">
+                <p>
+                  {t('skills.needs')}:{' '}
+                  <span className="[overflow-wrap:anywhere]">
+                    {[
+                      detail.requires.os.length ? detail.requires.os.map(osName).join(' / ') : null,
+                      detail.requires.bins.length ? detail.requires.bins.join(', ') : null,
+                    ].filter(Boolean).join(' · ') || '—'}
+                  </span>
+                </p>
+                {detail.requires.compatibility && <p className="mt-0.5 [overflow-wrap:anywhere]">{t('skills.compatibility', { text: detail.requires.compatibility })}</p>}
+                {detail.available === false && (
+                  <p className="mt-0.5 text-[var(--warning)]">{t('skills.missingHere', { what: missingText(detail.missing, t) })}</p>
+                )}
+              </div>
             )}
             {(detail.required_tools?.length ?? 0) + (detail.allowed_tools?.length ?? 0) > 0 && (
               <p className="text-xs text-[var(--text-subtle)]">

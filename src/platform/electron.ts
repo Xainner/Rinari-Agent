@@ -43,8 +43,10 @@ import type {
   HostSettingsPatch,
   DiagnosticsExportResult,
   DiagnosticsPreview,
+  CommandOptions,
 } from './contract'
-import type { EnginesView, PairServerRequest, RemoteEngine } from '../../electron/shared/contracts'
+import type { EnginesView, OutsidePatch, OutsideView, PairServerRequest, RemoteEngine, SecretCopyRequest, SecretCopyResult, SignInRelayRequest, SignInRelayStart } from '../../electron/shared/contracts'
+import { LOCAL_ENGINE, engineForCall, rememberEventEngine } from './environments'
 
 /** Superficie que expone el preload. Debe coincidir con `electron/preload`. */
 interface DesktopHostApi {
@@ -63,8 +65,14 @@ interface DesktopHostApi {
     pair(request: PairServerRequest): Promise<RemoteEngine>
     use(id: string): Promise<EnginesView>
     forget(id: string): Promise<EnginesView>
+    outside(): Promise<OutsideView>
+    setOutside(patch: OutsidePatch): Promise<OutsideView>
+    onOutside(callback: (view: OutsideView) => void): Unsubscribe
+    copySecret(request: SecretCopyRequest): Promise<SecretCopyResult>
+    signInRelayStart(request: SignInRelayRequest): Promise<SignInRelayStart>
+    signInRelayCancel(request: SignInRelayRequest): Promise<void>
   }
-  command<T>(name: string, params?: Record<string, unknown>): Promise<T>
+  command<T>(name: string, params?: Record<string, unknown>, engine?: string): Promise<T>
   window: {
     minimize(): Promise<void>
     toggleMaximize(): Promise<void>
@@ -257,8 +265,8 @@ async function ready(unsubscribe: Unsubscribe): Promise<Unsubscribe> {
 }
 
 export const electronBridge: DesktopBridge = {
-  command<T>(name: EngineBackedCommand, args?: Record<string, unknown>): Promise<T> {
-    return required().command<T>(name, args)
+  command<T>(name: EngineBackedCommand, args?: Record<string, unknown>, options?: CommandOptions): Promise<T> {
+    return required().command<T>(name, args, engineForCall(args, options?.engine))
   },
 
   engine: {
@@ -273,6 +281,12 @@ export const electronBridge: DesktopBridge = {
     pair: (request) => required().engines.pair(request),
     use: (id) => required().engines.use(id),
     forget: (id) => required().engines.forget(id),
+    outside: () => required().engines.outside(),
+    setOutside: (patch) => required().engines.setOutside(patch),
+    onOutside: (callback) => ready(required().engines.onOutside(callback)),
+    copySecret: (request) => required().engines.copySecret(request),
+    signInRelayStart: (request) => required().engines.signInRelayStart(request),
+    signInRelayCancel: (request) => required().engines.signInRelayCancel(request),
   },
 
   handoff: {
@@ -315,8 +329,16 @@ export const electronBridge: DesktopBridge = {
   },
 
   events: {
-    onEngineEvent: (callback) => ready(required().engine.onEvent(callback)),
-    onEngineStatus: (callback) => ready(required().engine.onStatus(callback)),
+    onEngineEvent: (callback) => ready(required().engine.onEvent((event) => {
+      // Before anyone reacts: a conversation born in an Engine routes to it.
+      rememberEventEngine(event)
+      callback(event)
+    })),
+    onEngineStatus: (callback) =>
+      ready(required().engine.onStatus((status) => {
+        if ((status.engine ?? LOCAL_ENGINE) === LOCAL_ENGINE) callback(status)
+      })),
+    onEnvironmentStatus: (callback) => ready(required().engine.onStatus(callback)),
     onMenuAction: (callback) => ready(required().menu.onAction(callback)),
     onOpenRequest: (callback) => ready(required().handoff.onOpenRequest(callback)),
   },

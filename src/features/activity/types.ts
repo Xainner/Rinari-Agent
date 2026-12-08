@@ -213,6 +213,11 @@ export interface SteerTimelineItem extends TimelineItemBase {
   /** `child_report` (#100): las hijas cuyo informe leyó la madre a mitad de turno, y lo que dijo cada una. */
   children?: string[]
   reports?: Record<string, string>
+  /** `errand_report` (E6a): los encargos a otros entornos cuyo informe leyó, y dónde se hizo cada uno. */
+  errands?: string[]
+  environments?: Record<string, string>
+  /** Los archivos que cambió cada encargo allí (D20). */
+  reportFiles?: Record<string, string[]>
 }
 
 /**
@@ -338,6 +343,8 @@ export interface TurnTimeline {
   errorRetryable?: boolean
   /** Procedencia del turno (peer / reenvío); `undefined` = petición del usuario. */
   origin?: MessageOrigin | null
+  /** El `seq` de su evento final en la conversación: hasta ahí se lee (E5). */
+  terminalSeq?: number
 }
 
 export interface TurnTimelineState {

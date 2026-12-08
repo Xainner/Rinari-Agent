@@ -62,6 +62,7 @@ export type SettingsSection =
   | 'terminal'
   | 'advanced'
   | 'servers'
+  | 'library'
   | 'about'
   | 'presence'
 

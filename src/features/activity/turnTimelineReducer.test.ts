@@ -259,3 +259,16 @@ describe('long tool calls being written (F26, plan 0.4.0 v2)', () => {
     expect(liveActionLabel(state.timelines.t1, t as never)).toBe('activity.live.writingInput:{"target":"shell.exec","size":"3 KB"}')
   })
 })
+
+describe('the seq a result is read up to (E5)', () => {
+  it('comes from the live end event and from the history', () => {
+    const ids = { turn_id: 't1', session_id: 's1' }
+    let state = turnTimelineReducer(createInitialTimelineState(), event('turn.started', ids))
+    state = turnTimelineReducer(state, event('turn.completed', { ...ids, content: 'listo', seq: 14 }))
+    expect(state.timelines.t1.terminalSeq).toBe(14)
+    const row = { turn_id: 't2', session_id: 's1', turn_index: 1, status: 'completed', started_at: new Date(NOW).toISOString(), completed_at: new Date(NOW + 1).toISOString(), user_message: 'x', items: [], final_response: 'y', terminal_seq: 21 }
+    state = turnTimelineReducer(state, { type: 'timeline/loaded', sessionId: 's1', turns: [row, { ...row, turn_id: 't1', terminal_seq: 14 }] })
+    expect(state.timelines.t2.terminalSeq).toBe(21)
+    expect(state.timelines.t1.terminalSeq).toBe(14)
+  })
+})

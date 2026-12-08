@@ -14,6 +14,16 @@ import { useUIStore } from '../../stores/ui'
 import { useProjectExpansionStore } from '../../stores/projectExpansion'
 import { setProjectPermissionDefaults } from '../../stores/conversationDraft'
 import { useProjectOffersCheck } from '../connectors/connectorStore'
+import { useEnvironments } from '../../stores/environments'
+import { LOCAL_ENGINE } from '../../platform/environments'
+
+/** Este equipo y los servidores conectados ahora. */
+function onlineEngines(): string[] {
+  return useEnvironments
+    .getState()
+    .environments.filter((item) => item.engine === LOCAL_ENGINE || item.state === 'ready')
+    .map((item) => item.engine)
+}
 
 /**
  * Projects: proyectos recientes del engine, apertura, estado Git vivo e
@@ -33,10 +43,16 @@ export function useProjects(options: { engineReady: boolean }) {
 
   const refreshProjects = useCallback(async (): Promise<void> => {
     try {
-      const [recent, all] = await Promise.all([
-        engineApi.projectRecents(),
-        engineApi.projectList(true),
-      ])
+      // Los proyectos de cada entorno conectado (E2): las conversaciones de un
+      // servidor cuelgan de proyectos del servidor.
+      const engines = onlineEngines()
+      const lists = await Promise.allSettled(
+        engines.map((engine) => Promise.all([engineApi.projectRecents(undefined, engine), engineApi.projectList(true, engine)])),
+      )
+      const localFailure = lists.find((outcome, index) => outcome.status === 'rejected' && engines[index] === LOCAL_ENGINE)
+      if (localFailure && localFailure.status === 'rejected') throw localFailure.reason
+      const recent = { projects: lists.flatMap((outcome) => (outcome.status === 'fulfilled' ? outcome.value[0].projects : [])) }
+      const all = { projects: lists.flatMap((outcome) => (outcome.status === 'fulfilled' ? outcome.value[1].projects : [])) }
       const byRecent = new Map(recent.projects.map((project) => [project.id, project] as const))
       const active = sortProjects(all.projects
         .filter((project) => !project.archived)

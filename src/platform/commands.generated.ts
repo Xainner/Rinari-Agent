@@ -59,6 +59,7 @@ export type DesktopCommand =
   | "agent_config_get"
   | "agent_config_set"
   | "agent_list"
+  | "approval_list"
   | "approval_resolve"
   | "artifact_list"
   | "artifact_read"
@@ -110,6 +111,11 @@ export type DesktopCommand =
   | "images_settings_get"
   | "images_settings_set"
   | "initial_open_request"
+  | "instructions_global_get"
+  | "instructions_global_set"
+  | "library_conflict_resolve"
+  | "library_trash_restore"
+  | "library_view"
   | "mcp_auth_cancel"
   | "mcp_auth_signout"
   | "mcp_auth_start"
@@ -169,7 +175,9 @@ export type DesktopCommand =
   | "plugin_list"
   | "plugin_set_enabled"
   | "policy_get"
+  | "presence_adopt"
   | "presence_get"
+  | "presence_release"
   | "presence_set"
   | "process_orphan_stop"
   | "process_orphans_list"
@@ -249,9 +257,11 @@ export type DesktopCommand =
   | "session_children_isolation"
   | "session_children_list"
   | "session_close"
+  | "session_continued"
   | "session_create"
   | "session_delete"
   | "session_events"
+  | "session_export"
   | "session_fork"
   | "session_get"
   | "session_goal_budget"
@@ -262,6 +272,8 @@ export type DesktopCommand =
   | "session_goal_set"
   | "session_history"
   | "session_image_support"
+  | "session_import"
+  | "session_import_check"
   | "session_list"
   | "session_mode_set"
   | "session_model_set"
@@ -271,6 +283,7 @@ export type DesktopCommand =
   | "session_permission_get"
   | "session_permission_set"
   | "session_pin"
+  | "session_read"
   | "session_rename"
   | "session_restore"
   | "session_resume_arm"
@@ -414,6 +427,7 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   "agent_config_get",
   "agent_config_set",
   "agent_list",
+  "approval_list",
   "approval_resolve",
   "artifact_list",
   "artifact_read",
@@ -465,6 +479,11 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   "images_settings_get",
   "images_settings_set",
   "initial_open_request",
+  "instructions_global_get",
+  "instructions_global_set",
+  "library_conflict_resolve",
+  "library_trash_restore",
+  "library_view",
   "mcp_auth_cancel",
   "mcp_auth_signout",
   "mcp_auth_start",
@@ -524,7 +543,9 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   "plugin_list",
   "plugin_set_enabled",
   "policy_get",
+  "presence_adopt",
   "presence_get",
+  "presence_release",
   "presence_set",
   "process_orphan_stop",
   "process_orphans_list",
@@ -604,9 +625,11 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   "session_children_isolation",
   "session_children_list",
   "session_close",
+  "session_continued",
   "session_create",
   "session_delete",
   "session_events",
+  "session_export",
   "session_fork",
   "session_get",
   "session_goal_budget",
@@ -617,6 +640,8 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   "session_goal_set",
   "session_history",
   "session_image_support",
+  "session_import",
+  "session_import_check",
   "session_list",
   "session_mode_set",
   "session_model_set",
@@ -626,6 +651,7 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   "session_permission_get",
   "session_permission_set",
   "session_pin",
+  "session_read",
   "session_rename",
   "session_restore",
   "session_resume_arm",
@@ -789,6 +815,7 @@ export const ENGINE_BACKED_COMMANDS: readonly EngineBackedCommand[] = [
   "agent_config_get",
   "agent_config_set",
   "agent_list",
+  "approval_list",
   "approval_resolve",
   "artifact_list",
   "artifact_read",
@@ -835,6 +862,11 @@ export const ENGINE_BACKED_COMMANDS: readonly EngineBackedCommand[] = [
   "images_connector_test",
   "images_settings_get",
   "images_settings_set",
+  "instructions_global_get",
+  "instructions_global_set",
+  "library_conflict_resolve",
+  "library_trash_restore",
+  "library_view",
   "mcp_auth_cancel",
   "mcp_auth_signout",
   "mcp_auth_start",
@@ -894,7 +926,9 @@ export const ENGINE_BACKED_COMMANDS: readonly EngineBackedCommand[] = [
   "plugin_list",
   "plugin_set_enabled",
   "policy_get",
+  "presence_adopt",
   "presence_get",
+  "presence_release",
   "presence_set",
   "process_orphan_stop",
   "process_orphans_list",
@@ -974,9 +1008,11 @@ export const ENGINE_BACKED_COMMANDS: readonly EngineBackedCommand[] = [
   "session_children_isolation",
   "session_children_list",
   "session_close",
+  "session_continued",
   "session_create",
   "session_delete",
   "session_events",
+  "session_export",
   "session_fork",
   "session_get",
   "session_goal_budget",
@@ -987,6 +1023,8 @@ export const ENGINE_BACKED_COMMANDS: readonly EngineBackedCommand[] = [
   "session_goal_set",
   "session_history",
   "session_image_support",
+  "session_import",
+  "session_import_check",
   "session_list",
   "session_mode_set",
   "session_model_set",
@@ -996,6 +1034,7 @@ export const ENGINE_BACKED_COMMANDS: readonly EngineBackedCommand[] = [
   "session_permission_get",
   "session_permission_set",
   "session_pin",
+  "session_read",
   "session_rename",
   "session_restore",
   "session_resume_arm",

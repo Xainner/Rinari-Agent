@@ -6,6 +6,8 @@ import { hasTranslation, useI18n, type I18nKey } from '../../i18n'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../../components/ui/dialog'
 import { ProgressBar } from '../../components/ui/progress-bar'
 import { platform } from '../../platform'
+import { LOCAL_ENGINE, contextEngine } from '../../platform/environments'
+import { environmentLabel, environmentOf } from '../../stores/environments'
 import { RinariAvatar } from '../rinari/RinariAvatar'
 import { useConnectorEvents, type AuthStage } from './connectorStore'
 
@@ -18,6 +20,22 @@ export const useSignIn = create<{ name: string | null; label: string | null; ope
 }))
 
 const STAGES: readonly AuthStage[] = ['discovering', 'registering', 'waiting_for_browser', 'exchanging_code']
+
+/** El Engine de otro equipo sabe recibir la vuelta del navegador de este (E7c, D31). */
+export const SIGN_IN_RELAY_CAPABILITY = 'oauth_relay_v1'
+
+/**
+ * Dónde queda la sesión cuando no es este equipo: el navegador se abre aquí y
+ * main le pasa la vuelta a ese Engine. `null`: este equipo inicia sesión solo
+ * (o un Engine viejo que aún no sabe recibirla).
+ */
+function relayTarget(thisComputer: string): { engine: string; where: string } | null {
+  const engine = contextEngine()
+  if (engine === LOCAL_ENGINE) return null
+  const environment = environmentOf(engine)
+  if (environment?.capabilities[SIGN_IN_RELAY_CAPABILITY] !== true) return null
+  return { engine, where: environmentLabel(environment, thisComputer) }
+}
 
 type Phase =
   | { kind: 'starting' }
@@ -67,6 +85,15 @@ export function SignInDialog() {
   const before = useRef<string | null>(null)
   const pending = useRef<string | null>(null)
   const dismissed = useRef(false)
+  /** Si este inicio de sesión va por el relevo, a qué entorno. */
+  const relay = useRef<{ engine: string; where: string } | null>(null)
+  const [where, setWhere] = useState<string | null>(null)
+
+  function cancelSignIn(server: string) {
+    const target = relay.current
+    const done = target ? platform().engines.signInRelayCancel({ engine: target.engine, name: server }) : engineApi.mcpAuthCancel(server)
+    void Promise.resolve(done).catch(() => undefined)
+  }
 
   useEffect(() => {
     if (!name) return
@@ -76,10 +103,16 @@ export function SignInDialog() {
     pending.current = 'starting'
     setPhase({ kind: 'starting' })
     setCopied(false)
-    engineApi.mcpAuthStart(name).then((start) => {
+    const target = relayTarget(t('servers.thisComputer'))
+    relay.current = target
+    setWhere(target?.where ?? null)
+    const starting: Promise<McpAuthStart> = target
+      ? (platform().engines.signInRelayStart({ engine: target.engine, name }) as Promise<McpAuthStart>)
+      : engineApi.mcpAuthStart(name)
+    starting.then((start) => {
       if (!alive) {
         // Cerrada mientras arrancaba: si aun así llegó a esperar el navegador, se cancela.
-        if (dismissed.current) void engineApi.mcpAuthCancel(name).catch(() => undefined)
+        if (dismissed.current) cancelSignIn(name)
         return
       }
       pending.current = start.flow_id
@@ -99,7 +132,7 @@ export function SignInDialog() {
     const current = useSignIn.getState().name
     if (current && pending.current) {
       dismissed.current = true
-      void engineApi.mcpAuthCancel(current).catch(() => undefined)
+      cancelSignIn(current)
     }
     pending.current = null
     useSignIn.getState().close()
@@ -120,7 +153,7 @@ export function SignInDialog() {
     // sesión (el Engine lo corta antes de abrir el navegador): no queda nada a medias.
     if (name && pending.current) {
       dismissed.current = true
-      void engineApi.mcpAuthCancel(name).catch(() => undefined)
+      cancelSignIn(name)
     }
     pending.current = null
     close()
@@ -135,7 +168,7 @@ export function SignInDialog() {
       <DialogContent className="max-w-md" data-testid="connector-signin" data-phase={phase.kind}>
         <DialogHeader>
           <DialogTitle>{t('connectors.signin.title', { name: label ?? name ?? '' })}</DialogTitle>
-          <DialogDescription>{t('connectors.signin.intro')}</DialogDescription>
+          <DialogDescription>{where ? t('connectors.signin.relayIntro', { where }) : t('connectors.signin.intro')}</DialogDescription>
         </DialogHeader>
 
         {(phase.kind === 'starting' || phase.kind === 'waiting') && (

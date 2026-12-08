@@ -280,3 +280,38 @@ it('a tools refetch that started before a change does not undo it when it comes 
   await act(async () => { late({ server: tools }) })
   expect(within(row).getByRole('radio', { name: 'Bloquear' }).getAttribute('aria-checked')).toBe('true')
 })
+
+it('signs in with this computer\'s browser for a connector of another environment', async () => {
+  const { setContextEngine } = await import('../../platform/environments')
+  const { useEnvironments } = await import('../../stores/environments')
+  const start = vi.spyOn(engineApi, 'mcpAuthStart')
+  useEnvironments.setState({
+    environments: [
+      { engine: 'local', name: null, machineName: 'pc', kind: 'local', state: 'ready', environmentId: 'env_pc', capabilities: {} },
+      { engine: 'srv', name: 'Servidor', machineName: 'srv', kind: 'remote', state: 'ready', environmentId: 'env_srv', capabilities: { oauth_relay_v1: true } },
+    ],
+  })
+  setContextEngine('srv')
+  try {
+    mount()
+    const user = userEvent.setup()
+    await user.click(await within(await findCard('notion')).findByRole('button', { name: 'Iniciar sesión' }))
+    const dialog = await screen.findByTestId('connector-signin')
+    await waitFor(() => expect(dialog.getAttribute('data-phase')).toBe('waiting'))
+    expect(dialog.textContent).toContain('la sesión queda guardada en Servidor')
+    expect(start).not.toHaveBeenCalled()
+    expect(bridge.signInRelays).toEqual([{ engine: 'srv', name: 'notion' }])
+    // The end comes from that Engine's own event, as with a local sign-in.
+    act(() => bridge.emitEngineEvent({ type: 'event', event: 'mcp.auth.finished', engine: 'srv', payload: { name: 'notion', flow_id: 'relay-1', outcome: 'signed_in' } }))
+    await waitFor(() => expect(dialog.getAttribute('data-phase')).toBe('signed_in'))
+
+    // Closing it while it waits stops listening here and cancels it there.
+    act(() => useSignIn.getState().close())
+    act(() => useSignIn.getState().open('notion'))
+    await waitFor(() => expect(screen.getByTestId('connector-signin').getAttribute('data-phase')).toBe('waiting'))
+    await user.click(screen.getByRole('button', { name: 'Cancelar inicio de sesión' }))
+    await waitFor(() => expect(bridge.signInRelayCancels).toEqual([{ engine: 'srv', name: 'notion' }]))
+  } finally {
+    setContextEngine('local')
+  }
+})

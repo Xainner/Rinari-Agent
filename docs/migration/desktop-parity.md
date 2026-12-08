@@ -6,8 +6,8 @@ iniciales vinieron de la captura de Tauri 0.1.3 hecha para la migración, y
 desde entonces el fichero es el inventario de Electron. La regla para añadir
 un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 
-- Comandos: **353**
-- Respaldados por Engine: **347**
+- Comandos: **366**
+- Respaldados por Engine: **360**
 - Resueltos por el host: **6**
 - Adaptadores manuales fail-closed: **8**
 - Imports Tauri activos: **0**
@@ -71,6 +71,7 @@ un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 | `agent_config_get` | engine | `agent.config.get` | `src/services/engine.ts` |
 | `agent_config_set` | engine | `agent.config.set` | `src/services/engine.ts` |
 | `agent_list` | engine | `agent.list` | `src/services/engine.ts` |
+| `approval_list` | engine | `approval.list` | `src/services/engine.ts` |
 | `approval_resolve` | engine | `approval.resolve` | **ninguno** |
 | `artifact_list` | engine | `artifact.list` | `src/services/engine.ts` |
 | `artifact_read` | engine | `artifact.read` | **ninguno** |
@@ -122,6 +123,11 @@ un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 | `images_settings_get` | engine | `images.settings.get` | `src/services/engine.ts` |
 | `images_settings_set` | engine | `images.settings.set` | `src/services/engine.ts` |
 | `initial_open_request` | host | — | **ninguno** |
+| `instructions_global_get` | engine | `instructions.global.get` | `src/services/engine.ts` |
+| `instructions_global_set` | engine | `instructions.global.set` | `src/services/engine.ts` |
+| `library_conflict_resolve` | engine | `library.conflict.resolve` | `src/services/engine.ts` |
+| `library_trash_restore` | engine | `library.trash.restore` | `src/services/engine.ts` |
+| `library_view` | engine | `library.view` | `src/services/engine.ts` |
 | `mcp_auth_cancel` | engine | `mcp.auth.cancel` | `src/services/engine.ts` |
 | `mcp_auth_signout` | engine | `mcp.auth.signout` | `src/services/engine.ts` |
 | `mcp_auth_start` | engine | `mcp.auth.start` | `src/services/engine.ts` |
@@ -181,7 +187,9 @@ un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 | `plugin_list` | engine | `plugin.list` | `src/services/engine.ts` |
 | `plugin_set_enabled` | engine | `plugin.enable` | `src/services/engine.ts` |
 | `policy_get` | engine | `policy.get` | **ninguno** |
+| `presence_adopt` | engine | `presence.adopt` | **ninguno** |
 | `presence_get` | engine | `presence.get` | `src/services/engine.ts` |
+| `presence_release` | engine | `presence.release` | **ninguno** |
 | `presence_set` | engine | `presence.set` | `src/services/engine.ts` |
 | `process_orphan_stop` | engine | `process.orphan.stop` | `src/services/processes.ts` |
 | `process_orphans_list` | engine | `process.orphans.list` | `src/services/processes.ts` |
@@ -261,9 +269,11 @@ un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 | `session_children_isolation` | engine | `session.children.isolation` | **ninguno** |
 | `session_children_list` | engine | `session.children.list` | **ninguno** |
 | `session_close` | engine | `session.close` | `src/services/engine.ts` |
+| `session_continued` | engine | `session.continued` | **ninguno** |
 | `session_create` | engine | `session.create` | **ninguno** |
 | `session_delete` | engine | `session.delete` | `src/services/engine.ts` |
 | `session_events` | engine | `session.events` | **ninguno** |
+| `session_export` | engine | `session.export` | `src/services/engine.ts` |
 | `session_fork` | engine | `session.fork` | `src/services/engine.ts` |
 | `session_get` | engine | `session.get` | `src/services/engine.ts` |
 | `session_goal_budget` | engine | `session.goal.budget` | `src/services/engine.ts` |
@@ -274,6 +284,8 @@ un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 | `session_goal_set` | engine | `session.goal.set` | **ninguno** |
 | `session_history` | engine | `session.history` | **ninguno** |
 | `session_image_support` | engine | `session.image_support` | `src/services/engine.ts` |
+| `session_import` | engine | `session.import` | `src/services/engine.ts` |
+| `session_import_check` | engine | `session.import.check` | `src/services/engine.ts` |
 | `session_list` | engine | `session.list` | `src/services/engine.ts` |
 | `session_mode_set` | engine | `session.mode.set` | `src/services/engine.ts` |
 | `session_model_set` | engine | `session.model.set` | **ninguno** |
@@ -283,6 +295,7 @@ un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 | `session_permission_get` | engine | `session.permission.get` | `src/services/engine.ts` |
 | `session_permission_set` | engine | `session.permission.set` | `src/services/engine.ts` |
 | `session_pin` | engine | `session.pin` | `src/services/engine.ts` |
+| `session_read` | engine | `session.read` | `src/services/engine.ts` |
 | `session_rename` | engine | `session.rename` | `src/services/engine.ts` |
 | `session_restore` | engine | `session.restore` | `src/services/engine.ts` |
 | `session_resume_arm` | engine | `session.resume.arm` | `src/services/engine.ts` |
@@ -302,7 +315,7 @@ un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 | `skill_import_scan` | engine | `skill.import.scan` | `src/services/engine.ts` |
 | `skill_job_get` | engine | `skill.job.get` | **ninguno** |
 | `skill_job_start` | engine | `skill.job.start` | **ninguno** |
-| `skill_list` | engine | `skill.list` | `src/services/engine.ts` |
+| `skill_list` | engine | `skill.list` | `src/features/skills/requirements.ts`<br>`src/services/engine.ts` |
 | `skill_pending_approve` | engine | `skill.pending.approve` | **ninguno** |
 | `skill_pending_list` | engine | `skill.pending.list` | `src/services/engine.ts` |
 | `skill_pending_reject` | engine | `skill.pending.reject` | `src/services/engine.ts` |

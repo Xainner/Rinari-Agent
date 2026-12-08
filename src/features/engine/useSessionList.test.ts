@@ -29,6 +29,15 @@ vi.mock('../../services/engine', async () => {
     engineApi: {
       openSession,
       sessions,
+      // La lista unida pregunta a cada entorno; aquí solo hay este equipo.
+      sessionsEverywhere: async (_engines: string[], limit: number) => {
+        try {
+          const result = await sessions(undefined, true, undefined, undefined, limit, 'local')
+          return { sessions: result.sessions, complete: result.sessions.length < limit ? ['local'] : [], failed: [] }
+        } catch (error) {
+          return { sessions: [], complete: [], failed: [{ engine: 'local', error }] }
+        }
+      },
       sessionHistory,
       sessionGet,
       createSession,

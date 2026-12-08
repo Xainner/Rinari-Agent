@@ -1,10 +1,15 @@
 import { useReviewExport } from '../../features/review/ReviewExportDialog'
+import { useContinueElsewhere } from '../../features/environments/ContinueElsewhereDialog'
+import { canContinue, continueTargets } from '../../features/environments/continueElsewhere'
+import { useEnvironments } from '../../stores/environments'
+import { EnvironmentBadge } from '../../features/environments/EnvironmentBadge'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { strongestSignal } from '../../features/notifications/attentionIndicators'
 import { toast } from 'sonner'
 import {
   Archive,
   ArchiveRestore,
+  ArrowRightLeft,
   CalendarClock,
   ChevronDown,
   Columns3,
@@ -14,6 +19,7 @@ import {
   FolderOpen,
   Layers,
   MessageSquare,
+  Inbox,
   MoreHorizontal,
   Plus,
   CornerDownRight,
@@ -35,6 +41,7 @@ import { buildWorkspaceModel, projectDisplayName, groupRecentChats, nestSessions
 import { useChildMotion } from './useChildMotion'
 import { useChildrenStore } from '../../features/children/childrenStore'
 import { useI18n } from '../../i18n'
+import { LOCAL_ENGINE } from '../../platform/environments'
 import { useUIStore } from '../../stores/ui'
 import { cn } from '../../lib/utils'
 import { copyText } from '../../lib/clipboard'
@@ -134,6 +141,12 @@ function sessionLabel(session: SessionSummary, fallback: string): string {
   return session.title || fallback
 }
 
+/** «Encargos de <environment>»: where the errands this conversation does come from. */
+function errandLabel(session: SessionSummary, t: ReturnType<typeof useI18n>['t']): string {
+  const name = typeof session.brief?.environment_name === 'string' ? session.brief.environment_name.trim() : ''
+  return name ? t('errands.conversationFrom', { name }) : t('errands.conversation')
+}
+
 function RailButton({
   label,
   onClick,
@@ -196,6 +209,7 @@ export function AppSidebar({
   approvals,
 }: AppSidebarProps) {
   const { t } = useI18n()
+  const environments = useEnvironments((state) => state.environments)
   // El mismo nodo vive en el aside desktop y en el drawer móvil: en el
   // drawer siempre se muestra expandido.
   const newChatShortcut = useUIStore(s => s.shortcutBindings.newChat)
@@ -370,6 +384,11 @@ export function AppSidebar({
     const working = busySessionIds?.has(session.id) === true
     const onBoard = boardSessionIds?.has(session.id) === true
     const signal = signalBySession?.[session.id] ?? null
+    // Errands between environments (E6a): the conversation another environment's errands run in.
+    const errandFrom = session.lineage_kind === 'errand' ? errandLabel(session, t) : null
+    // The name goes next to the title only on this computer's rows: a server's row
+    // already carries its badge, and both would leave the title no room.
+    const errandPlace = session.lineage_kind === 'errand' && (session.engine ?? LOCAL_ENGINE) === LOCAL_ENGINE && typeof session.brief?.environment_name === 'string' ? session.brief.environment_name.trim() : ''
     const signalLabel = signal === 'needs_you' ? t('sidebar.sessionNeedsYou') : signal === 'failed' ? t('sidebar.sessionFailed') : signal === 'unread' ? t('sidebar.sessionUnread') : null
     return (
       <li key={session.id} data-entering={opts?.child && childMotion.entering(session.id) ? '' : undefined} ref={opts?.travel ? (element) => { if (element) travelerRowRefs.current.set(session.id, element); else travelerRowRefs.current.delete(session.id) } : undefined} className="group relative" onContextMenu={e => { e.preventDefault(); setSessionMenu(session.id) }}>
@@ -406,7 +425,13 @@ export function AppSidebar({
               aria-hidden="true"
               data-testid="session-child-icon"
               className={cn('shrink-0 transition-colors', active ? 'text-[var(--accent)]' : 'text-[var(--text-subtle)]')}
-            /> : <MessageSquare
+            /> : errandFrom !== null ? <span role="img" aria-label={errandFrom} title={errandFrom} data-testid="session-errand-icon" className="shrink-0">
+              <Inbox
+                size={14}
+                aria-hidden="true"
+                className={cn('transition-colors', active ? 'text-[var(--accent)]' : 'text-[var(--text-subtle)]')}
+              />
+            </span> : <MessageSquare
               size={14}
               aria-hidden="true"
               className={cn('shrink-0 transition-colors', active ? 'text-[var(--accent)]' : 'text-[var(--text-subtle)]')}
@@ -422,6 +447,12 @@ export function AppSidebar({
             {opts?.child && childBranch.has(session.id) && (
               <span role="img" aria-label={t('sidebar.childBranch', { branch: childBranch.get(session.id)! })} title={childBranch.get(session.id)} data-testid="session-child-branch" className="shrink-0 text-[var(--text-subtle)]">
                 <GitBranch size={12} aria-hidden="true" />
+              </span>
+            )}
+            <EnvironmentBadge engine={session.engine} />
+            {errandFrom !== null && errandPlace && !opts?.projectName && (
+              <span title={errandFrom} data-testid="session-errand-from" className="max-w-[40%] shrink-0 truncate text-[11px] text-[var(--text-subtle)]">
+                {errandPlace}
               </span>
             )}
             {opts?.projectName && (
@@ -482,7 +513,7 @@ export function AppSidebar({
                   </DropdownMenuItem>
                   {onMoveSession && <DropdownMenuSub><DropdownMenuSubTrigger><Folder size={13} /> {t('sidebar.moveToProject')}</DropdownMenuSubTrigger><DropdownMenuSubContent>
                     <DropdownMenuItem disabled={session.kind === 'CHAT'} onSelect={() => onMoveSession(session.id, null)}>{t('sidebar.generalSpace')}</DropdownMenuItem>
-                    {visibleProjects.filter(project => !project.archived).map(project => <DropdownMenuItem key={project.id} disabled={project.id === session.project_id} onSelect={() => onMoveSession(session.id, project.id)}>{project.name || projectDisplayName(project.root)}</DropdownMenuItem>)}
+                    {visibleProjects.filter(project => !project.archived && (project.engine ?? 'local') === (session.engine ?? 'local')).map(project => <DropdownMenuItem key={project.id} disabled={project.id === session.project_id} onSelect={() => onMoveSession(session.id, project.id)}>{project.name || projectDisplayName(project.root)}</DropdownMenuItem>)}
                   </DropdownMenuSubContent></DropdownMenuSub>}
                   {onMoveSessionProfile && otherProfiles.length > 0 && <DropdownMenuSub><DropdownMenuSubTrigger><Layers size={13} /> {t('profiles.moveTo')}</DropdownMenuSubTrigger><DropdownMenuSubContent>
                     {otherProfiles.map(profile => <DropdownMenuItem key={profile.id} onSelect={() => onMoveSessionProfile(session, profile.id)}>{profileLabel(profile)}</DropdownMenuItem>)}
@@ -496,6 +527,11 @@ export function AppSidebar({
                   <DropdownMenuItem onSelect={() => onForkSession(session.id)}>
                     <GitFork size={13} /> {t('sidebar.fork')}
                   </DropdownMenuItem>
+                  {canContinue(session) && continueTargets(environments, session.engine).length > 0 && (
+                    <DropdownMenuItem onSelect={() => useContinueElsewhere.getState().open(session.id, session.engine ?? LOCAL_ENGINE)} data-testid="session-continue-elsewhere">
+                      <ArrowRightLeft size={13} /> {t('continue.menu')}
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuItem onSelect={() => useReviewExport.getState().open(session.id)} data-testid="session-export-review">
                     <PackageOpen size={13} /> {t('review.menu')}
                   </DropdownMenuItem>
@@ -689,6 +725,7 @@ export function AppSidebar({
                   <span className="sidebar-project-label">
                     {/* Sin rama (#83): varias conversaciones pueden compartirla; vive en Resumen. */}
                     <span className="sidebar-project-name">{project.name || projectDisplayName(project.root)}</span>
+                    <EnvironmentBadge engine={project.engine} />
                   </span>
                   {project.pinned && <Pin size={11} className="shrink-0 text-[var(--text-subtle)]" />}
                   {items.length > 0 && (

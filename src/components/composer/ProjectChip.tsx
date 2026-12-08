@@ -10,6 +10,8 @@ import { branchLabel } from '../../features/projects/ProjectBranch'
 import { useCreateProjectStore } from '../../features/projects/createProjectStore'
 import { SearchClearButton } from '../ui/SearchField'
 import { useFolderPicker } from '../../features/remote/useFolderPicker'
+import { useEnvironments } from '../../stores/environments'
+import { LOCAL_ENGINE } from '../../platform/environments'
 
 /** Abre el selector de proyecto del composer enfocado (atajo de teclado, #42). */
 export const PROJECT_PICKER_EVENT = 'rinari:project-picker'
@@ -40,9 +42,11 @@ export function ProjectChip({ projectId, onChange, primary = false, disabled = f
   const [query, setQuery] = useState('')
   const trigger = useRef<HTMLButtonElement>(null)
 
+  // Los proyectos del entorno donde nacerá la conversación (plan «Entornos», E2).
+  const draftEngine = useEnvironments((state) => state.draftEngine ?? state.defaultEngine)
   const projects = useMemo(() => (data?.projects ?? [])
-    .filter((project) => !project.archived && inProfile(project, activeProfile))
-    .sort((a, b) => (b.last_opened_at ?? '').localeCompare(a.last_opened_at ?? '')), [data?.projects, activeProfile])
+    .filter((project) => !project.archived && inProfile(project, activeProfile) && (project.engine ?? LOCAL_ENGINE) === draftEngine)
+    .sort((a, b) => (b.last_opened_at ?? '').localeCompare(a.last_opened_at ?? '')), [data?.projects, activeProfile, draftEngine])
   const current = projectId ? (data?.projects ?? []).find((project) => project.id === projectId) ?? null : null
   const needle = query.trim().toLowerCase()
   const matching = needle ? projects.filter((project) => `${project.name ?? ''} ${project.root}`.toLowerCase().includes(needle)) : projects

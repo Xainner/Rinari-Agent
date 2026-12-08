@@ -31,6 +31,24 @@ export interface Hello {
    * antiguos la omiten.
    */
   home_id?: string | null
+  /**
+   * El entorno de este Engine (plan «Entornos», E1): id aleatorio del home,
+   * nombre y clave pública. Los engines anteriores no lo mandan.
+   */
+  environment?: EnvironmentIdentity | null
+}
+
+/** Identidad de un entorno, del `hello` (`environment_identity_v1`). */
+export interface EnvironmentIdentity {
+  id: string
+  name: string
+  /** `true` cuando el dueño le puso nombre; si no, es el de la máquina. */
+  name_set: boolean
+  /**
+   * Su clave pública X25519 (`x25519:…`). Con el id es su identidad ante un
+   * Gateway (plan «Entornos», D1): dos máquinas con el mismo id se distinguen por ella.
+   */
+  public_key?: string | null
 }
 
 export interface EngineError {
@@ -106,7 +124,16 @@ function toHello(value: unknown): Hello | null {
     engine_version: raw.engine_version,
     capabilities,
     home_id: typeof raw.home_id === 'string' ? raw.home_id : null,
+    environment: toEnvironment(raw.environment),
   }
+}
+
+function toEnvironment(value: unknown): EnvironmentIdentity | null {
+  const raw = asRecord(value)
+  if (!raw || typeof raw.id !== 'string' || !raw.id || typeof raw.name !== 'string') return null
+  const identity: EnvironmentIdentity = { id: raw.id, name: raw.name, name_set: raw.name_set === true }
+  if (typeof raw.public_key === 'string' && raw.public_key) identity.public_key = raw.public_key
+  return identity
 }
 
 /** Valida el handshake. Los mensajes son los del host anterior, a propósito. */

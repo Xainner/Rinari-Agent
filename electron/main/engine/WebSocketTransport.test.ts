@@ -133,6 +133,24 @@ describe('WebSocketTransport', () => {
     await expect(pending).rejects.toMatchObject({ kind: 'engine', engineError: { code: 'REMOTE_UNPAIRED' } })
   })
 
+  it('reaches a PC of the server with ?environment= and reports it offline with its own code', async () => {
+    expect(engineSocketUrl('https://rinari.example.test', 'env-pc')).toBe('wss://rinari.example.test/remote/v1/engine?environment=env-pc')
+    const { sockets, socket } = factory()
+    const pending = WebSocketTransport.connect({
+      server: 'https://rinari.example.test',
+      token: 'tok',
+      environment: 'env-pc',
+      epoch: 1,
+      socket,
+      onEvent: vi.fn(),
+    })
+    await vi.waitFor(() => expect(sockets).toHaveLength(1))
+    expect(sockets[0].url).toBe('wss://rinari.example.test/remote/v1/engine?environment=env-pc')
+    sockets[0].readyState = 1
+    sockets[0].drop(4410, 'environment offline')
+    await expect(pending).rejects.toMatchObject({ kind: 'engine', engineError: { code: 'ENVIRONMENT_OFFLINE' } })
+  })
+
   it('closes its socket on shutdown without touching the server Engine', async () => {
     const { transport, socket } = await connected()
     await transport.shutdown()
@@ -183,6 +201,18 @@ describe('EngineSupervisor with a server', () => {
     expect(engine.status().detail).toMatch(/^REMOTE_UNPAIRED/)
     await new Promise((resolve) => setTimeout(resolve, 1_200))
     expect(sockets).toHaveLength(1) // no reconnection
+  })
+
+  it('a PC that is not connected stays offline until the list says it came back', async () => {
+    const { engine, sockets } = remoteSupervisor()
+    const started = engine.start()
+    await vi.waitFor(() => expect(sockets).toHaveLength(1))
+    sockets[0].readyState = 1
+    sockets[0].drop(4410, 'environment offline')
+    await expect(started).rejects.toMatchObject({ code: 'ENVIRONMENT_OFFLINE' })
+    expect(engine.status().state).toBe('failed')
+    await new Promise((resolve) => setTimeout(resolve, 1_200))
+    expect(sockets).toHaveLength(1) // no reconnection loop
   })
 
   it('reconnects by itself when the connection drops', async () => {

@@ -15,6 +15,8 @@ import { useUIStore } from '../../stores/ui'
 import { SearchField } from '../../components/ui/SearchField'
 import { SegTabPill } from '../../components/ui/SegTabPill'
 import { art } from '../rinari/art'
+import { contextEngine } from '../../platform/environments'
+import { availableElsewhere, missingText } from './requirements'
 
 /**
  * Ajustes > Skills: la biblioteca. Rinari (vienen con la app), Instaladas
@@ -24,6 +26,8 @@ import { art } from '../rinari/art'
 export default function SkillsView() {
   const { t } = useI18n()
   const [skills, setSkills] = useState<SkillEntry[]>([])
+  /** Las que aquí no corren y en qué entorno conectado sí (E7a). */
+  const [elsewhere, setElsewhere] = useState<Record<string, string[]>>({})
   const [loaded, setLoaded] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [filter, setFilter] = useState<SkillFilter>('all')
@@ -49,6 +53,8 @@ export default function SkillsView() {
       const result = await engineApi.skillList()
       setSkills(result.skills)
       setLoadError('')
+      const missingHere = result.skills.filter((skill) => skill.available === false).map((skill) => skill.name)
+      void availableElsewhere(missingHere, contextEngine(), t('servers.thisComputer')).then(setElsewhere).catch(() => setElsewhere({}))
       // Aprendizaje: opcional según la capacidad del Engine; sin ella no se muestra.
       void engineApi.skillPendingList().then((res) => setPending(res.pending)).catch(() => setPending([]))
       void engineApi.skillSettingsGet().then((res) => setAutoLearn(res.auto_learn)).catch(() => setAutoLearn(null))
@@ -59,7 +65,7 @@ export default function SkillsView() {
     } finally {
       setLoaded(true)
     }
-  }, [])
+  }, [t])
 
   useEffect(() => {
     void reload()
@@ -175,6 +181,7 @@ export default function SkillsView() {
                   <span className="r-chip">{t(`skills.origin.${entry.origin}`)}</span>
                   {entry.format === 'standard' && <span className="r-chip">{t('skills.format.standard')}</span>}
                   {entry.status === 'pending' && <span className="r-chip" data-tone="warning">{t('skills.pending')}</span>}
+                  {entry.available === false && <span className="r-chip" data-tone="warning" data-testid="skill-unavailable">{t('skills.unavailable')}</span>}
                   {reason && (
                     <span role="img" aria-label={t(`skills.attention.${reason}`)} title={t(`skills.attention.${reason}`)}>
                       <AlertTriangle size={12} aria-hidden="true" className="text-[var(--warning)]" />
@@ -184,6 +191,12 @@ export default function SkillsView() {
                 <span className="mt-0.5 block truncate text-xs text-[var(--text-subtle)]">
                   {entry.valid ? entry.description : entry.error?.message}
                 </span>
+                {entry.available === false && (
+                  <span className="mt-0.5 block truncate text-xs text-[var(--warning)]" data-testid="skill-missing">
+                    {t('skills.missingHere', { what: missingText(entry.missing, t) })}
+                    {elsewhere[entry.name]?.length ? ` · ${t('skills.runsIn', { where: elsewhere[entry.name].join(', ') })}` : ''}
+                  </span>
+                )}
               </button>
               <Switch
                 checked={entry.enabled}

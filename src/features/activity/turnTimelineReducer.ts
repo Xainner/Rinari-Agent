@@ -33,6 +33,8 @@ export type TimelineAction =
   | { type: 'history/prepended'; sessionId: string; messages: ChatMessage[] }
   | { type: 'timeline/loaded'; sessionId: string; turns: TimelineTurn[] }
   | { type: 'snapshot/restored'; snapshot: unknown; now: number }
+  /** Aprobaciones que ya esperaban al conectar (`approval.list`): cuentan como «te espera». */
+  | { type: 'approvals/restored'; approvals: unknown[] }
   | { type: 'approval/resolving'; approvalId: string }
   | { type: 'approval/pending'; approvalId: string }
 
@@ -436,6 +438,9 @@ function mergeEventItem(
       interrupted: payload.interrupted === true || (current?.type === 'steer' && current.interrupted) || undefined,
       ...(Array.isArray(payload.children) ? { children: payload.children.filter((id): id is string => typeof id === 'string') } : {}),
       ...(payload.reports && typeof payload.reports === 'object' ? { reports: payload.reports as Record<string, string> } : {}),
+      ...(Array.isArray(payload.errands) ? { errands: payload.errands.filter((id): id is string => typeof id === 'string') } : {}),
+      ...(payload.environments && typeof payload.environments === 'object' ? { environments: payload.environments as Record<string, string> } : {}),
+      ...(payload.report_files && typeof payload.report_files === 'object' ? { reportFiles: payload.report_files as Record<string, string[]> } : {}),
     }
   }
   if (event.startsWith('vision.')) {
@@ -692,6 +697,7 @@ function normalizePersistedTurn(turn: TimelineTurn): TurnTimeline {
     completedAt: turn.completed_at ? parseTime(turn.completed_at, 0) : undefined,
     userMessage: turn.user_message,
     origin: originOf(turn.origin),
+    terminalSeq: typeof turn.terminal_seq === 'number' ? turn.terminal_seq : undefined,
     error: errorMessage(turn.terminal?.error),
     errorCode: errorCode(turn.terminal?.error),
     errorRetryable: errorRetryable(turn.terminal?.error),
@@ -765,6 +771,7 @@ export function turnTimelineReducer(state: TurnTimelineState, action: TimelineAc
           ...current,
           status: incomingTerminal ? incoming.status : current.status,
           completedAt: incomingTerminal ? incoming.completedAt : current.completedAt,
+          terminalSeq: current.terminalSeq ?? incoming.terminalSeq,
           error: incomingTerminal ? incoming.error : current.error,
           errorDetails: incomingTerminal ? incoming.errorDetails : current.errorDetails,
           errorCode: incomingTerminal ? incoming.errorCode : current.errorCode,
@@ -863,6 +870,29 @@ export function turnTimelineReducer(state: TurnTimelineState, action: TimelineAc
     }
     return { ...state, timelines }
   }
+  if (action.type === 'approvals/restored') {
+    const known = new Set(state.approvals.map((item) => item.approval_id))
+    const added: PendingApproval[] = []
+    for (const raw of action.approvals) {
+      if (!raw || typeof raw !== 'object') continue
+      const card = raw as Record<string, unknown>
+      const approvalId = text(card.approval_id)
+      const sessionId = text(card.session_id)
+      if (!approvalId || !sessionId || known.has(approvalId)) continue
+      known.add(approvalId)
+      added.push({
+        approval_id: approvalId,
+        session_id: sessionId,
+        turn_id: text(card.turn_id),
+        capability: text(card.capability) || text(card.tool),
+        target: text(card.target) || null,
+        risk: text(card.risk) || 'medium',
+        description: text(card.description),
+        status: 'pending',
+      })
+    }
+    return added.length === 0 ? state : { ...state, approvals: [...state.approvals, ...added] }
+  }
   if (action.type === 'snapshot/restored') {
     const snapshot = action.snapshot && typeof action.snapshot === 'object'
       ? action.snapshot as Record<string, unknown>
@@ -934,6 +964,7 @@ export function turnTimelineReducer(state: TurnTimelineState, action: TimelineAc
         ...timeline,
         status: terminal,
         completedAt: parseTime(payload.occurred_at, action.now),
+        terminalSeq: typeof payload.seq === 'number' ? payload.seq : timeline.terminalSeq,
         error: event === 'turn.failed' ? errorMessage(payload.error) : timeline.error,
         errorCode: event === 'turn.failed' ? errorCode(payload.error) : timeline.errorCode,
         errorRetryable: event === 'turn.failed' ? errorRetryable(payload.error) : timeline.errorRetryable,

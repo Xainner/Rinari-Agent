@@ -14,8 +14,9 @@ import type {
   MessageOrigin,
   QueuedPromptEntry,
 } from '../types/protocol.generated'
-import type { Checklist, FollowupSuggestion, Goal, GoalBudget, PresenceState, ProjectFolderCheck, ConversationSummary, RepoStatus, SessionResume } from '../types/protocol.generated'
+import type { Checklist, ContinuedLink, FollowupSuggestion, Goal, GoalBudget, PresenceState, ProjectFolderCheck, ConversationSummary, RepoStatus, SessionResume } from '../types/protocol.generated'
 import type { AttachmentRef, Language } from '../types'
+import { contextEngine, rememberSessionEngine } from '../platform/environments'
 import type {
   AgencyAgent,
   AgencyAgentInput,
@@ -84,11 +85,71 @@ export interface CommandError {
 export interface EngineEventMsg {
   type: string;
   event: string;
+  /** El entorno que lo emitió (plan «Entornos»): `local` o el id del servidor. */
+  engine?: string;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   payload: Record<string, any>;
 }
 
-export type SessionSummary = ProtocolSessionSummary
+/**
+ * Una conversación tal como la ve la app. `engine` dice en qué entorno vive
+ * (plan «Entornos», E2): lo pone la app al listarla o crearla.
+ */
+export type SessionSummary = ProtocolSessionSummary & { engine?: string }
+
+/** La comprobación previa de «Seguir en otro entorno» (`session.export {check}`, E6b). */
+export interface ContinueCheck {
+  session_id: string
+  title: string | null
+  presence: boolean
+  turn_running: boolean
+  /** Por qué no puede seguir en otro lado; vacío si puede. */
+  blocked: string
+  /** Lo que pesa el paquete como mucho: un lado remoto lo compara con su límite de subida. */
+  package_bytes?: number
+  travels: {
+    messages: number
+    files: number
+    bytes: number
+    compacted: boolean
+    checklist: boolean
+    mode: string
+    permission_profile: string
+  }
+  stays: { grants: number; children: number; schedules: number }
+  goal: { objective: string; state: string } | null
+  project: { root: string; name: string; remote: string | null; commit: string | null; branch: string | null; dirty: boolean } | null
+  model: { type: string; endpoint: string | null; account_hint: string | null; provider: string; model: string | null; label: string | null } | null
+}
+
+export interface ContinuePackage {
+  export_id: string
+  uri: string
+  path: string
+  size: number
+  sha256: string
+}
+
+/** Lo que dice el entorno de destino (`session.import.check`). */
+export interface ImportCheck {
+  project: { found: boolean; same_commit: boolean; root: string | null; project_id?: string; commit?: string | null } | null
+  model: { kept: boolean; reason?: 'no_model' | 'no_account' | 'not_here'; provider?: string | null; model?: string | null }
+}
+
+export interface ImportResult {
+  session: SessionSummary
+  created: boolean
+  model: ImportCheck['model']
+  project: ImportCheck['project']
+}
+
+/** Las filas de un entorno, marcadas con él y recordadas para enrutar sus llamadas. */
+function inEnvironment<T extends { id: string }>(rows: T[], engine: string): Array<T & { engine: string }> {
+  return rows.map((row) => {
+    rememberSessionEngine(row.id, engine)
+    return { ...row, engine }
+  })
+}
 export type AttachmentInput = ProtocolAttachment & {
   page_range?: string | null
   visual_pages?: number[] | null
@@ -168,6 +229,8 @@ export interface TimelineTurn {
   items: TimelineEvent[];
   final_response: string;
   terminal?: Record<string, unknown>;
+  /** El `seq` de su evento final: hasta ahí se lee su resultado (E5). */
+  terminal_seq?: number;
   origin?: MessageOrigin | null;
 }
 
@@ -372,7 +435,17 @@ export interface SoulDetail extends SoulSummary {
 }
 
 /** Proyecto registrado en el engine (project.list_recent). */
-export type ProjectSummary = ProtocolProjectSummary
+/** Un proyecto tal como lo ve la app; `engine`: su entorno (E2). */
+export type ProjectSummary = ProtocolProjectSummary & { engine?: string }
+
+/** Los proyectos de un entorno, marcados y recordados por id y raíz para enrutar. */
+function projectsIn<T extends { id: string; root?: string | null }>(rows: T[], engine: string): Array<T & { engine: string }> {
+  return rows.map((row) => {
+    rememberSessionEngine(row.id, engine)
+    rememberSessionEngine(row.root ?? null, engine)
+    return { ...row, engine }
+  })
+}
 /** Lo que `project.update` cambia; `permission_profile: ''` quita el valor por defecto (P-5). */
 export type ProjectPatch = { name?: string; description?: string; pinned?: boolean; archived?: boolean; permission_profile?: '' | 'read-only' | 'workspace' | 'full-access' }
 
@@ -614,6 +687,78 @@ export interface SkillReview {
   findings: SkillFinding[]
 }
 
+/** Las piezas de tu biblioteca (plan «Entornos», E7b, `library_sync_v1`). */
+export type LibraryKind =
+  | 'soul'
+  | 'provider'
+  | 'mcp_remote'
+  | 'skill'
+  | 'memory'
+  | 'project_memory'
+  | 'skill_state'
+  | 'memory_forget'
+  | 'active_soul'
+  | 'soul_intensity'
+  | 'instructions'
+  | 'preference'
+  | 'profile'
+
+export interface LibraryItem {
+  kind: LibraryKind | string
+  key: string
+  label: string
+  /** Los centros (servidores) a los que aún no llegó este cambio. */
+  pending: string[]
+  /** Una skill de más de 20 MB: no viaja. */
+  too_big?: boolean
+  size?: number
+  /** Un proveedor: si aquí ya tiene con qué conectarse (su clave no viaja). */
+  connected?: boolean
+  /** Un conector remoto cuyo secreto no viajó: hay que conectarlo aquí. */
+  needs_secret?: boolean
+  /** Una skill que es la copia de otra cambiada en dos sitios. */
+  conflict?: { of: string; from: string }
+}
+
+export interface LibraryHub {
+  /** El id del entorno que hace de centro (el servidor). */
+  id: string
+  name: string
+  synced_at: string | null
+  /** Cambios de aquí que ese centro aún no tiene. */
+  pending: number
+}
+
+export interface LibraryTrashItem {
+  id: string
+  name: string
+  /** Segundos Unix. */
+  deleted_at: number
+}
+
+export interface LibraryView {
+  version: number
+  environment: { id: string; name: string }
+  /** Solo en el entorno que hace de centro. */
+  hub: { revision: number; peers: number } | null
+  hubs: LibraryHub[]
+  items: LibraryItem[]
+  trash: LibraryTrashItem[]
+  /** Tipos que no se pudieron leer ahora: se reintentan, no cuentan como borrados. */
+  unreadable: string[]
+}
+
+export type LibraryKeep = 'original' | 'copy' | 'both'
+
+/** `~/.rinari/RINARI.md` de un entorno; `content: null` si no hay. */
+export interface GlobalInstructions {
+  content: string | null
+  path: string
+}
+
+/** Lo que falta aquí para una skill (E7a): un sistema o un programa del `PATH`. */
+export type SkillMissing = { kind: 'os'; needs: string[]; here: string } | { kind: 'bin'; name: string }
+
 export interface SkillEntry {
   name: string
   description: string
@@ -638,6 +783,11 @@ export interface SkillEntry {
     updated_at: string | null
     learned_from: string | null
   }
+  /** Lo que declara necesitar de la máquina (E7a, `skill_requirements_v1`). */
+  requires?: { os: string[]; bins: string[]; compatibility: string } | null
+  /** `false`: aquí no corre; `missing` dice por qué. Ausente con un Engine viejo. */
+  available?: boolean
+  missing?: SkillMissing[]
 }
 
 export interface SkillDetail extends SkillEntry {
@@ -1259,24 +1409,67 @@ export const engineApi = {
   start: () => platform().engine.start(),
   shutdown: () => platform().engine.shutdown(),
   restart: () => platform().engine.restart(),
-  sessions: (kind?: string, includeClosed?: boolean, projectId?: string, state?: string, limit?: number) =>
-    platform().command<{ sessions: SessionSummary[] }>("session_list", {
-      kind: kind ?? null,
-      include_closed: includeClosed ?? null,
-      project_id: projectId ?? null,
-      state: state ?? null,
-      limit: limit ?? null,
-    }),
-  createSession: (options?: { cwd?: string; chat?: boolean; title?: string; mode?: string; permission_profile?: string; project_id?: string }) =>
-    platform().command<{ session: SessionSummary; created: boolean }>("session_create", {
-      cwd: options?.cwd ?? null,
-      chat: options?.chat ?? false,
-      title: options?.title ?? null,
-      mode: options?.mode ?? 'build',
-      // Sin elegir: el valor por defecto del proyecto (o Proyecto) lo pone el Engine.
-      permission_profile: options?.permission_profile ?? null,
-      project_id: options?.project_id ?? null,
-    }),
+  /** Las conversaciones de un entorno (`engine`); sin él, las del de contexto. */
+  sessions: async (kind?: string, includeClosed?: boolean, projectId?: string, state?: string, limit?: number, engine?: string) => {
+    const target = engine ?? contextEngine()
+    const result = await platform().command<{ sessions: SessionSummary[] }>(
+      "session_list",
+      {
+        kind: kind ?? null,
+        include_closed: includeClosed ?? null,
+        project_id: projectId ?? null,
+        state: state ?? null,
+        limit: limit ?? null,
+      },
+      { engine: target },
+    )
+    return { ...result, sessions: inEnvironment(result.sessions, target) as SessionSummary[] }
+  },
+  /**
+   * La lista unida (E2): las conversaciones de cada entorno en `engines`, a la
+   * vez. Un entorno que no responde no tumba a los demás: va en `failed`.
+   * `complete` son los entornos cuya lista cupo entera (prueba que lo que
+   * falta ya no está).
+   */
+  sessionsEverywhere: async (engines: string[], limit: number) => {
+    const settled = await Promise.allSettled(
+      engines.map((engine) => engineApi.sessions(undefined, true, undefined, undefined, limit, engine)),
+    )
+    const sessions: SessionSummary[] = []
+    const complete: string[] = []
+    const failed: Array<{ engine: string; error: unknown }> = []
+    settled.forEach((outcome, index) => {
+      const engine = engines[index]
+      if (outcome.status === 'rejected') {
+        failed.push({ engine, error: outcome.reason })
+        return
+      }
+      sessions.push(...outcome.value.sessions)
+      if (outcome.value.sessions.length < limit) complete.push(engine)
+    })
+    // Una sola lista por actividad: el entorno no ordena, lo reciente sí.
+    sessions.sort((a, b) => String(b.last_active_at ?? '').localeCompare(String(a.last_active_at ?? '')))
+    return { sessions, complete, failed }
+  },
+  createSession: async (options?: { cwd?: string; chat?: boolean; title?: string; mode?: string; permission_profile?: string; project_id?: string; engine?: string }) => {
+    // Nace en el entorno elegido en el composer, o en el de contexto.
+    const target = options?.engine ?? contextEngine()
+    const result = await platform().command<{ session: SessionSummary; created: boolean }>(
+      "session_create",
+      {
+        cwd: options?.cwd ?? null,
+        chat: options?.chat ?? false,
+        title: options?.title ?? null,
+        mode: options?.mode ?? 'build',
+        // Sin elegir: el valor por defecto del proyecto (o Proyecto) lo pone el Engine.
+        permission_profile: options?.permission_profile ?? null,
+        project_id: options?.project_id ?? null,
+      },
+      { engine: target },
+    )
+    if (!result?.session) return result
+    return { ...result, session: inEnvironment([result.session], target)[0] as SessionSummary }
+  },
   openSession: (reference: string) =>
     platform().command<{ session: SessionSummary; created: boolean; warnings: string[]; trust_state?: TrustState | null; branch_change?: BranchChange | null }>(
       "session_open",
@@ -1656,10 +1849,44 @@ export const engineApi = {
     platform().command<{ settings: { character_intensity: 'minimal' | 'balanced' | 'full'; options: string[]; default: string } }>("soul_settings_get"),
   soulSettingsSet: (character_intensity: 'minimal' | 'balanced' | 'full') =>
     platform().command<{ settings: { character_intensity: 'minimal' | 'balanced' | 'full'; options: string[]; default: string } }>("soul_settings_set", { character_intensity }),
-  /** Presencia: la conversación continua con Rinari (`presence_v1`). */
-  presenceGet: () => platform().command<{ presence: PresenceState }>("presence_get"),
-  presenceSet: (enabled: boolean) =>
-    platform().command<{ presence: PresenceState }>("presence_set", { enabled }),
+  /**
+   * Presencia: la conversación continua con Rinari (`presence_v1`). Vive en un
+   * solo entorno: sus llamadas van a ese (`engine`).
+   */
+  presenceGet: (engine?: string) =>
+    platform().command<{ presence: PresenceState }>("presence_get", {}, engine ? { engine } : undefined),
+  presenceSet: (enabled: boolean, engine?: string) =>
+    platform().command<{ presence: PresenceState }>("presence_set", { enabled }, engine ? { engine } : undefined),
+  /** Moverla (E6b, D22): primero la adopta el destino… */
+  presenceAdopt: (engine: string, sessionId: string, language: Language) =>
+    platform().command<{ presence: PresenceState; previous: SessionSummary | null }>(
+      "presence_adopt", { session_id: sessionId, language }, { engine },
+    ),
+  /** …y solo después la suelta el origen: allí queda como chat. */
+  presenceRelease: (engine: string, language: Language) =>
+    platform().command<{ presence: PresenceState; released: SessionSummary | null }>(
+      "presence_release", { language }, { engine },
+    ),
+  /**
+   * Seguir una conversación en otro entorno (`session_continue_v1`, E6b). La
+   * comprobación previa no escribe nada; sin ella el Engine deja el paquete.
+   */
+  sessionExportCheck: (sessionId: string) =>
+    platform().command<{ check: ContinueCheck }>("session_export", { session_id: sessionId, check: true }),
+  sessionExport: (sessionId: string) =>
+    platform().command<{ check: ContinueCheck; package: ContinuePackage }>("session_export", { session_id: sessionId }),
+  /** Lo que dice el destino antes de crear nada: el proyecto y el modelo. */
+  sessionImportCheck: (engine: string, input: { project?: ContinueCheck['project']; model?: ContinueCheck['model'] }) =>
+    platform().command<ImportCheck>("session_import_check", {
+      ...(input.project ? { project: input.project } : {}),
+      ...(input.model ? { model: input.model } : {}),
+    }, { engine }),
+  /** `discard`: la ruta es una copia para importar; el destino la borra una vez dentro. */
+  sessionImport: (engine: string, path: string, discard = false) =>
+    platform().command<ImportResult>("session_import", discard ? { path, discard } : { path }, { engine }),
+  /** La que se queda dice dónde siguió, y su objetivo se pausa. */
+  sessionContinued: (sessionId: string, to: ContinuedLink) =>
+    platform().command<{ session: SessionSummary; goal_paused: boolean }>("session_continued", { session_id: sessionId, to }),
   pluginList: () => platform().command<{ plugins: PluginInfo[] }>("plugin_list"),
   pluginSetEnabled: (name: string, enabled: boolean) =>
     platform().command<{ plugin: PluginInfo }>("plugin_set_enabled", { name, enabled }),
@@ -1667,6 +1894,19 @@ export const engineApi = {
     platform().command<{ reports: Array<{ name: string; source: string; diagnostics: Array<{ code: string; message: string }> }> }>(
       "plugin_diagnostics",
     ),
+  /** «Tu biblioteca» de un entorno (E7b). */
+  libraryView: (engine: string) => platform().command<LibraryView>('library_view', {}, { engine }),
+  /** Dos versiones de una skill: quedarse con la original, la copia o las dos. */
+  libraryConflictResolve: (engine: string, name: string, keep: LibraryKeep) =>
+    platform().command<{ kept: string | string[] }>('library_conflict_resolve', { name, keep }, { engine }),
+  libraryTrashRestore: (engine: string, id: string) =>
+    platform().command<{ restored: string }>('library_trash_restore', { id }, { engine }),
+  /** `~/.rinari/RINARI.md`: instrucciones para todo, en todos los entornos. */
+  instructionsGlobalGet: (engine: string) =>
+    platform().command<GlobalInstructions>('instructions_global_get', {}, { engine }),
+  /** `null` o vacío lo quita. */
+  instructionsGlobalSet: (engine: string, content: string | null) =>
+    platform().command<GlobalInstructions>('instructions_global_set', { content }, { engine }),
   skillList: () => platform().command<{ skills: SkillEntry[] }>('skill_list'),
   skillGet: (name: string) => platform().command<{ skill: SkillDetail }>('skill_get', { name }),
   skillRead: (name: string, path: string, offset?: number) =>
@@ -2211,17 +2451,41 @@ export const engineApi = {
       approval_id: approvalId,
       decision,
     }),
-  snapshot: () => platform().command<{ snapshot: unknown }>("snapshot_get"),
+  /** El estado vivo de un entorno (turnos en curso); sin `engine`, el de contexto. */
+  snapshot: (engine?: string) =>
+    platform().command<{ snapshot: unknown }>("snapshot_get", {}, engine ? { engine } : undefined),
+  /**
+   * Las aprobaciones que esperan al dueño en un entorno, con la misma tarjeta
+   * que `approval.requested` (plan «Entornos», E1). Un Engine que no la
+   * conoce responde con error: quien llama lo ignora.
+   */
+  approvalList: (engine?: string) =>
+    platform().command<{ approvals: Array<Record<string, unknown>> }>("approval_list", {}, engine ? { engine } : undefined),
+  /**
+   * Lee conversaciones de un entorno hasta su `seq` (plan «Entornos», E5).
+   * Va siempre con `engine`: los ids viajan dentro de `items`.
+   */
+  sessionRead: (items: Array<{ session_id: string; seq: number }>, engine: string) =>
+    platform().command<{ items: unknown[] }>("session_read", { items }, { engine }),
 
-  projectRecents: (limit?: number) =>
-    platform().command<{ projects: ProjectSummary[] }>(
+  projectRecents: async (limit?: number, engine?: string) => {
+    const target = engine ?? contextEngine()
+    const result = await platform().command<{ projects: ProjectSummary[] }>(
       "project_list_recent",
       limit === undefined ? {} : { limit },
-    ),
-  projectList: (includeArchived = false) =>
-    platform().command<{ projects: ProjectSummary[] }>('project_list', {
-      include_archived: includeArchived,
-    }),
+      { engine: target },
+    )
+    return { ...result, projects: projectsIn(result.projects, target) as ProjectSummary[] }
+  },
+  projectList: async (includeArchived = false, engine?: string) => {
+    const target = engine ?? contextEngine()
+    const result = await platform().command<{ projects: ProjectSummary[] }>(
+      'project_list',
+      { include_archived: includeArchived },
+      { engine: target },
+    )
+    return { ...result, projects: projectsIn(result.projects, target) as ProjectSummary[] }
+  },
   projectGet: (projectId: string) =>
     platform().command<{ project: ProjectSummary }>('project_get', { project_id: projectId }),
   projectAdd: (path: string, name?: string, description?: string) =>

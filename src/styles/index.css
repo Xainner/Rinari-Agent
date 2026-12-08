@@ -1037,6 +1037,9 @@ button.child-report-title:hover { color: var(--text); text-decoration-color: var
 .goal-objective { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; color: var(--text); }
 .goal-meta { display: flex; min-width: 0; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--text-subtle); }
 .goal-chip { height: 18px; flex-shrink: 0; padding: 0 7px; font-size: 10.5px; }
+/* Entornos (E2): el distintivo de dónde vive una conversación; sin conexión, atenuado. */
+.env-chip { height: 17px; max-width: 38%; flex-shrink: 0; padding: 0 6px; font-size: 10px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+.env-chip[data-offline] { opacity: 0.55; }
 .goal-actions { display: flex; flex-shrink: 0; align-items: center; gap: 2px; }
 .goal-action { position: relative; }
 .goal-dock .btn[aria-expanded='true'] { color: var(--text); background: var(--bg-active); }
@@ -1229,6 +1232,23 @@ button.processes-collapsed-line { display: flex; align-items: center; gap: 8px; 
    brillo quieto (no parpadea: es un estado, no un trabajo en curso). */
 /* La miga lleva su separador: «← Madre · Encargo / Hija». */
 .chat-header-mother::after { content: '/'; margin-left: 4px; color: var(--line-3); }
+/* Seguida en otro entorno (E6b): «Viene de …» / «Siguió en …», junto al título. */
+.chat-header-continued { display: inline-flex; min-width: 0; max-width: 240px; flex-shrink: 0; align-items: center; gap: 5px; font-size: 11.5px; }
+button.chat-header-continued { cursor: pointer; transition: border-color var(--dur-fast), color var(--dur-fast); }
+button.chat-header-continued:hover { border-color: var(--line-3); color: var(--text); }
+.continue-elsewhere-where { display: flex; flex-direction: column; gap: 6px; }
+/* Ajustes → Entornos: dónde vive la Presencia (E6b). */
+.presence-home { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line-1); border-radius: var(--r-md); background: rgb(255 255 255 / 0.02); }
+.presence-home > svg { flex-shrink: 0; color: var(--accent-2); }
+.presence-home-select { flex: 0 0 auto; width: 220px; max-width: 45%; }
+.continue-elsewhere-plan { display: flex; flex-direction: column; gap: 6px; }
+.continue-elsewhere-loading { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-muted); }
+.continue-elsewhere-note { display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px; border: 1px solid var(--line-1); border-radius: var(--r-md); font-size: 12px; line-height: 1.45; color: var(--text-muted); }
+.continue-elsewhere-note > svg { flex-shrink: 0; margin-top: 1px; }
+.continue-elsewhere-note[data-tone='warning'] { border-color: color-mix(in srgb, var(--warning) 30%, transparent); background: color-mix(in srgb, var(--warning) 7%, transparent); }
+.continue-elsewhere-note[data-tone='warning'] > svg { color: var(--warning); }
+.continue-elsewhere-note[data-tone='danger'] { border-color: color-mix(in srgb, var(--danger) 30%, transparent); background: color-mix(in srgb, var(--danger) 7%, transparent); }
+.continue-elsewhere-note[data-tone='danger'] > svg { color: var(--danger); }
 .sidebar-signal[data-signal="failed"] { background: var(--danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 18%, transparent); }
 .sidebar-signal[data-signal="unread"] { background: var(--accent-2); box-shadow: 0 0 6px rgb(167 139 250 / 0.6); }
 .sidebar-signal[data-signal="needs_you"] { display: grid; width: 16px; height: 16px; place-items: center; color: #2b1d00; background: var(--warning); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warning) 20%, transparent); animation: sidebar-needs 1.8s ease-in-out 3; }
@@ -3062,6 +3082,9 @@ li[data-state='active'] .startup-step-mark { border: 2px solid rgb(167 139 250 /
 .settings-nav-item.is-active::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 3px; background: linear-gradient(var(--violet-300), var(--violet-500)); }
 .settings-nav-item.is-active svg { color: var(--violet-300); }
 .settings-page { animation: rinari-rise var(--dur-slow) var(--ease-out) both; }
+.settings-env { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--line-1); border-radius: var(--radius-surface); background: var(--glass-1); }
+.user-via { padding-right: 4px; font-size: 11px; color: var(--text-subtle); }
+.settings-env-label { font-family: var(--font-mono); font-size: 10px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-subtle); }
 .settings-card { border-radius: var(--r-lg); border: 1px solid var(--line-1); background: linear-gradient(180deg, rgb(26 19 44 / 0.7), rgb(16 12 27 / 0.75)); padding: 20px; box-shadow: var(--inset-hi); }
 .theme-card { display: flex; flex-direction: column; gap: 4px; border-radius: var(--r-md); border: 1px solid var(--line-1); background: rgb(10 8 18 / 0.5); padding: 10px; }
 .theme-card[data-active] { border-color: rgb(196 181 253 / 0.55); box-shadow: 0 0 0 3px rgb(147 88 255 / 0.14); }
@@ -3090,6 +3113,14 @@ li[data-state='active'] .startup-step-mark { border: 2px solid rgb(167 139 250 /
 .server-empty svg { flex-shrink: 0; color: var(--violet-300); }
 .server-hint { display: flex; align-items: flex-start; gap: 7px; font-size: 11.5px; line-height: 1.5; color: var(--text-subtle); }
 .server-hint svg { flex-shrink: 0; margin-top: 2px; }
+/* «Usar este equipo desde fuera» (Entornos E3): estado, registro e indicador. */
+.outside-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 12px; border-radius: var(--r-md); border: 1px solid var(--line-1); background: var(--bg-inset); animation: rinari-fade-in var(--dur-base) var(--ease-out) both; }
+.outside-status .r-chip svg { margin-right: 2px; }
+.outside-log ul { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.outside-log li { display: flex; gap: 10px; font-size: 12px; color: var(--text-muted); }
+.outside-log time { flex-shrink: 0; min-width: 7.5rem; font-variant-numeric: tabular-nums; color: var(--text-subtle); }
+.outside-indicator { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 22rem; animation: rinari-fade-in var(--dur-base) var(--ease-out) both; }
+.outside-indicator .r-chip { min-width: 0; gap: 5px; }
 /* «o escribe la dirección y el código»: un divisor con su texto, no una etiqueta suelta. */
 .server-or { display: flex; align-items: center; gap: 12px; font-size: 11.5px; color: var(--text-subtle); }
 .server-or::before, .server-or::after { content: ''; flex: 1 1 0; height: 1px; background: var(--line-1); }
@@ -3143,6 +3174,20 @@ li[data-state='active'] .startup-step-mark { border: 2px solid rgb(167 139 250 /
 .btn-primary:disabled { opacity: 1; color: var(--text-subtle); background: var(--bg-hover); box-shadow: inset 0 0 0 1px var(--line-2); }
 .mcp-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 28px 16px; text-align: center; font-size: 13px; color: var(--text-muted); }
 .mcp-empty img { width: 130px; height: 130px; object-fit: contain; animation: rinari-rise var(--dur-slow) var(--ease-out) both, home-float 7s ease-in-out 0.6s infinite; }
+
+/* -- Tu biblioteca (plan «Entornos», E7b) ---------------------------------------------- */
+.library-hubs { display: flex; flex-direction: column; gap: 8px; }
+.library-hub,
+.library-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.library-hub { padding: 10px 12px; border-radius: var(--r-md); background: var(--bg-inset); box-shadow: inset 0 0 0 1px var(--line-1); }
+.library-row { padding: 8px 0; border-bottom: 1px solid var(--line-1); }
+.library-row:last-child { border-bottom: 0; padding-bottom: 0; }
+/* Una frase y sus botones debajo: los botones no la aprietan en una columna. */
+.library-row[data-stack] { flex-direction: column; align-items: flex-start; gap: 8px; }
+.library-kinds { display: grid; grid-template-columns: minmax(150px, max-content) 48px 1fr; align-items: baseline; gap: 8px 14px; }
+.library-kind { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; }
+.library-count { font-family: var(--font-display); font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text); text-align: right; }
+.library-names { min-width: 0; overflow: hidden; font-size: 12px; color: var(--text-subtle); text-overflow: ellipsis; white-space: nowrap; }
 
 /* -- Conectores (plan de conectores C3) ------------------------------------------ */
 .connector-list { display: flex; flex-direction: column; gap: 12px; }

@@ -130,6 +130,7 @@ anunciar soporte.
 
 | Versión | Fecha | Commit | Engine | Notas |
 |---|---|---|---|---|
+| v0.4.5 | 2026-12-08 | (tag v0.4.5) | 0c821ca | [v0.4.5.md](releases/v0.4.5.md) |
 | v0.4.4 | 2026-11-25 | (tag v0.4.4) | 9c2d617 | [v0.4.4.md](releases/v0.4.4.md) |
 | v0.4.3 | 2026-11-05 | (tag v0.4.3) | 98496c5 | [v0.4.3.md](releases/v0.4.3.md) |
 | v0.4.2 | 2026-11-03 | 1965829 | f082751 | [v0.4.2.md](releases/v0.4.2.md) |

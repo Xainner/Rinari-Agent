@@ -703,6 +703,7 @@ function normalizePersistedTurn(turn: TimelineTurn): TurnTimeline {
     errorRetryable: errorRetryable(turn.terminal?.error),
     errorDetails: turn.terminal?.error && typeof turn.terminal.error === 'object'
       ? (turn.terminal.error as { details?: Record<string, unknown> }).details : undefined,
+    cut: turn.status === 'completed' && turn.terminal?.kind === 'truncated' ? true : undefined,
     items: [],
   }
   for (const item of turn.items) {
@@ -777,6 +778,7 @@ export function turnTimelineReducer(state: TurnTimelineState, action: TimelineAc
           errorCode: incomingTerminal ? incoming.errorCode : current.errorCode,
           errorRetryable: incomingTerminal ? incoming.errorRetryable : current.errorRetryable,
           stopReason: incomingTerminal ? incoming.stopReason : current.stopReason,
+          cut: incomingTerminal ? incoming.cut : current.cut,
           items: incoming.items,
           usage: (newestUsage(current.usage, incoming.usage)?.revision ?? 0) > 0
             ? newestUsage(current.usage, incoming.usage)
@@ -969,6 +971,7 @@ export function turnTimelineReducer(state: TurnTimelineState, action: TimelineAc
         errorCode: event === 'turn.failed' ? errorCode(payload.error) : timeline.errorCode,
         errorRetryable: event === 'turn.failed' ? errorRetryable(payload.error) : timeline.errorRetryable,
         errorDetails: event === 'turn.failed' && payload.error && typeof payload.error === 'object' ? (payload.error as { details?: Record<string, unknown> }).details : timeline.errorDetails,
+        cut: event === 'turn.completed' ? (text(payload.kind) === 'truncated' || undefined) : timeline.cut,
         stopReason: event === 'turn.stopped'
           ? {
               code: text(payload.reason) || 'stopped',

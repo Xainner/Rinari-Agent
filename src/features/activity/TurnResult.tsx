@@ -1,4 +1,4 @@
-import { Check, ChevronRight, CircleAlert, Copy, Stethoscope } from 'lucide-react'
+import { Check, ChevronRight, CircleAlert, Copy, Stethoscope, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { memo, useEffect, useState, type ReactNode } from 'react'
 import { hasTranslation, useI18n, type I18nKey } from '../../i18n'
@@ -50,7 +50,8 @@ function TurnResult({ timeline, planActions, provisional }: TurnResultProps) {
   const calm = useCalmMotion()
   const back = useReturnMark(timeline.turnId, calm)
   const failed = timeline.status === 'failed'
-  if (!final && changeSets.length === 0 && !failed) return null
+  const cut = terminal && timeline.cut === true
+  if (!final && changeSets.length === 0 && !failed && !cut) return null
   return (
     <div ref={ref} data-testid="turn-result" data-turn-id={timeline.turnId} data-status={timeline.status} data-return={back.state ?? undefined} className="turn-result space-y-3">
       {back.state && <ReturnPill outcome={back.outcome} completedAt={back.completedAt} />}
@@ -64,6 +65,12 @@ function TurnResult({ timeline, planActions, provisional }: TurnResultProps) {
           <MessageBubble message={{ id: final.id, role: 'assistant', content: final.content, createdAt: final.occurredAt, turnId: timeline.turnId }} />
         </>)}
       {changeSets.map((item) => <ChangeSetRow key={item.id} item={item} turnActive={ACTIVE.has(timeline.status)} />)}
+      {cut && (
+        <p className="turn-cut" data-testid="turn-cut" role="note">
+          <TriangleAlert size={14} aria-hidden="true" className="turn-cut-icon" />
+          <span>{t(final ? 'turnResult.cut' : 'turnResult.cutEmpty')}</span>
+        </p>
+      )}
       {failed && <FailureCause timeline={timeline} />}
       {failed && timeline.errorDetails?.history_preserved === true && (
         <p className="text-xs text-[var(--text-muted)]">{t('turnResult.historyPreserved')}</p>

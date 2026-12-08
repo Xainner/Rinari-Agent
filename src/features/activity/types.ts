@@ -336,6 +336,8 @@ export interface TurnTimeline {
   userMessage: string
   items: TimelineItem[]
   stopReason?: TurnStopReason
+  /** G-1: terminó porque el modelo llegó a su límite de salida, no porque acabó. */
+  cut?: boolean
   errorDetails?: Record<string, unknown>
   error?: string
   /** Código del error terminal (`PROVIDER_MODEL_FAILURE`…) y si se puede reintentar. */

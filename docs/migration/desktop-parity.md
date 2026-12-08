@@ -6,8 +6,8 @@ iniciales vinieron de la captura de Tauri 0.1.3 hecha para la migración, y
 desde entonces el fichero es el inventario de Electron. La regla para añadir
 un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 
-- Comandos: **361**
-- Respaldados por Engine: **355**
+- Comandos: **366**
+- Respaldados por Engine: **360**
 - Resueltos por el host: **6**
 - Adaptadores manuales fail-closed: **8**
 - Imports Tauri activos: **0**
@@ -123,6 +123,11 @@ un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 | `images_settings_get` | engine | `images.settings.get` | `src/services/engine.ts` |
 | `images_settings_set` | engine | `images.settings.set` | `src/services/engine.ts` |
 | `initial_open_request` | host | — | **ninguno** |
+| `instructions_global_get` | engine | `instructions.global.get` | `src/services/engine.ts` |
+| `instructions_global_set` | engine | `instructions.global.set` | `src/services/engine.ts` |
+| `library_conflict_resolve` | engine | `library.conflict.resolve` | `src/services/engine.ts` |
+| `library_trash_restore` | engine | `library.trash.restore` | `src/services/engine.ts` |
+| `library_view` | engine | `library.view` | `src/services/engine.ts` |
 | `mcp_auth_cancel` | engine | `mcp.auth.cancel` | `src/services/engine.ts` |
 | `mcp_auth_signout` | engine | `mcp.auth.signout` | `src/services/engine.ts` |
 | `mcp_auth_start` | engine | `mcp.auth.start` | `src/services/engine.ts` |

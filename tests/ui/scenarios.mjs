@@ -1030,6 +1030,21 @@ export const scenarios = {
       return { baseUrl: model.baseUrl, close: async () => { await gateway.close(); await model.close() } }
     },
   },
+  'library-sync': {
+    title: 'Tu biblioteca entre entornos (E7b): lo de esta PC llega al servidor y lo del servidor aquí; la página dice cuándo se sincronizó, edita las instrucciones para todo, avisa de lo que falta conectar, resuelve dos versiones de una skill y restaura una quitada (real con RINARI_E2E_GATEWAY; sin él, solo la parte de la app)',
+    phases: ['exercise'],
+    fixtures: (data) => {
+      mkdirSync(join(data, 'engine', 'skills', 'cortar-video'), { recursive: true })
+      writeFileSync(join(data, 'engine', 'skills', 'cortar-video', 'SKILL.md'), ['---', 'name: cortar-video', 'description: Corta un video en clips.', '---', '', 'Usa ffmpeg.', ''].join('\n'))
+      writeFileSync(join(data, 'engine', 'RINARI.md'), 'Responde en español.\n')
+    },
+    // No model: nothing here runs a turn. With a Gateway, it starts here.
+    model: async (data) => {
+      if (!gatewayConfigured()) return null
+      const gateway = await startGateway(data)
+      return { baseUrl: '', close: () => gateway.close() }
+    },
+  },
   'continue-elsewhere': {
     title: 'Seguir en otro entorno: una conversación de esta PC sigue en el servidor con su historial y los dos lados se enlazan; la Presencia se muda al servidor (real con RINARI_E2E_GATEWAY; sin él, se salta)',
     phases: ['exercise'],

@@ -41,3 +41,21 @@ it('cancels a pending device operation and removes its public code', async () =>
   await screen.findByText('Authorization cancelled')
   expect(screen.queryByText('PUBLIC-CODE')).toBeNull()
 })
+
+it('on another environment it signs in with a device code only', async () => {
+  const { setContextEngine } = await import('../../platform/environments')
+  const bridge = createTestBridge()
+  restore = setPlatformForTests(bridge)
+  bridge.mockCommand('provider_auth_get', () => disconnected)
+  setContextEngine('srv')
+  try {
+    render(<I18nProvider lang="en"><ProviderAuthPanel providerAlias="account" onConnected={() => {}} /></I18nProvider>)
+    await screen.findByText('Disconnected')
+    // Its browser sign-in would return to that computer's localhost, not this one.
+    expect(screen.queryByText('Connect account')).toBeNull()
+    expect(screen.getByText('Use device code')).toBeTruthy()
+    expect(screen.getByTestId('provider-remote-login').textContent).toContain('sign in with a code')
+  } finally {
+    setContextEngine('local')
+  }
+})

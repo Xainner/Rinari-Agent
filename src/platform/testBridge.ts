@@ -8,7 +8,7 @@
  */
 
 import type { AttentionIndicators } from '../../electron/shared/indicators'
-import type { EnginesView, OutsidePatch, OutsideView, PairServerRequest } from '../../electron/shared/contracts'
+import type { EnginesView, OutsidePatch, OutsideView, PairServerRequest, SecretCopyRequest, SecretCopyResult, SignInRelayRequest } from '../../electron/shared/contracts'
 import type { FlowResult } from '../types/protocol.generated'
 import type {
   ContextMenuItem,
@@ -78,6 +78,12 @@ export interface TestBridge extends DesktopBridge {
   /** «Usar este equipo desde fuera» del host de prueba y los cambios pedidos. */
   outside: OutsideView
   readonly outsidePatches: OutsidePatch[]
+  /** Copias de claves pedidas (E7c) y la respuesta de la próxima: un resultado o un error. */
+  readonly secretCopies: SecretCopyRequest[]
+  nextSecretCopy: SecretCopyResult | { code: string; message: string } | null
+  /** Inicios de sesión con el navegador de este equipo (E7c): pedidos y cancelados. */
+  readonly signInRelays: SignInRelayRequest[]
+  readonly signInRelayCancels: SignInRelayRequest[]
   /** Simula un cambio de estado de la conexión de salida. */
   emitOutside(view: OutsideView): void
   initialHandoff: OpenRequest
@@ -230,6 +236,10 @@ function emptyFlow(scope: FlowScopeRequest): FlowResult {
       onBattery: false,
     },
     outsidePatches: [],
+    secretCopies: [],
+    nextSecretCopy: null,
+    signInRelays: [],
+    signInRelayCancels: [],
     emitOutside(view) {
       bridge.outside = view
       for (const listener of outsideListeners) listener(view)
@@ -374,6 +384,26 @@ function emptyFlow(scope: FlowScopeRequest): FlowResult {
       async onOutside(callback) {
         outsideListeners.add(callback)
         return () => outsideListeners.delete(callback)
+      },
+      async copySecret(request) {
+        bridge.secretCopies.push(request)
+        const next = bridge.nextSecretCopy
+        bridge.nextSecretCopy = null
+        if (next && 'code' in next) throw Object.assign(new Error(next.message), next)
+        return next ?? { kind: request.kind, key: request.key, filled: [request.kind === 'provider' ? 'api_key' : 'auth-token'] }
+      },
+      async signInRelayStart(request) {
+        bridge.signInRelays.push(request)
+        return {
+          name: request.name,
+          flow_id: `relay-${bridge.signInRelays.length}`,
+          authorize_url: 'https://auth.example.test/authorize',
+          redirect_uri: 'http://127.0.0.1:47123/callback',
+          browser_opened: true,
+        }
+      },
+      async signInRelayCancel(request) {
+        bridge.signInRelayCancels.push(request)
       },
     },
 

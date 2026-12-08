@@ -11,6 +11,8 @@ import { environmentLabel, type EnvironmentView } from '../../stores/environment
 import { LOCAL_ENGINE } from '../../platform/environments'
 
 export const LIBRARY_CAPABILITY = 'library_sync_v1'
+/** Copiar una clave sellada de un entorno a otro (E7c, D30): los dos lados lo necesitan. */
+export const SECRET_COPY_CAPABILITY = 'secret_copy_v1'
 
 /** Lo que se cuenta, en este orden. `skill_state` y `memory_forget` son internos. */
 export const SHOWN_KINDS = ['soul', 'skill', 'profile', 'memory', 'project_memory', 'provider', 'mcp_remote', 'settings'] as const
@@ -40,7 +42,11 @@ export interface MissingConnection {
   engine: string
   where: string
   kind: 'provider' | 'mcp_remote'
+  /** La clave de biblioteca (proveedor) o el nombre (conector): con ella se copia. */
+  key: string
   name: string
+  /** Los entornos donde sí está conectado y desde los que se puede copiar su clave. */
+  sources: Array<{ engine: string; where: string }>
 }
 
 export interface TooBig {
@@ -93,15 +99,31 @@ export function summarize(items: LibraryItem[]): KindSummary[] {
 }
 
 /** Proveedores y conectores que llegaron sin su clave: hay que conectarlos allí. */
-export function missingConnections(libraries: EnvironmentLibrary[]): MissingConnection[] {
+function needsKey(item: LibraryItem): boolean {
+  return (item.kind === 'provider' && item.connected === false) || (item.kind === 'mcp_remote' && item.needs_secret === true)
+}
+
+function hasKey(item: LibraryItem): boolean {
+  return (item.kind === 'provider' && item.connected === true) || (item.kind === 'mcp_remote' && item.needs_secret === false)
+}
+
+/**
+ * Lo que llegó sin su clave, y desde dónde se puede copiar: otro entorno que
+ * lo tiene conectado. `canCopy` dice si un entorno sabe copiar claves; sin él,
+ * no se ofrece copiar.
+ */
+export function missingConnections(libraries: EnvironmentLibrary[], canCopy: (engine: string) => boolean = () => false): MissingConnection[] {
   const found: MissingConnection[] = []
   for (const library of libraries) {
     for (const item of library.view?.items ?? []) {
-      if (item.kind === 'provider' && item.connected === false) {
-        found.push({ engine: library.engine, where: library.label, kind: 'provider', name: item.label || item.key })
-      } else if (item.kind === 'mcp_remote' && item.needs_secret === true) {
-        found.push({ engine: library.engine, where: library.label, kind: 'mcp_remote', name: item.label || item.key })
-      }
+      if (!needsKey(item) || (item.kind !== 'provider' && item.kind !== 'mcp_remote')) continue
+      const sources = canCopy(library.engine)
+        ? libraries
+            .filter((other) => other.engine !== library.engine && canCopy(other.engine))
+            .filter((other) => (other.view?.items ?? []).some((candidate) => candidate.kind === item.kind && candidate.key === item.key && hasKey(candidate)))
+            .map((other) => ({ engine: other.engine, where: other.label }))
+        : []
+      found.push({ engine: library.engine, where: library.label, kind: item.kind, key: item.key, name: item.label || item.key, sources })
     }
   }
   return found

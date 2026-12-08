@@ -20,7 +20,7 @@
 
 import type { AttentionIndicators } from '../../electron/shared/indicators'
 import type { EngineBackedCommand } from './commands.generated'
-import type { BackgroundPatch, BackgroundSettings, HostSettings, HostSettingsPatch, ReviewExportRequest, DiagnosticsExportResult, DiagnosticsPreview, EnginesView, FlowScopeRequest, OutsidePatch, OutsideView, OpenJsonRequest, OpenJsonResult, PairServerRequest, RemoteEngine, SaveJsonRequest, SaveJsonResult, WorkspaceMedia } from '../../electron/shared/contracts'
+import type { BackgroundPatch, BackgroundSettings, HostSettings, HostSettingsPatch, ReviewExportRequest, DiagnosticsExportResult, DiagnosticsPreview, EnginesView, FlowScopeRequest, OutsidePatch, OutsideView, OpenJsonRequest, OpenJsonResult, PairServerRequest, RemoteEngine, SaveJsonRequest, SaveJsonResult, SecretCopyRequest, SecretCopyResult, SignInRelayRequest, SignInRelayStart, WorkspaceMedia } from '../../electron/shared/contracts'
 import type { FlowResult } from '../types/protocol.generated'
 import type { EngineStatus } from './engineStatus'
 import type { Language } from '../types'
@@ -171,6 +171,14 @@ export interface DesktopBridge {
     outside(): Promise<OutsideView>
     setOutside(patch: OutsidePatch): Promise<OutsideView>
     onOutside(callback: (view: OutsideView) => void): Promise<Unsubscribe>
+    /**
+     * Tu biblioteca (E7c, D30): la clave de un proveedor o conector pasa
+     * sellada de un entorno a otro. Aquí solo vuelve qué se llenó.
+     */
+    copySecret(request: SecretCopyRequest): Promise<SecretCopyResult>
+    /** Iniciar sesión en un conector de otro entorno con el navegador de este equipo (D31). */
+    signInRelayStart(request: SignInRelayRequest): Promise<SignInRelayStart>
+    signInRelayCancel(request: SignInRelayRequest): Promise<void>
   }
 
   handoff: {

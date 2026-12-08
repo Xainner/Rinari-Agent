@@ -1,19 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { AlertCircle, ArchiveRestore, CloudOff, KeyRound, RotateCcw, Server } from 'lucide-react'
+import { AlertCircle, ArchiveRestore, CloudOff, Copy, KeyRound, LoaderCircle, RotateCcw, Server } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Section } from '../../components/settings/parts'
 import { ProgressBar } from '../../components/ui/progress-bar'
 import { hasTranslation, useI18n, type I18nKey } from '../../i18n'
 import { duration, ease, instant, useCalmMotion } from '../../lib/motion'
+import { platform } from '../../platform'
 import { LOCAL_ENGINE } from '../../platform/environments'
-import { commandMessage, engineApi, onEngineEvent, type LibraryKeep } from '../../services/engine'
+import { commandMessage, engineApi, isCommandError, onEngineEvent, type LibraryKeep } from '../../services/engine'
 import { environmentLabel, useEnvironments } from '../../stores/environments'
 import { useUIStore } from '../../stores/ui'
 import { art } from '../rinari/art'
 import {
   LIBRARY_CAPABILITY,
+  SECRET_COPY_CAPABILITY,
   ago,
   conflicts,
   gatherLibraries,
@@ -24,6 +26,7 @@ import {
   tooBig,
   trash,
   type EnvironmentLibrary,
+  type MissingConnection,
 } from './library'
 
 /** Cuántos nombres se ven de cada tipo antes de «+N». */
@@ -111,6 +114,21 @@ export default function LibrarySettings() {
     useUIStore.getState().setSettingsSection(kind === 'provider' ? 'providers' : 'mcp')
   }
 
+  /**
+   * La clave viaja sellada para ese entorno: main la pide al de origen y se la
+   * entrega al destino. Aquí no llega ni la clave ni el sobre (E7c, D30).
+   */
+  function copyKey(item: MissingConnection, source: { engine: string; where: string }) {
+    return act(copyId(item), async () => {
+      try {
+        await platform().engines.copySecret({ from: source.engine, to: item.engine, kind: item.kind, key: item.key })
+      } catch (error) {
+        throw new Error(copyErrorText(t, error))
+      }
+      return t('library.connect.copied', { name: item.name, where: item.where })
+    })
+  }
+
   if (localReady && !localCapable) {
     return (
       <Section title={t('library.sync.title')}>
@@ -120,7 +138,8 @@ export default function LibrarySettings() {
   }
 
   const pendingConflicts = conflicts(view)
-  const missing = libraries ? missingConnections(libraries) : []
+  const canCopy = (engine: string) => environments.find((item) => item.engine === engine)?.capabilities[SECRET_COPY_CAPABILITY] === true
+  const missing = libraries ? missingConnections(libraries, canCopy) : []
   const big = libraries ? tooBig(libraries) : []
   const removed = libraries ? trash(libraries) : []
   const summary = view ? summarize(view.items) : []
@@ -239,9 +258,23 @@ export default function LibrarySettings() {
                 <p className="min-w-0 flex-1 text-sm text-[var(--text)]">
                   {t('library.connect.item', { name: item.name, where: item.where })}
                 </p>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => connect(item.engine, item.kind)}>
-                  {t('library.connect.action')}
-                </button>
+                <div className="flex flex-wrap justify-end gap-2">
+                  {item.sources[0] && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={busy !== null}
+                      data-testid="library-copy-key"
+                      onClick={() => void copyKey(item, item.sources[0])}
+                    >
+                      {busy === copyId(item) ? <LoaderCircle size={13} className="r-spin" aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+                      {t('library.connect.copy', { where: item.sources[0].where })}
+                    </button>
+                  )}
+                  <button type="button" className={`btn btn-sm ${item.sources[0] ? 'btn-ghost' : 'btn-secondary'}`} onClick={() => connect(item.engine, item.kind)}>
+                    {t(item.sources[0] ? 'library.connect.typeIt' : 'library.connect.action')}
+                  </button>
+                </div>
               </li>
             ))}
           </ul>
@@ -304,6 +337,18 @@ export default function LibrarySettings() {
       </Appear>
     </div>
   )
+}
+
+function copyId(item: MissingConnection): string {
+  return `copy:${item.engine}:${item.kind}:${item.key}`
+}
+
+/** Por qué no se pudo copiar, en palabras del dueño; lo desconocido, con el mensaje tal cual. */
+export function copyErrorText(t: (key: I18nKey, vars?: Record<string, string | number>) => string, error: unknown): string {
+  const code = isCommandError(error) ? error.code : null
+  const key = code ? `library.copyError.${code}` : ''
+  if (key && hasTranslation(key)) return t(key as I18nKey)
+  return t('library.copyError.unknown', { error: commandMessage(error) })
 }
 
 function kindName(t: (key: I18nKey, vars?: Record<string, string | number>) => string, kind: string): string {

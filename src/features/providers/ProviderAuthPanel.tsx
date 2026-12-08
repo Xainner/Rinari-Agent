@@ -1,11 +1,23 @@
 import { useEffect, useRef, useState } from 'react'
 import { engineApi, commandMessage } from '../../services/engine'
 import { platform } from '../../platform'
+import { LOCAL_ENGINE, contextEngine, onContextEngineChange } from '../../platform/environments'
 import type { ProviderAuthSnapshot } from '../../types/protocol.generated'
 import { useI18n } from '../../i18n'
 
+/**
+ * ¿El proveedor es de otro equipo? Ahí el navegador de este no puede volver a
+ * su `localhost`: se inicia sesión con un código de dispositivo (E7c).
+ */
+function useRemoteContext(): boolean {
+  const [engine, setEngine] = useState(contextEngine())
+  useEffect(() => onContextEngineChange(() => setEngine(contextEngine())), [])
+  return engine !== LOCAL_ENGINE
+}
+
 export default function ProviderAuthPanel({ providerAlias, onConnected }: { providerAlias: string; onConnected: () => void }) {
   const { t } = useI18n()
+  const remote = useRemoteContext()
   const [auth, setAuth] = useState<ProviderAuthSnapshot | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -48,6 +60,7 @@ export default function ProviderAuthPanel({ providerAlias, onConnected }: { prov
   const button = 'rounded-lg border border-[var(--border)] px-3 py-2 text-sm hover:bg-[var(--bg-hover)] disabled:opacity-50'
   return <div className="space-y-3">
     <p className="text-xs text-[var(--text-muted)]">{t('providers.experimental')}</p>
+    {remote && <p className="text-xs text-[var(--text-muted)]" data-testid="provider-remote-login">{t('providers.remoteLoginHint')}</p>}
     <p role="status" className="text-sm">{auth ? t(`providers.authState.${auth.status}`) : t('providers.loading')}</p>
     {auth?.detail && <p className="text-sm text-[var(--text-muted)]">{auth.detail}</p>}
     {error && <p role="alert" className="text-sm text-[var(--danger)]">{error}</p>}
@@ -57,7 +70,7 @@ export default function ProviderAuthPanel({ providerAlias, onConnected }: { prov
       {auth?.status === 'waiting'
         ? <button disabled={busy} className={button} onClick={() => void action('cancel')}>{t('providers.cancel')}</button>
         : <>
-          <button disabled={busy} className={button} onClick={() => void action('browser')}>{t('providers.login')}</button>
+          {!remote && <button disabled={busy} className={button} onClick={() => void action('browser')}>{t('providers.login')}</button>}
           <button disabled={busy} className={button} onClick={() => void action('device')}>{t('providers.deviceLogin')}</button>
           {auth?.status === 'connected' && <button disabled={busy} className={button} onClick={() => void action('logout')}>{t('providers.logout')}</button>}
         </>}

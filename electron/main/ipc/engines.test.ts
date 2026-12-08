@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { ValidationError } from '../../shared/validation'
-import { assertEngineId, assertPairRequest } from './register'
+import { assertEngineId, assertPairRequest, assertSecretCopy, assertSignInRelay } from './register'
 
 describe('assertEngineId', () => {
   it('accepts this computer and paired server ids', () => {
@@ -33,5 +33,30 @@ describe('assertPairRequest', () => {
     expect(() => assertPairRequest({ token: 'x' })).toThrow(/unknown pair field/)
     expect(() => assertPairRequest({ code: 1234 })).toThrow(ValidationError)
     expect(() => assertPairRequest({ link: 'x'.repeat(2049) })).toThrow(ValidationError)
+  })
+})
+
+const SRV = '3f2b8c1e-9d4a-4b6f-8e2d-1a2b3c4d5e6f'
+
+describe('assertSecretCopy', () => {
+  it('keeps from, to, kind and key: the public key is never the window\'s (D30)', () => {
+    const request = assertSecretCopy({ from: 'local', to: SRV, kind: 'provider', key: 'acct:openai', public_key: 'x25519:forged', to_key: 'x' })
+    expect(request).toEqual({ from: 'local', to: SRV, kind: 'provider', key: 'acct:openai' })
+  })
+
+  it('rejects the same environment, other kinds and odd keys', () => {
+    expect(() => assertSecretCopy({ from: SRV, to: SRV, kind: 'provider', key: 'k' })).toThrow(ValidationError)
+    expect(() => assertSecretCopy({ from: 'local', to: SRV, kind: 'session', key: 'k' })).toThrow(ValidationError)
+    expect(() => assertSecretCopy({ from: 'local', to: SRV, kind: 'provider', key: '' })).toThrow(ValidationError)
+    expect(() => assertSecretCopy({ from: 'local', to: SRV, kind: 'provider', key: 'a\u0000b' })).toThrow(ValidationError)
+    expect(() => assertSecretCopy({ from: 'local', to: 'elsewhere', kind: 'provider', key: 'k' })).toThrow(ValidationError)
+  })
+})
+
+describe('assertSignInRelay', () => {
+  it('takes another environment and a connector name', () => {
+    expect(assertSignInRelay({ engine: SRV, name: 'Google Drive' })).toEqual({ engine: SRV, name: 'Google Drive' })
+    expect(() => assertSignInRelay({ engine: 'local', name: 'notion' })).toThrow(ValidationError)
+    expect(() => assertSignInRelay({ engine: SRV, name: '  ' })).toThrow(ValidationError)
   })
 })

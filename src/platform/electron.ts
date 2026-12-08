@@ -45,7 +45,7 @@ import type {
   DiagnosticsPreview,
   CommandOptions,
 } from './contract'
-import type { EnginesView, OutsidePatch, OutsideView, PairServerRequest, RemoteEngine } from '../../electron/shared/contracts'
+import type { EnginesView, OutsidePatch, OutsideView, PairServerRequest, RemoteEngine, SecretCopyRequest, SecretCopyResult, SignInRelayRequest, SignInRelayStart } from '../../electron/shared/contracts'
 import { LOCAL_ENGINE, engineForCall, rememberEventEngine } from './environments'
 
 /** Superficie que expone el preload. Debe coincidir con `electron/preload`. */
@@ -68,6 +68,9 @@ interface DesktopHostApi {
     outside(): Promise<OutsideView>
     setOutside(patch: OutsidePatch): Promise<OutsideView>
     onOutside(callback: (view: OutsideView) => void): Unsubscribe
+    copySecret(request: SecretCopyRequest): Promise<SecretCopyResult>
+    signInRelayStart(request: SignInRelayRequest): Promise<SignInRelayStart>
+    signInRelayCancel(request: SignInRelayRequest): Promise<void>
   }
   command<T>(name: string, params?: Record<string, unknown>, engine?: string): Promise<T>
   window: {
@@ -281,6 +284,9 @@ export const electronBridge: DesktopBridge = {
     outside: () => required().engines.outside(),
     setOutside: (patch) => required().engines.setOutside(patch),
     onOutside: (callback) => ready(required().engines.onOutside(callback)),
+    copySecret: (request) => required().engines.copySecret(request),
+    signInRelayStart: (request) => required().engines.signInRelayStart(request),
+    signInRelayCancel: (request) => required().engines.signInRelayCancel(request),
   },
 
   handoff: {

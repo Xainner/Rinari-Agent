@@ -35,6 +35,20 @@ export const MAX_BUFFERED = 64 * 1024 * 1024
 const VIA_METHODS = new Set(['session.turn.start', 'session.turn.steer', 'operation.start'])
 /** Lo de anfitrión es de esta app, no de una ventana de fuera. */
 const BLOCKED_PREFIXES = ['host.']
+/**
+ * De los secretos, desde fuera solo se alcanza copiar una clave sellada
+ * (E7c, D30), por nombre exacto: el Gateway pone la clave pública del destino.
+ * Cualquier otro método `secret.`, de hoy o futuro, sigue cerrado.
+ */
+const SECRET_PREFIX = 'secret.'
+export const SECRET_METHODS_FROM_OUTSIDE: ReadonlySet<string> = new Set(['secret.export', 'secret.import'])
+
+/** ¿Una ventana de fuera puede pedir `method` a este equipo? */
+export function reachableFromOutside(method: string): boolean {
+  if (BLOCKED_PREFIXES.some((prefix) => method.startsWith(prefix))) return false
+  if (method.startsWith(SECRET_PREFIX)) return SECRET_METHODS_FROM_OUTSIDE.has(method)
+  return true
+}
 
 export type { OutsideLinkStatus, OutsideState, OutsideUse, OutsideWindow } from '../../shared/contracts'
 
@@ -528,7 +542,7 @@ export class HostLink {
       reply({ ok: false, error: { code: 'INVALID_FRAME', message: 'A request needs a method', retryable: false, details: {} } })
       return
     }
-    if (BLOCKED_PREFIXES.some((prefix) => method.startsWith(prefix))) {
+    if (!reachableFromOutside(method)) {
       reply({
         ok: false,
         error: { code: 'REMOTE_FORBIDDEN', message: `${method} is only for this computer's app`, retryable: false, details: {} },

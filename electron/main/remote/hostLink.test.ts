@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { Hello } from '../../shared/protocol'
 import type { SocketLike } from '../engine/WebSocketTransport'
-import { CLOSE_DUPLICATE, CLOSE_REMOVED, CLOSE_UNPAIRED, HostLink, hostSocketUrl, type HostLinkDeps } from './hostLink'
+import { CLOSE_DUPLICATE, CLOSE_REMOVED, CLOSE_UNPAIRED, HostLink, SECRET_METHODS_FROM_OUTSIDE, hostSocketUrl, reachableFromOutside, type HostLinkDeps } from './hostLink'
+import { ENGINE_METHODS } from '../../../src/types/protocol.generated'
 import type { HostFiles } from './hostFiles'
 
 type Listener = (event: never) => void
@@ -166,6 +167,31 @@ describe('HostLink', () => {
     await flush()
     expect(socket.sent.find((frame) => frame.id === 1)).toMatchObject({ ok: false, error: { code: 'REMOTE_FORBIDDEN' } })
     expect(socket.sent.find((frame) => frame.id === 2)).toMatchObject({ ok: false, error: { code: 'SESSION_NOT_FOUND', message: 'no such session' } })
+  })
+
+  it('lets a window from outside reach only the sealed key copy of the secrets', async () => {
+    const request = vi.fn(async () => ({ ok: true }))
+    const { link, sockets } = setup({ request })
+    const socket = online(link, sockets)
+    socket.frame({ type: 'request', id: 1, window: 'w1', method: 'secret.import', params: { envelope: {} } })
+    socket.frame({ type: 'request', id: 2, window: 'w1', method: 'secret.reveal', params: {} })
+    await flush()
+    expect(socket.sent.find((frame) => frame.id === 1)).toMatchObject({ ok: true })
+    expect(socket.sent.find((frame) => frame.id === 2)).toMatchObject({ ok: false, error: { code: 'REMOTE_FORBIDDEN' } })
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it('fails when a secret method of the schema is reachable from outside without being on the list', () => {
+    // A new `secret.` method stays closed from outside until it is named here on purpose.
+    const secrets = ENGINE_METHODS.filter((method) => method.startsWith('secret.'))
+    expect(secrets.length).toBeGreaterThan(0)
+    const reachable = secrets.filter((method) => reachableFromOutside(method))
+    expect(reachable.every((method) => SECRET_METHODS_FROM_OUTSIDE.has(method))).toBe(true)
+    expect([...SECRET_METHODS_FROM_OUTSIDE].every((method) => secrets.includes(method as (typeof secrets)[number]))).toBe(true)
+    expect(reachableFromOutside('secret.reveal')).toBe(false)
+    expect(reachableFromOutside('secret.export.plain')).toBe(false)
+    expect(reachableFromOutside('host.declare')).toBe(false)
+    expect(reachableFromOutside('session.get')).toBe(true)
   })
 
   it('sends events to the windows that watch them', () => {

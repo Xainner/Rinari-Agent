@@ -23,6 +23,10 @@ export const CHANNEL = {
   /** «Usar este equipo desde fuera» (E3): por qué servidor, mantener despierto y el registro. */
   enginesOutsideGet: 'rinari:engines.outside.get',
   enginesOutsideSet: 'rinari:engines.outside.set',
+  /** Tu biblioteca (E7c): una clave sellada de un entorno a otro y el relevo del inicio de sesión. */
+  enginesCopySecret: 'rinari:engines.copySecret',
+  enginesSignInRelayStart: 'rinari:engines.signInRelay.start',
+  enginesSignInRelayCancel: 'rinari:engines.signInRelay.cancel',
   /** Despachador de dominio: método de la allowlist + parámetros. */
   command: 'rinari:command',
   windowMinimize: 'rinari:window.minimize',
@@ -276,6 +280,47 @@ export interface OutsideView extends OutsideSettings {
 export interface OutsidePatch {
   remote?: string | null
   keepAwake?: boolean
+}
+
+/**
+ * Copiar una clave de un entorno a otro (plan «Entornos», E7c, D30). Main la
+ * pide sellada al de origen y se la entrega al destino: ni la clave ni el
+ * sobre vuelven aquí.
+ */
+export interface SecretCopyRequest {
+  /** El Engine que tiene la clave y el que la recibe (ids del grupo). */
+  from: string
+  to: string
+  kind: 'provider' | 'mcp_remote'
+  /** La clave de biblioteca del proveedor o el nombre del conector. */
+  key: string
+}
+
+export interface SecretCopyResult {
+  kind: 'provider' | 'mcp_remote'
+  key: string
+  /** Lo que se llenó allí (`api_key`, `auth-token`, `header-x-api-key`…). */
+  filled: string[]
+}
+
+/**
+ * Iniciar sesión en un conector de otro equipo con el navegador de este
+ * (E7c, D31): main escucha aquí la vuelta del navegador y se la pasa a ese Engine.
+ */
+export interface SignInRelayRequest {
+  engine: string
+  name: string
+}
+
+/** Lo que dijo `mcp.auth.start` de ese Engine, con el navegador abierto aquí. */
+export interface SignInRelayStart {
+  name: string
+  flow_id: string
+  authorize_url: string
+  redirect_uri: string
+  browser_opened: boolean
+  client?: string
+  expires_at?: string
 }
 
 /** Emparejar: el enlace del panel o la dirección y el código. */

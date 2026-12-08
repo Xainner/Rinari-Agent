@@ -44,6 +44,10 @@ import {
   type OutsideView,
   type PairServerRequest,
   type RemoteEngine,
+  type SecretCopyRequest,
+  type SecretCopyResult,
+  type SignInRelayRequest,
+  type SignInRelayStart,
 } from '../../shared/contracts'
 import {
   ValidationError,
@@ -96,6 +100,30 @@ export function assertEngineId(value: unknown): string {
     throw new ValidationError('engine id must be "local" or a paired server id')
   }
   return value
+}
+
+const LIBRARY_KEY = /^[^\u0000-\u001f]{1,300}$/
+
+/** De qué entorno a cuál, qué y cuál: nunca la clave pública, que pone main. */
+export function assertSecretCopy(value: unknown): SecretCopyRequest {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ValidationError('secret copy must be an object')
+  const raw = value as Record<string, unknown>
+  const from = assertEngineId(raw.from)
+  const to = assertEngineId(raw.to)
+  if (from === to) throw new ValidationError('secret copy needs two environments')
+  if (raw.kind !== 'provider' && raw.kind !== 'mcp_remote') throw new ValidationError('secret copy kind must be provider or mcp_remote')
+  if (typeof raw.key !== 'string' || !LIBRARY_KEY.test(raw.key)) throw new ValidationError('secret copy key is not valid')
+  return { from, to, kind: raw.kind, key: raw.key }
+}
+
+/** El entorno y el conector de un inicio de sesión con el navegador de este equipo. */
+export function assertSignInRelay(value: unknown): SignInRelayRequest {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ValidationError('sign-in relay must be an object')
+  const raw = value as Record<string, unknown>
+  const engine = assertEngineId(raw.engine)
+  if (engine === 'local') throw new ValidationError('this computer signs in on its own')
+  if (typeof raw.name !== 'string' || !raw.name.trim() || !LIBRARY_KEY.test(raw.name)) throw new ValidationError('connector name is not valid')
+  return { engine, name: raw.name }
 }
 
 /** `remote`: `null` (apagado) o el id de un servidor emparejado; `keepAwake`: booleano. */
@@ -152,6 +180,10 @@ export interface HostServices {
     /** «Usar este equipo desde fuera» (E3). */
     outside(): OutsideView
     setOutside(patch: OutsidePatch): Promise<OutsideView>
+    /** Tu biblioteca (E7c): la clave viaja sellada de un Engine a otro; aquí solo vuelve lo que se llenó. */
+    copySecret(request: SecretCopyRequest): Promise<SecretCopyResult>
+    signInRelayStart(request: SignInRelayRequest): Promise<SignInRelayStart>
+    signInRelayCancel(request: SignInRelayRequest): Promise<void>
   }
   window: {
     minimize(): void
@@ -510,6 +542,9 @@ export function registerIpc(registry: SenderRegistry, services: HostServices): (
     [CHANNEL.enginesForget, guarded(registry, (_event, id) => services.engines.forget(assertEngineId(id)))],
     [CHANNEL.enginesOutsideGet, guarded(registry, () => services.engines.outside())],
     [CHANNEL.enginesOutsideSet, guarded(registry, (_event, patch) => services.engines.setOutside(assertOutsidePatch(patch)))],
+    [CHANNEL.enginesCopySecret, guarded(registry, (_event, request) => services.engines.copySecret(assertSecretCopy(request)))],
+    [CHANNEL.enginesSignInRelayStart, guarded(registry, (_event, request) => services.engines.signInRelayStart(assertSignInRelay(request)))],
+    [CHANNEL.enginesSignInRelayCancel, guarded(registry, (_event, request) => services.engines.signInRelayCancel(assertSignInRelay(request)))],
     [
       CHANNEL.command,
       guarded(registry, (_event, name, params, engine) =>

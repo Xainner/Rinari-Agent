@@ -3,7 +3,10 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { toast } from 'sonner'
 import { I18nProvider } from '../../i18n'
+import { setPlatformForTests } from '../../platform'
+import { createTestBridge } from '../../platform/testBridge'
 import { engineApi, type LibraryItem, type LibraryView } from '../../services/engine'
 import { useEnvironments, type EnvironmentView } from '../../stores/environments'
 import { useUIStore } from '../../stores/ui'
@@ -13,6 +16,7 @@ import { ago, summarize } from './library'
 const listeners = vi.hoisted(() => [] as Array<(event: { event: string }) => void>)
 vi.mock('../../services/engine', () => ({
   commandMessage: (err: unknown) => (err instanceof Error ? err.message : String(err)),
+  isCommandError: (value: unknown) => typeof value === 'object' && value !== null && typeof (value as { code?: unknown }).code === 'string',
   onEngineEvent: (callback: (event: { event: string }) => void) => {
     listeners.push(callback)
     return Promise.resolve(() => undefined)
@@ -145,9 +149,55 @@ describe('Tu biblioteca', () => {
     const [provider, connector] = screen.getAllByTestId('library-missing')
     expect(provider.textContent).toContain('openai · en Servidor')
     expect(connector.textContent).toContain('notion · en Servidor')
+    // Sin `secret_copy_v1` en los dos lados no se ofrece copiar.
+    expect(screen.queryByTestId('library-copy-key')).toBeNull()
     await user.click(within(connector).getByRole('button', { name: 'Conectar' }))
     expect(useEnvironments.getState().settingsEngine).toBe('srv')
     expect(useUIStore.getState().settingsSection).toBe('mcp')
+  })
+
+  it('copies a key sealed from the environment where it is connected', async () => {
+    const COPY = { library_sync_v1: true, secret_copy_v1: true }
+    useEnvironments.setState({ environments: [{ ...here, capabilities: COPY }, { ...server, capabilities: COPY }] })
+    vi.mocked(engineApi.libraryView).mockImplementation(async (engine) =>
+      engine === 'local'
+        ? view({
+            hubs: [{ id: 'env_srv', name: 'srv', synced_at: null, pending: 0 }],
+            items: [item('provider', 'acct:openai', { label: 'openai', connected: true }), item('mcp_remote', 'notion', { needs_secret: false })],
+          })
+        : view({
+            items: [
+              item('provider', 'acct:openai', { label: 'openai', connected: false }),
+              item('mcp_remote', 'notion', { needs_secret: true }),
+              item('mcp_remote', 'linear', { needs_secret: true }),
+            ],
+          }),
+    )
+    const bridge = createTestBridge()
+    const restore = setPlatformForTests(bridge)
+    try {
+      const user = userEvent.setup()
+      renderPage()
+      await waitFor(() => expect(screen.getAllByTestId('library-missing')).toHaveLength(3))
+      const [provider, notion, linear] = screen.getAllByTestId('library-missing')
+      // Lo que nadie tiene conectado solo se puede escribir.
+      expect(within(linear).queryByTestId('library-copy-key')).toBeNull()
+      expect(within(linear).getByRole('button', { name: 'Conectar' })).toBeTruthy()
+      expect(within(provider).getByRole('button', { name: 'Escribirla allí' })).toBeTruthy()
+
+      await user.click(within(provider).getByRole('button', { name: 'Copiar desde este equipo' }))
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('openai ya está conectado en Servidor.'))
+      expect(bridge.secretCopies).toEqual([{ from: 'local', to: 'srv', kind: 'provider', key: 'acct:openai' }])
+
+      bridge.nextSecretCopy = { code: 'NOT_FOUND', message: 'That connector has not arrived here yet: wait for the library.' }
+      await user.click(within(notion).getByRole('button', { name: 'Copiar desde este equipo' }))
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith('Todavía no llegó a ese entorno. Espera a que la biblioteca se sincronice y vuelve a intentar.'),
+      )
+      expect(bridge.secretCopies.at(-1)).toEqual({ from: 'local', to: 'srv', kind: 'mcp_remote', key: 'notion' })
+    } finally {
+      restore()
+    }
   })
 
   it('a removed skill can come back from the trash of its environment', async () => {

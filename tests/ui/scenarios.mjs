@@ -1045,6 +1045,16 @@ export const scenarios = {
       return { baseUrl: '', close: () => gateway.close() }
     },
   },
+  'secret-copy': {
+    title: 'Copiar una clave a otro entorno (E7c): un proveedor y un conector remoto llegan al servidor sin su clave y «Copiar desde este equipo» la pasa sellada; la ventana nunca la ve (real con RINARI_E2E_GATEWAY; sin él, se salta)',
+    phases: ['exercise'],
+    // No model: nothing here runs a turn. With a Gateway, it starts here.
+    model: async (data) => {
+      if (!gatewayConfigured()) return null
+      const gateway = await startGateway(data)
+      return { baseUrl: '', close: () => gateway.close() }
+    },
+  },
   'continue-elsewhere': {
     title: 'Seguir en otro entorno: una conversación de esta PC sigue en el servidor con su historial y los dos lados se enlazan; la Presencia se muda al servidor (real con RINARI_E2E_GATEWAY; sin él, se salta)',
     phases: ['exercise'],

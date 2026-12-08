@@ -34,6 +34,8 @@ import { RemoteFileError, createRemoteFiles, uploadLocalPaths } from './remote/r
 import { HostLink, type OutsideServer } from './remote/hostLink'
 import { HostFiles } from './remote/hostFiles'
 import { PcEnvironments, fetchEnvironments } from './remote/pcEnvironments'
+import { copySecret } from './remote/secretCopy'
+import { SignInRelay } from './remote/signInRelay'
 import { nodeSocket } from './engine/WebSocketTransport'
 import { PROTOCOL_NAME, type EnvironmentIdentity, type Hello } from '../shared/protocol'
 import { registerIpc, type HostServices } from './ipc/register'
@@ -373,6 +375,7 @@ function remoteEngine(id: string): EngineSupervisor {
         return
       }
       engineRoutes.learnEvent(id, event)
+      signInRelay.engineEvent(id, event)
       send(PUSH.engineEvent, { ...event, engine: id })
     },
     onStatus: (status: EngineStatus) => {
@@ -485,6 +488,16 @@ const engine = new EngineSupervisor({
  * diagnóstico) y uno por servidor emparejado.
  */
 const engines = new EnginePool((id) => (id === LOCAL_ENGINE ? engine : remoteEngine(id)))
+
+/**
+ * Iniciar sesión en un conector de otro entorno con el navegador de este
+ * equipo (plan «Entornos», E7c, D31): main escucha la vuelta y se la pasa.
+ */
+const signInRelay = new SignInRelay({
+  engine: (id) => engines.get(id),
+  openExternal: (url) => shell.openExternal(url),
+  log: (level, message) => diagnostics.log(level, message),
+})
 
 /**
  * «Usar este equipo desde fuera» (plan «Entornos», E3): la conexión de salida
@@ -1167,7 +1180,10 @@ function buildServices(): HostServices {
         const pcs = pcEnvironments.views().filter((pc) => pc.remote === id).map((pc) => pc.id)
         pcEnvironments.forgetRemote(id)
         await syncPool()
-        for (const engineId of [id, ...pcs]) engineRoutes.forget(engineId)
+        for (const engineId of [id, ...pcs]) {
+          engineRoutes.forget(engineId)
+          signInRelay.forget(engineId)
+        }
         applyOutside()
         return { ...view, pcs: pcEnvironments.views(), upload_limits: pcEnvironments.uploadLimits(), statuses: engines.statuses() }
       },
@@ -1182,6 +1198,10 @@ function buildServices(): HostServices {
         applyOutside()
         return outsideView()
       },
+      // La clave pública sale del hello del destino, nunca de la ventana (D30).
+      copySecret: (request) => copySecret(engines, request),
+      signInRelayStart: (request) => signInRelay.start(request),
+      signInRelayCancel: (request) => signInRelay.cancel(request),
     },
     dialog: createDialogs(getWindow),
     opener: createOpener(),
@@ -1420,6 +1440,7 @@ const quitCoordinator = new QuitCoordinator({
     await askAboutPersistentProcesses()
     // Fuera se ve «sin conexión» antes de que se vaya el Engine.
     hostLink?.disable()
+    signInRelay.closeAll()
     if (awakeBlocker !== null) powerSaveBlocker.stop(awakeBlocker)
     awakeBlocker = null
     await engines.shutdownAll()

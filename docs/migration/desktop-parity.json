@@ -2480,6 +2480,7 @@
       "method": "skill.list",
       "manual": false,
       "callers": [
+        "src/features/skills/requirements.ts",
         "src/services/engine.ts"
       ]
     },

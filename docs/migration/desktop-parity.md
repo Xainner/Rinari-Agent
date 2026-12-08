@@ -310,7 +310,7 @@ un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 | `skill_import_scan` | engine | `skill.import.scan` | `src/services/engine.ts` |
 | `skill_job_get` | engine | `skill.job.get` | **ninguno** |
 | `skill_job_start` | engine | `skill.job.start` | **ninguno** |
-| `skill_list` | engine | `skill.list` | `src/services/engine.ts` |
+| `skill_list` | engine | `skill.list` | `src/features/skills/requirements.ts`<br>`src/services/engine.ts` |
 | `skill_pending_approve` | engine | `skill.pending.approve` | **ninguno** |
 | `skill_pending_list` | engine | `skill.pending.list` | `src/services/engine.ts` |
 | `skill_pending_reject` | engine | `skill.pending.reject` | `src/services/engine.ts` |

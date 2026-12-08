@@ -79,11 +79,11 @@ function TurnResult({ timeline, planActions, provisional }: TurnResultProps) {
  * seleccionado ahora). El mensaje del proveedor sigue debajo, tal cual.
  */
 /** Causas que no se arreglan reintentando con el mismo modelo: se ofrece otro. */
-const SWITCHABLE = new Set(['quota', 'rate', 'limit', 'auth', 'access', 'model', 'disabled'])
+const SWITCHABLE = new Set(['quota', 'rate', 'limit', 'auth', 'key', 'access', 'model', 'disabled'])
 /** A provider limit: the conversation can continue by itself when it resets (#24). */
 const LIMITS = new Set(['quota', 'rate', 'limit'])
 /** Causas cuyo texto crudo es de Rinari (en inglés), no del proveedor. */
-const OWN_TEXT = new Set(['disabled', 'engine', 'stream'])
+const OWN_TEXT = new Set(['disabled', 'engine', 'stream', 'key'])
 
 /** Datos del diagnóstico con su etiqueta; lo demás se lista con su nombre. */
 const DIAG_KEYS = ['reason', 'recoverable', 'reconciled', 'history_preserved', 'provider_alias', 'model', 'http_status', 'provider_error_code', 'provider_response_code', 'limit_kind', 'retry_after_s', 'resets_at', 'request_id', 'kind', 'close', 'attempts'] as const
@@ -193,7 +193,7 @@ function FailureCause({ timeline }: { timeline: TurnTimeline }) {
               onClick={() => openProvider({ providerId: cause.providerId, alias: cause.providerAlias, tab })}
               className="btn btn-secondary btn-xs"
             >
-              {t(`failure.action.${tab}` as I18nKey)}
+              {cause.kind === 'key' ? t('failure.action.key', { provider }) : t(`failure.action.${tab}` as I18nKey)}
             </button>
           )}
           {cause.kind === 'disabled' && cause.providerAlias && (

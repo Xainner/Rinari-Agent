@@ -2697,6 +2697,8 @@ html[data-motion='reduced'] .scroll-bottom-arrow, html[data-motion='reduced'] .s
 .provider-fact-mono { display: block; overflow: hidden; font-family: var(--font-mono); font-size: 11.5px; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
 .provider-test-result { padding: 7px 10px; border-radius: var(--r-sm); font-size: 12.5px; color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, transparent); animation: rinari-fade-in var(--dur-base) var(--ease-out) both; }
 .provider-test-result[data-ok] { color: var(--success); background: color-mix(in srgb, var(--success) 8%, transparent); }
+.provider-missing-key { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: var(--r-sm); font-size: 12.5px; color: var(--text); background: color-mix(in srgb, var(--warning) 7%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warning) 26%, transparent); animation: rinari-fade-in var(--dur-base) var(--ease-out) both; }
+.provider-missing-key-icon { flex: none; margin-top: 1px; color: var(--warning); }
 .provider-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 4px; }
 .provider-delete:hover:not(:disabled) { color: var(--danger); }
 .provider-missing { padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--warning) 32%, transparent); border-radius: var(--r-md); font-size: 13px; color: var(--warning); background: color-mix(in srgb, var(--warning) 8%, transparent); }

@@ -164,6 +164,12 @@ export default function ProvidersView({
 
   async function testProvider(alias: string) {
     setTesting(alias)
+    // Lo que dijo la prueba anterior ya no vale, salga como salga esta.
+    setTests((prev) => {
+      const next = { ...prev }
+      delete next[alias]
+      return next
+    })
     const started = performance.now()
     try {
       const result = await engineApi.providerTest(alias)

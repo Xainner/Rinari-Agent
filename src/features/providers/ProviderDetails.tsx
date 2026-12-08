@@ -1,6 +1,10 @@
 import { useEffect, useId, useState, type ReactNode } from 'react'
-import { Pencil, PlugZap, Trash2, Zap } from 'lucide-react'
+import { Copy, KeyRound, LoaderCircle, Pencil, PlugZap, Trash2, Zap } from 'lucide-react'
+import { toast } from 'sonner'
 import { engineApi, commandMessage, type ProviderSummary } from '../../services/engine'
+import { platform } from '../../platform'
+import { copyErrorText } from '../library/library'
+import { useMissingKey } from './useMissingKey'
 import { useI18n, type I18nKey } from '../../i18n'
 import ModelCatalog from './ModelCatalog'
 import ProviderUsagePanel from './ProviderUsagePanel'
@@ -60,6 +64,27 @@ export default function ProviderDetails({
   const [diagnostics, setDiagnostics] = useState<Record<string, unknown> | null>(null)
   const [error, setError] = useState('')
   const off = provider.enabled === false
+  // Uno con clave que no la tiene aquí llegó de tu biblioteca: la clave no
+  // viajó (E7c). Se dice aquí y se ofrece copiarla, en vez de probarlo sin ella.
+  const missingKey = provider.auth_method === 'api-key' && !provider.has_credential
+  const keyEntry = useMissingKey(provider.alias, missingKey)
+  const keySource = keyEntry?.sources[0] ?? null
+  const [copying, setCopying] = useState(false)
+  async function copyKey() {
+    if (!keyEntry || !keySource) return
+    setCopying(true)
+    try {
+      await platform().engines.copySecret({ from: keySource.engine, to: keyEntry.engine, kind: 'provider', key: keyEntry.key })
+      toast.success(t('library.connect.copied', { name: provider.alias, where: keyEntry.where }))
+      onChanged()
+      // Con la clave ya aquí, se vuelve a probar: lo que dijo la prueba de antes ya no vale.
+      onTest?.()
+    } catch (err) {
+      toast.error(copyErrorText(t, err))
+    } finally {
+      setCopying(false)
+    }
+  }
   useEffect(() => {
     if (tab !== 'diagnostics') return
     let active = true
@@ -71,7 +96,7 @@ export default function ProviderDetails({
     ? t('providers.authNone')
     : provider.auth_method === 'external-cli'
       ? t('providers.credentialCli')
-      : provider.has_credential ? t('providers.credentialOk') : t('providers.noCredential')
+      : provider.has_credential ? t('providers.credentialOk') : t(missingKey ? 'providers.noKeyHere' : 'providers.noCredential')
   const checked = provider.status_checked_at ? new Date(provider.status_checked_at).toLocaleString(lang) : null
 
   return <div className="provider-details">
@@ -96,7 +121,28 @@ export default function ProviderDetails({
           {provider.model_count !== undefined && <Fact label={t('providers.fact.models')}>{t(provider.model_count === 1 ? 'providers.savedModelOne' : 'providers.savedModelCount', { n: provider.model_count })}</Fact>}
           <Fact label={t('providers.fact.checked')}>{checked ?? t('settings.connection.notChecked')}</Fact>
         </dl>
-        {test && (
+        {missingKey && (
+          <div className="provider-missing-key" data-testid="provider-missing-key">
+            <KeyRound size={15} aria-hidden="true" className="provider-missing-key-icon" />
+            <div className="min-w-0 flex-1 space-y-2">
+              <p>{t(keySource ? 'providers.missingKey.copy' : 'providers.missingKey.type', { where: keySource?.where ?? '' })}</p>
+              <div className="flex flex-wrap gap-2">
+                {keySource && (
+                  <button type="button" className="btn btn-secondary btn-sm" disabled={copying} data-testid="provider-copy-key" onClick={() => void copyKey()}>
+                    {copying ? <LoaderCircle size={13} className="r-spin" aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+                    {t('library.connect.copy', { where: keySource.where })}
+                  </button>
+                )}
+                {onEdit && (
+                  <button type="button" className={`btn btn-sm ${keySource ? 'btn-ghost' : 'btn-secondary'}`} onClick={onEdit}>
+                    <Pencil size={13} aria-hidden="true" /> {t('providers.missingKey.typeIt')}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+        {test && !(missingKey && !test.connected) && (
           <p role="status" className="provider-test-result" data-ok={test.connected || undefined}>
             {test.connected
               ? t('providers.testOk', { n: test.models, s: seconds(test.ms) })

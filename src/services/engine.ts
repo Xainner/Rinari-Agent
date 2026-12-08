@@ -687,6 +687,9 @@ export interface SkillReview {
   findings: SkillFinding[]
 }
 
+/** Lo que falta aquí para una skill (E7a): un sistema o un programa del `PATH`. */
+export type SkillMissing = { kind: 'os'; needs: string[]; here: string } | { kind: 'bin'; name: string }
+
 export interface SkillEntry {
   name: string
   description: string
@@ -711,6 +714,11 @@ export interface SkillEntry {
     updated_at: string | null
     learned_from: string | null
   }
+  /** Lo que declara necesitar de la máquina (E7a, `skill_requirements_v1`). */
+  requires?: { os: string[]; bins: string[]; compatibility: string } | null
+  /** `false`: aquí no corre; `missing` dice por qué. Ausente con un Engine viejo. */
+  available?: boolean
+  missing?: SkillMissing[]
 }
 
 export interface SkillDetail extends SkillEntry {

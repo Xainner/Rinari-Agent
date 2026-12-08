@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { I18nProvider } from '../../i18n'
 import { engineApi, type SkillCandidate, type SkillEntry } from '../../services/engine'
+import { useEnvironments, type EnvironmentView } from '../../stores/environments'
 import SkillsView from './SkillsView'
 import { runSkillJob } from './skillJobs'
 
@@ -18,7 +19,8 @@ vi.mock('../../services/engine', () => ({
   },
 }))
 vi.mock('./skillJobs', () => ({ runSkillJob: vi.fn() }))
-vi.mock('../../platform', () => ({ platform: () => ({ dialog: { openFiles: vi.fn() } }) }))
+const command = vi.hoisted(() => vi.fn())
+vi.mock('../../platform', () => ({ platform: () => ({ dialog: { openFiles: vi.fn() }, command }) }))
 
 function entry(partial: Partial<SkillEntry> & { name: string }): SkillEntry {
   return {
@@ -159,5 +161,40 @@ describe('Ajustes > Skills', () => {
     expect(await within(dialog).findByText('promo pesa 200 MB')).toBeTruthy()
     expect(within(dialog).getByRole('button', { name: 'Instalar igual' })).toBeTruthy()
     expect(within(dialog).getByText('Instalada')).toBeTruthy()
+  })
+})
+
+describe('what a skill needs from the machine (E7a)', () => {
+  const here: EnvironmentView = { engine: 'local', name: null, machineName: 'pc', kind: 'local', state: 'ready', environmentId: 'env_pc', capabilities: { skill_requirements_v1: true } }
+  const server: EnvironmentView = { engine: 'srv', name: 'Servidor', machineName: 'srv', kind: 'remote', state: 'ready', environmentId: 'env_srv', capabilities: { skill_requirements_v1: true } }
+  const old: EnvironmentView = { ...server, engine: 'old', name: 'Viejo', environmentId: 'env_old', capabilities: {} }
+
+  afterEach(() => useEnvironments.setState({ environments: [here] }))
+
+  it('says what is missing here and in which connected environment it runs', async () => {
+    useEnvironments.setState({ environments: [here, server, old] })
+    vi.mocked(engineApi.skillList).mockResolvedValue({
+      skills: [
+        entry({ name: 'cut-video', available: false, missing: [{ kind: 'bin', name: 'ffmpeg' }, { kind: 'os', needs: ['windows'], here: 'linux' }] }),
+        entry({ name: 'debug', available: true, missing: [] }),
+      ],
+    })
+    command.mockResolvedValue({ skills: [entry({ name: 'cut-video', available: true })] })
+    render(<I18nProvider lang="es"><SkillsView /></I18nProvider>)
+    await waitFor(() => expect(screen.getByTestId('skill-missing').textContent).toBe('Falta aquí: ffmpeg · solo en Windows · sí corre en Servidor'))
+    expect(screen.getAllByTestId('skill-unavailable')).toHaveLength(1)
+    expect(screen.getByTestId('skill-unavailable').textContent).toBe('No disponible aquí')
+    // Only environments that can check it are asked.
+    expect(command).toHaveBeenCalledTimes(1)
+    expect(command).toHaveBeenCalledWith('skill_list', {}, { engine: 'srv' })
+  })
+
+  it('a skill disabled there, or an environment that fails, is not offered', async () => {
+    useEnvironments.setState({ environments: [here, server] })
+    vi.mocked(engineApi.skillList).mockResolvedValue({ skills: [entry({ name: 'cut-video', available: false, missing: [{ kind: 'bin', name: 'ffmpeg' }] })] })
+    command.mockResolvedValue({ skills: [entry({ name: 'cut-video', available: true, enabled: false })] })
+    render(<I18nProvider lang="es"><SkillsView /></I18nProvider>)
+    await waitFor(() => expect(command).toHaveBeenCalled())
+    expect(screen.getByTestId('skill-missing').textContent).toBe('Falta aquí: ffmpeg')
   })
 })

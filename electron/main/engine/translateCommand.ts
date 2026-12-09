@@ -69,3 +69,20 @@ export function translateCommand(name: string, args: Record<string, unknown> = {
     ? { method: translation.method, params }
     : { method: translation.method }
 }
+
+/**
+ * Un error de parámetros del Engine nombra su clave (`ref`); quien llamó usó la
+ * del comando (`reference`). Ronda 0.4.5: `session_fork` respondía «Param 'ref'»
+ * a una llamada que nunca dijo `ref`. Se nombra la del comando.
+ */
+export function commandParamText(name: string, message: string): string {
+  const translation = COMMAND_MAP[name]
+  if (!translation || translation.manual || translation.passthrough) return message
+  let text = message
+  for (const binding of translation.params) {
+    if (binding.from && binding.from !== binding.key) {
+      text = text.split(`Param '${binding.key}'`).join(`Param '${binding.from}'`)
+    }
+  }
+  return text
+}

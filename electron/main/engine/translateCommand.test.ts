@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import { ENGINE_METHODS } from '../../../src/types/protocol.generated'
 import { DESKTOP_COMMANDS } from '../../../src/platform/commands.generated'
-import { COMMAND_MAP, UnknownCommand, translateCommand } from './translateCommand'
+import { COMMAND_MAP, UnknownCommand, commandParamText, translateCommand } from './translateCommand'
 
 /** Los que no hablan por el protocolo: canales propios del host. */
 const HOST_ONLY = new Set([
@@ -101,5 +101,14 @@ describe('sondeo de runtimes externos', () => {
     })
     expect(translated.method).toBe('provider.runtime.probe')
     expect(translated.params).toEqual({ runtime: 'claude-cli' })
+  })
+})
+
+describe('commandParamText', () => {
+  it("names the command's parameter, not the Engine's (round 0.4.5, session_fork)", () => {
+    expect(commandParamText('session_fork', "Param 'ref' must be a non-empty string."))
+      .toBe("Param 'reference' must be a non-empty string.")
+    expect(commandParamText('session_fork', "Param 'title' must be a string.")).toBe("Param 'title' must be a string.")
+    expect(commandParamText('no_such_command', "Param 'ref' x")).toBe("Param 'ref' x")
   })
 })

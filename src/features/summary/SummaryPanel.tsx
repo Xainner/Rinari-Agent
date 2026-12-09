@@ -14,6 +14,7 @@ import type { RuntimeStore } from '../engine/runtimeStore'
 import { useSessionTimelines } from '../engine/sessionSelectors'
 import { sessionAgents } from '../agents/AgentsPanel'
 import { presentedChangeSets } from '../activity/changeSetPresentation'
+import { ChangeSetList } from '../activity/ChangeSetRow'
 import { ringFigures } from '../context/ContextRing'
 import { showUsageReport } from '../usage/usageReport'
 import { useAgentRunningCount } from '../terminal/agentTab'
@@ -76,6 +77,8 @@ export default function SummaryPanel({ sessionId, record, onClose }: { sessionId
     : <Panel sessionId={sessionId} record={record} timelines={EMPTY} onClose={onClose} />
 }
 const EMPTY: Record<string, TurnTimeline> = {}
+/** Un turno que sigue trabajando no deja deshacer sus cambios. */
+const TURN_ACTIVE = new Set(['running', 'approval', 'cancelling'])
 
 function WithTimelines({ store, sessionId, record, onClose }: { store: RuntimeStore; sessionId: string; record: SessionSummary | null; onClose: () => void }) {
   const timelines = useSessionTimelines(store, sessionId)
@@ -200,7 +203,15 @@ function Panel({ sessionId, record, timelines, onClose }: { sessionId: string; r
       <SummaryCard id="changes" icon={<FileDiff size={14} />} title={t('summary.changes.title')}
         meta={set ? `+${set.additions} −${set.deletions}` : null}
         onOpen={() => (lastChanges ? reviewTurn(sessionId, lastChanges.turn.turnId) : openView(sessionId, 'changes'))} openLabel={t('summary.changes.open')} prefs={prefs} onPrefs={update}>
-        {set && <p className="summary-line">{t(set.files.length === 1 ? 'summary.changes.turnOne' : 'summary.changes.turn', { n: set.files.length })}</p>}
+        {/* Los archivos del último turno con cambios, con «Revisar» y «Deshacer» (0.4.6: antes, una tarjeta en el chat). */}
+        {set && lastChanges && (
+          <ChangeSetList
+            item={set}
+            turnActive={TURN_ACTIVE.has(lastChanges.turn.status)}
+            heading={t(set.files.length === 1 ? 'summary.changes.turnOne' : 'summary.changes.turn', { n: set.files.length })}
+            onReview={(path) => reviewTurn(sessionId, lastChanges.turn.turnId, path)}
+          />
+        )}
         {git && git.files.length > 0 && <p className="summary-line">{t('summary.changes.repo', { n: git.files.length })}</p>}
         {prs.length > 0 && (
           <ul className="summary-list summary-prs">

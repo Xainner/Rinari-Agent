@@ -2155,6 +2155,7 @@ export const es = {
   'changes.card.sensitive': 'sensible',
   'changes.card.partial': 'Puede haber otros cambios que no se registraron.',
   'changes.card.undone': 'Deshecho',
+  'changes.card.noAnswer': 'Sin respuesta escrita · {files}',
   'changes.card.partiallyUndone': 'Deshecho en parte',
   'changes.card.conflicted': 'Con conflictos',
   'changes.kind.created': 'creado',

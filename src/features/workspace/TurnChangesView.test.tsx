@@ -7,6 +7,13 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const projectChanges = vi.fn()
 const reviewTurnChanges = vi.fn()
+const previewTurnUndo = vi.fn()
+const undoTurnChanges = vi.fn()
+const runtimeRef = vi.hoisted(() => ({ current: null as unknown }))
+vi.mock('../engine/EngineContext', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../engine/EngineContext')>()),
+  useOptionalRuntimeStore: () => runtimeRef.current,
+}))
 vi.mock('../../services/engine', async (importOriginal) => {
   const original = await importOriginal<typeof import('../../services/engine')>()
   return {
@@ -15,15 +22,18 @@ vi.mock('../../services/engine', async (importOriginal) => {
       ...original.engineApi,
       projectChanges: (...args: unknown[]) => projectChanges(...args),
       reviewTurnChanges: (...args: unknown[]) => reviewTurnChanges(...args),
+      previewTurnUndo: (...args: unknown[]) => previewTurnUndo(...args),
+      undoTurnChanges: (...args: unknown[]) => undoTurnChanges(...args),
     },
   }
 })
 vi.mock('./ChangesPanel', () => ({ default: ({ path }: { path: string }) => <div data-testid={`repo-${path}`} /> }))
 
 import { I18nProvider } from '../../i18n'
-import { ChangeSetRow } from '../activity/ChangeSetRow'
+import { ChangeSetList } from '../activity/ChangeSetRow'
 import type { ChangeSetTimelineItem } from '../activity/types'
-import { ReadTrackingContext } from '../board/useResultVisibility'
+import { engineEventAction } from '../activity/turnTimelineReducer'
+import { createRuntimeStore } from '../engine/runtimeStore'
 import { dockNamespaceKey, resetSessionDockForTests, useSessionDockStore } from '../../stores/sessionDock'
 import TurnChangesView from './TurnChangesView'
 
@@ -39,17 +49,15 @@ beforeEach(() => {
   projectChanges.mockReset()
   reviewTurnChanges.mockReset()
   reviewTurnChanges.mockResolvedValue({ changeset_id: 'c1', turn_id: 't1', files })
+  previewTurnUndo.mockReset()
+  undoTurnChanges.mockReset()
+  runtimeRef.current = null
 })
 afterEach(cleanup)
 
-it('la tarjeta dice cuántos archivos (bien en plural), cada uno con su tipo y su +/−', async () => {
-  render(
-    <I18nProvider lang="es">
-      <ReadTrackingContext.Provider value={{ sessionId: 'ses_a', visible: true }}>
-        <ChangeSetRow item={item} turnActive={false} />
-      </ReadTrackingContext.Provider>
-    </I18nProvider>,
-  )
+it('la lista del Resumen dice cuántos archivos (bien en plural), cada uno con su tipo y su +/−', async () => {
+  const review = (path?: string) => useSessionDockStore.getState().reviewTurn('ses_a', 't1', path)
+  render(<I18nProvider lang="es"><ChangeSetList item={item} turnActive={false} onReview={review} /></I18nProvider>)
   const card = screen.getByTestId('turn-changes')
   expect(within(card).getByText('2 archivos cambiados')).toBeTruthy()
   expect(within(card).getByText('modificado')).toBeTruthy()
@@ -66,7 +74,7 @@ it('la tarjeta dice cuántos archivos (bien en plural), cada uno con su tipo y s
 })
 
 it('en inglés también', () => {
-  render(<I18nProvider lang="en"><ChangeSetRow item={{ ...item, files: [files[0]!] }} turnActive={false} /></I18nProvider>)
+  render(<I18nProvider lang="en"><ChangeSetList item={{ ...item, files: [files[0]!] }} turnActive={false} /></I18nProvider>)
   expect(screen.getByText('1 file changed')).toBeTruthy()
   expect(screen.getByText('modified')).toBeTruthy()
 })
@@ -87,4 +95,22 @@ it('con git, el selector cambia a todo el repo', async () => {
   const scope = await screen.findByRole('radiogroup', { name: 'Qué cambios ver' })
   await userEvent.click(within(scope).getByRole('radio', { name: 'Todo el repo' }))
   expect(screen.getByTestId('repo-/repo')).toBeTruthy()
+})
+
+it('«Deshacer» también está en la vista Cambios, para el turno elegido (0.4.6)', async () => {
+  const runtime = createRuntimeStore()
+  const at = 1_700_000_000_000
+  const event = (name: string, payload: Record<string, unknown>) => engineEventAction({ type: 'event', event: name, payload }, at)!
+  runtime.getState().dispatch(event('turn.started', { turn_id: 't1', session_id: 'ses_a' }))
+  runtime.getState().dispatch(event('turn.changes.completed', { turn_id: 't1', session_id: 'ses_a', id: 'c1', activity_seq: 1, files, warnings: [], attribution_complete: true, additions: 10, deletions: 1, undoable: true }))
+  runtime.getState().dispatch(event('turn.completed', { turn_id: 't1', session_id: 'ses_a', content: 'Listo' }))
+  runtimeRef.current = runtime
+  previewTurnUndo.mockResolvedValue({ turn_id: 't1', operations: [{ path: 'src/caja/qr.ts' }], conflicts: [] })
+  undoTurnChanges.mockResolvedValue({ applied: [{ path: 'src/caja/qr.ts' }] })
+  render(<I18nProvider lang="es"><TurnChangesView sessionId="ses_a" path={null} /></I18nProvider>)
+  await userEvent.click(await screen.findByRole('button', { name: 'Deshacer' }))
+  expect(previewTurnUndo).toHaveBeenCalledWith('t1')
+  const dialog = await screen.findByRole('alertdialog')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Deshacer' }))
+  await waitFor(() => expect(undoTurnChanges).toHaveBeenCalledWith('t1', undefined, false))
 })

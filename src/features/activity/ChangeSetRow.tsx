@@ -1,5 +1,5 @@
 import { ChevronDown, FileDiff, Info, RotateCcw, ShieldAlert } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { hasTranslation, useI18n, type I18nKey } from '../../i18n'
 import {
@@ -13,13 +13,11 @@ import {
   AlertDialogTitle,
 } from '../../components/ui/alert-dialog'
 import { commandMessage, engineApi, type TurnChangedFile, type TurnUndoPreview } from '../../services/engine'
-import { useSessionDockStore } from '../../stores/sessionDock'
-import { useReadTracking } from '../board/useResultVisibility'
-import type { TimelineItem } from './types'
+import type { ChangeSetTimelineItem } from './types'
 import { changeSetPresentation, hasPartialCoverage } from './changeSetPresentation'
 
 /** Tono del chip de cada tipo de cambio. */
-const KIND_TONE: Record<TurnChangedFile['kind'], string | undefined> = {
+export const KIND_TONE: Record<TurnChangedFile['kind'], string | undefined> = {
   created: 'success',
   modified: 'accent',
   deleted: 'danger',
@@ -35,33 +33,37 @@ const STATUS_KEY: Partial<Record<string, I18nKey>> = {
   conflicted: 'changes.card.conflicted',
 }
 
+/** El nombre del archivo primero y su carpeta después, en gris: en un panel estrecho se lee lo que importa. */
+export function FilePath({ file }: { file: Pick<TurnChangedFile, 'path' | 'previous_path' | 'kind'> }) {
+  if (file.previous_path && file.kind === 'renamed') {
+    return <span className="turn-changes-path">{`${file.previous_path} → ${file.path}`}</span>
+  }
+  const slash = file.path.lastIndexOf('/')
+  const name = slash >= 0 ? file.path.slice(slash + 1) : file.path
+  const folder = slash >= 0 ? file.path.slice(0, slash) : ''
+  return (
+    <span className="turn-changes-path">
+      <span className="turn-changes-name">{name}</span>
+      {folder && <span className="turn-changes-dir">{folder}</span>}
+    </span>
+  )
+}
+
 /**
- * Cambios de un turno (plan 0.4.0 #41): cuántos archivos y su `+/−`, la lista
- * con el tipo de cada uno, y dos acciones. «Revisar» (o un archivo de la
- * lista) abre la vista Cambios del panel lateral en este turno, con el diff a
- * color y sin depender de git; «Deshacer» enseña antes qué se restaura.
+ * «Deshacer» los cambios de un turno: enseña antes qué se restaura y, si algún
+ * archivo cambió después, ofrece deshacer solo los seguros. Lo usan el Resumen
+ * y la vista Cambios.
  */
-export function ChangeSetRow({ item, turnActive }: { item: Extract<TimelineItem, { type: 'changeset' }>; turnActive: boolean }) {
+export function useTurnUndo(turnId: string | null): { working: boolean; prepare: () => void; dialog: ReactNode } {
   const { t } = useI18n()
-  const sessionId = useReadTracking()?.sessionId ?? null
-  const reviewTurn = useSessionDockStore((state) => state.reviewTurn)
   const [preview, setPreview] = useState<TurnUndoPreview | null>(null)
   const [working, setWorking] = useState(false)
-  const [allFiles, setAllFiles] = useState(false)
-  const presentation = changeSetPresentation(item)
-  if (presentation === 'hidden') return null
-  const files = item.files
-  const folds = files.length > FILES_SHOWN + 1
-  const listed = folds && !allFiles ? files.slice(0, FILES_SHOWN) : files
 
-  function review(path?: string) {
-    if (sessionId) reviewTurn(sessionId, item.turnId, path)
-  }
-
-  async function prepareUndo() {
+  async function prepare() {
+    if (!turnId) return
     setWorking(true)
     try {
-      setPreview(await engineApi.previewTurnUndo(item.turnId))
+      setPreview(await engineApi.previewTurnUndo(turnId))
     } catch (error) {
       toast.error(commandMessage(error))
     } finally {
@@ -70,9 +72,10 @@ export function ChangeSetRow({ item, turnActive }: { item: Extract<TimelineItem,
   }
 
   async function undo(safeOnly: boolean) {
+    if (!turnId) return
     setWorking(true)
     try {
-      const result = await engineApi.undoTurnChanges(item.turnId, undefined, safeOnly)
+      const result = await engineApi.undoTurnChanges(turnId, undefined, safeOnly)
       toast.success(t(result.applied.length === 1 ? 'changes.undo.doneOne' : 'changes.undo.done', { n: result.applied.length }))
       window.dispatchEvent(new Event('rinari-workspace-refresh'))
       setPreview(null)
@@ -83,23 +86,71 @@ export function ChangeSetRow({ item, turnActive }: { item: Extract<TimelineItem,
     }
   }
 
-  const statusKey = STATUS_KEY[item.status]
   const conflicts = preview?.conflicts.length ?? 0
+  const dialog = (
+    <AlertDialog open={preview !== null} onOpenChange={(open) => !open && setPreview(null)}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{t('changes.undo.title')}</AlertDialogTitle>
+          <AlertDialogDescription>{conflicts > 0 ? t(conflicts === 1 ? 'changes.undo.conflictsOne' : 'changes.undo.conflicts', { n: conflicts }) : t('changes.undo.safe')}</AlertDialogDescription>
+        </AlertDialogHeader>
+        {preview && conflicts > 0 && (
+          <ul className="turn-changes-conflicts">
+            {preview.conflicts.map((conflict) => <li key={conflict.absolute_path}><ShieldAlert size={12} aria-hidden="true" /> {conflict.path} · {hasTranslation(`changes.reason.${conflict.reason}`) ? t(`changes.reason.${conflict.reason}` as I18nKey) : conflict.reason}</li>)}
+          </ul>
+        )}
+        <AlertDialogFooter>
+          <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+          <AlertDialogAction disabled={working || (preview?.operations.length ?? 0) === 0} onClick={() => void undo(conflicts > 0)}>
+            {conflicts > 0 ? t('changes.undo.safeOnly') : t('changes.card.undo')}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+  return { working, prepare: () => void prepare(), dialog }
+}
+
+/** Si los cambios de un turno se pueden deshacer ahora: el turno terminó y nada se deshizo todavía. */
+export function canUndoTurn(item: ChangeSetTimelineItem, turnActive: boolean): boolean {
+  return !turnActive && item.status === 'active' && item.files.length > 0
+}
+
+/**
+ * Los cambios de un turno en el Resumen (0.4.6, antes una tarjeta en el chat):
+ * la lista de archivos con su tipo y su `+/−`, y dos acciones. «Revisar» (o
+ * un archivo de la lista) abre la vista Cambios en ese turno, con el diff a
+ * color y sin depender de git; «Deshacer» enseña antes qué se restaura.
+ */
+export function ChangeSetList({ item, turnActive, onReview, heading }: {
+  item: ChangeSetTimelineItem
+  turnActive: boolean
+  /** El título de la lista; por defecto, «N archivos cambiados». */
+  heading?: string
+  /** Abre la vista Cambios en este turno; con `path`, en ese archivo. Sin él, no se ofrece. */
+  onReview?: (path?: string) => void
+}) {
+  const { t } = useI18n()
+  const [allFiles, setAllFiles] = useState(false)
+  const undo = useTurnUndo(item.turnId)
+  if (changeSetPresentation(item) === 'hidden') return null
+  const files = item.files
+  const folds = files.length > FILES_SHOWN + 1
+  const listed = folds && !allFiles ? files.slice(0, FILES_SHOWN) : files
+  const statusKey = STATUS_KEY[item.status]
+  const label = t(files.length === 1 ? 'changes.card.filesOne' : 'changes.card.files', { n: files.length })
   return (
-    <section className="turn-changes" data-testid="turn-changes" data-status={item.status} aria-label={t(files.length === 1 ? 'changes.card.filesOne' : 'changes.card.files', { n: files.length })}>
-      <header className="turn-changes-head">
-        <span className="turn-changes-icon" aria-hidden="true"><FileDiff size={14} /></span>
-        <span className="turn-changes-title">{t(files.length === 1 ? 'changes.card.filesOne' : 'changes.card.files', { n: files.length })}</span>
-        <span className="turn-changes-stat is-add">+{item.additions}</span>
-        <span className="turn-changes-stat is-del">−{item.deletions}</span>
+    <div className="turn-changes" data-testid="turn-changes" data-status={item.status} role="group" aria-label={label}>
+      <p className="turn-changes-head">
+        <span className="turn-changes-title">{heading ?? label}</span>
         {statusKey && <span className="r-chip turn-changes-status">{t(statusKey)}</span>}
-      </header>
+      </p>
       <ul className="turn-changes-files">
-        {listed.map((file, index) => (
-          <li key={file.absolute_path} className={index >= FILES_SHOWN ? 'is-extra' : undefined}>
-            <button type="button" className="turn-changes-file" disabled={!sessionId} onClick={() => review(file.path)} title={t('changes.card.openFile', { path: file.path })}>
+        {listed.map((file) => (
+          <li key={file.absolute_path}>
+            <button type="button" className="turn-changes-file" disabled={!onReview} onClick={() => onReview?.(file.path)} title={t('changes.card.openFile', { path: file.path })} aria-label={t('changes.card.openFile', { path: file.path })}>
               <span className="r-chip turn-changes-kind" data-tone={KIND_TONE[file.kind]}>{t(`changes.kind.${file.kind}`)}</span>
-              <span className="turn-changes-path">{file.previous_path && file.kind === 'renamed' ? `${file.previous_path} → ${file.path}` : file.path}</span>
+              <FilePath file={file} />
               {file.sensitive && <span className="r-chip turn-changes-kind" data-tone="warning">{t('changes.card.sensitive')}</span>}
               <span className="turn-changes-file-stat">
                 {typeof file.additions === 'number' && <span className="is-add">+{file.additions}</span>}
@@ -119,32 +170,14 @@ export function ChangeSetRow({ item, turnActive }: { item: Extract<TimelineItem,
         <p className="turn-changes-note"><Info size={12} aria-hidden="true" /> {t('changes.card.partial')}</p>
       )}
       <div className="turn-changes-actions">
-        <button type="button" className="btn btn-secondary btn-xs" disabled={!sessionId} onClick={() => review()}>
+        <button type="button" className="btn btn-secondary btn-xs" disabled={!onReview} onClick={() => onReview?.()}>
           <FileDiff size={12} aria-hidden="true" /> {t('changes.card.review')}
         </button>
-        <button type="button" className="btn btn-ghost btn-xs" disabled={working || turnActive || item.status !== 'active' || files.length === 0} onClick={() => void prepareUndo()}>
+        <button type="button" className="btn btn-ghost btn-xs" disabled={undo.working || !canUndoTurn(item, turnActive)} onClick={undo.prepare}>
           <RotateCcw size={12} aria-hidden="true" /> {t('changes.card.undo')}
         </button>
       </div>
-      <AlertDialog open={preview !== null} onOpenChange={(open) => !open && setPreview(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t('changes.undo.title')}</AlertDialogTitle>
-            <AlertDialogDescription>{conflicts > 0 ? t(conflicts === 1 ? 'changes.undo.conflictsOne' : 'changes.undo.conflicts', { n: conflicts }) : t('changes.undo.safe')}</AlertDialogDescription>
-          </AlertDialogHeader>
-          {preview && conflicts > 0 && (
-            <ul className="turn-changes-conflicts">
-              {preview.conflicts.map((conflict) => <li key={conflict.absolute_path}><ShieldAlert size={12} aria-hidden="true" /> {conflict.path} · {hasTranslation(`changes.reason.${conflict.reason}`) ? t(`changes.reason.${conflict.reason}` as I18nKey) : conflict.reason}</li>)}
-            </ul>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction disabled={working || (preview?.operations.length ?? 0) === 0} onClick={() => void undo(conflicts > 0)}>
-              {conflicts > 0 ? t('changes.undo.safeOnly') : t('changes.card.undo')}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </section>
+      {undo.dialog}
+    </div>
   )
 }

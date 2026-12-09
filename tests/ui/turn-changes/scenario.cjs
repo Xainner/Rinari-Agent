@@ -1,17 +1,20 @@
 // Cambios del turno (plan 0.4.0 #41) con el Engine real, en una carpeta sin git:
-// 1. El modelo falso modifica un archivo y crea otro: la tarjeta del chat dice
-//    «2 archivos cambiados» con el tipo de cada uno y su +/−.
+// 1. El modelo falso modifica un archivo y crea otro. En el chat solo queda la
+//    cuenta del pie; la lista vive en el Resumen (0.4.6): «Último turno: 2
+//    archivos» con el tipo de cada uno y su +/−, sin salirse de la tarjeta.
 // 2. «Revisar» abre la vista Cambios del panel lateral en ese turno, con el diff
-//    a color (sin git); un archivo de la tarjeta la abre en ese archivo.
+//    a color (sin git); un archivo de la lista la abre en ese archivo.
 // 3. «Revisar cambios» de la fila de abajo lleva al mismo sitio.
 // 4. «Abrir archivo» lo lleva a la vista Archivos.
+// 5. «Deshacer» de la vista Cambios restaura los archivos del turno.
 const assert = require('node:assert/strict')
-const { mkdirSync, writeFileSync } = require('node:fs')
+const { existsSync, mkdirSync, readFileSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
 const { ui, click, clickText, command, evaluate, input, reload, report, scenario, screenshot, settleAnimations, size, useLocalModel, wait } = require('../harness.cjs')
 
 const DOCK = '[data-testid="session-dock"]'
-const CARD = '[data-testid="turn-changes"]'
+const SUMMARY = '[data-testid="summary-panel"]'
+const LIST = `${SUMMARY} [data-testid="turn-changes"]`
 
 scenario(async () => {
   await useLocalModel()
@@ -28,27 +31,35 @@ scenario(async () => {
   await click('.composer-surface button[aria-label="Enviar mensaje"]')
   await wait(`document.body.innerText.includes('QR LISTO')`)
 
-  // 1. The card, new style.
-  await wait(`document.querySelector('${CARD}')?.innerText.includes('2 archivos cambiados')`)
-  const card = await evaluate(`document.querySelector('${CARD}').innerText`)
+  // 1. The chat keeps only the footer's count; the list is in the Summary (0.4.6).
+  await wait(`document.querySelector('[data-testid="turn-meta"]')?.innerText.includes('2 archivos cambiados')`)
+  assert.equal(await evaluate(`Boolean(document.querySelector('.session-workspace-chat [data-testid="turn-changes"]'))`), false, 'no change card in the chat')
+  await click('.dock-view-bar button[data-view="summary"]')
+  await wait(`document.querySelector('${LIST}')?.innerText.includes('Último turno: 2 archivos')`)
+  const card = await evaluate(`document.querySelector('${LIST}').innerText`)
   assert.match(card, /modificado/)
   assert.match(card, /creado/)
+  assert.match(card, /qr\.ts/)
   assert.doesNotMatch(card, /archivo\(s\)/, 'no «archivo(s)» plural any more')
   await settleAnimations()
-  await screenshot('card')
+  const fits = await evaluate(`(() => { const box = document.querySelector('[data-testid="summary-dock"]').getBoundingClientRect(); return [...document.querySelectorAll('${LIST} .turn-changes-file, ${LIST} .turn-changes-actions button')].every((el) => { const r = el.getBoundingClientRect(); return r.left >= box.left && r.right <= box.right + 0.5 }) })()`)
+  assert.ok(fits, 'every file and action stays inside the Summary')
+  await screenshot('summary-changes')
 
   // The finished turn wears the working card's frame: same height, Rinari's face, chevron on the right.
   const done = await evaluate(`(() => { const card = document.querySelector('.disclosure-button.is-turn-card'); if (!card) return null; const r = card.getBoundingClientRect(); const face = card.querySelector('.rinari-avatar')?.getBoundingClientRect(); const chevron = card.querySelector('.turn-done-chevron')?.getBoundingClientRect(); const turn = card.closest('[data-activity-turn]').getBoundingClientRect(); return { h: Math.round(r.height), full: Math.round(turn.width - r.width), face: face ? Math.round(face.width) : 0, chevronRight: chevron ? Math.round(r.right - chevron.right) : -1, text: card.innerText } })()`)
   assert.ok(done && done.h >= 62 && done.h <= 68 && done.full <= 1, 'finished turn card has the working card size: ' + JSON.stringify(done))
   assert.ok(done.face >= 36 && done.chevronRight >= 0 && done.chevronRight < 24 && /Ha trabajado durante/.test(done.text), 'finished card: face, title and chevron on the right: ' + JSON.stringify(done))
 
-  // 2. «Revisar»: the turn in the side panel, with the coloured diff, without git.
-  await clickText('Revisar', `${CARD} button`)
-  await wait(`document.querySelector('${DOCK}')?.dataset.views?.includes('changes')`)
+  // 2. «Revisar»: the turn in the side panel, with the coloured diff, without git; going there closes the Summary.
+  await clickText('Revisar', `${LIST} .turn-changes-actions button`)
+  await wait(`document.querySelector('${DOCK}')?.dataset.views?.includes('changes') && !document.querySelector('${SUMMARY}')`)
   await wait(`Boolean(document.querySelector('${DOCK} [data-testid="turn-diff"] .diff-row.is-add'))`)
   assert.equal(await evaluate(`Boolean(document.querySelector('${DOCK} [role="radiogroup"][aria-label="Qué cambios ver"]'))`), false, 'no repo scope without git')
-  await clickText('src/caja/qr.ts', `${CARD} .turn-changes-path`, { includes: true })
-  await wait(`document.querySelector('${DOCK} [data-testid="turn-diff"]')?.dataset.path === 'src/caja/qr.ts'`)
+  await click('.dock-view-bar button[data-view="summary"]')
+  await wait(`Boolean(document.querySelector('${LIST}'))`)
+  await click(`${LIST} button[aria-label="Ver src/caja/qr.ts en Cambios"]`)
+  await wait(`document.querySelector('${DOCK} [data-testid="turn-diff"]')?.dataset.path === 'src/caja/qr.ts' && !document.querySelector('${SUMMARY}')`)
   await settleAnimations()
   // The diff takes the whole height of the view, not the 28rem cap it has elsewhere.
   const fill = await evaluate(`(() => { const box = document.querySelector('${DOCK} [data-testid="turn-diff"]').getBoundingClientRect(); const view = document.querySelector('${DOCK} [data-testid="turn-diff"] .diff-view').getBoundingClientRect(); return { gap: Math.round(box.bottom - view.bottom), cap: getComputedStyle(document.querySelector('${DOCK} [data-testid="turn-diff"] .diff-body')).maxHeight } })()`)
@@ -124,5 +135,18 @@ scenario(async () => {
   assert.ok(overlap && overlap.width > 40, `the title is still visible at 900 px (${JSON.stringify(overlap)})`)
   assert.ok(overlap.right <= 0, `the title never runs under the view switcher (${JSON.stringify(overlap)})`)
   await screenshot('title-bar-900')
-  report({ passed: ['summary floats over the chat without touching the side panel, steps aside when the chat is narrow and comes back, its Changes card opens the view', 'card with plural, kinds and +/-', 'title bar only the title, no overlap at 900 px', 'review opens the turn diff in the panel without git, at full height', 'a file of the card opens on that file', 'footer review goes to the same view', 'open file goes to Files'] })
+
+  // 5. «Deshacer» lives in the Changes view too: the turn's files come back.
+  await size(1500, 900)
+  await clickText('Revisar cambios', '[data-testid="turn-meta"] button', { includes: true })
+  await wait(`Boolean(document.querySelector('${DOCK} .changes-view-undo:not(:disabled)'))`)
+  await click(`${DOCK} .changes-view-undo`)
+  await wait(`Boolean(document.querySelector('[role="alertdialog"]'))`)
+  await clickText('Deshacer', '[role="alertdialog"] button')
+  await wait(`document.body.innerText.includes('archivos restaurados')`)
+  assert.equal(existsSync(join(root, 'src', 'caja', 'qr.ts')), false, 'the created file is gone')
+  assert.doesNotMatch(readFileSync(join(root, 'src', 'caja', 'ticket.ts'), 'utf8'), /qr/i, 'the modified file is back as it was')
+  await wait(`Boolean(document.querySelector('${DOCK} .changes-view-undo:disabled'))`)
+  await screenshot('undone')
+  report({ passed: ['changes live in the Summary, not in the chat; the list fits', 'undo from the Changes view restores the turn', 'summary floats over the chat without touching the side panel, steps aside when the chat is narrow and comes back, its Changes card opens the view', 'card with plural, kinds and +/-', 'title bar only the title, no overlap at 900 px', 'review opens the turn diff in the panel without git, at full height', 'a file of the card opens on that file', 'footer review goes to the same view', 'open file goes to Files'] })
 }, { width: 1500, height: 900 })

@@ -2138,6 +2138,7 @@ export const en: Record<I18nKey, string> = {
   'changes.card.sensitive': 'sensitive',
   'changes.card.partial': 'There may be other changes that were not recorded.',
   'changes.card.undone': 'Undone',
+  'changes.card.noAnswer': 'No written answer · {files}',
   'changes.card.partiallyUndone': 'Partly undone',
   'changes.card.conflicted': 'Conflicted',
   'changes.kind.created': 'created',

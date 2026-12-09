@@ -417,7 +417,7 @@ export const scenarios = {
     model: () => startFakeModel([{ text: 'RESPUESTA UNO' }, { text: 'RESPUESTA DOS' }, { text: 'Panel' }, { text: 'Panel' }, { text: 'Panel' }]),
   },
   'turn-changes': {
-    title: 'Cambios del turno: tarjeta nueva y revisión con colores en el panel lateral, sin git',
+    title: 'Cambios del turno: la lista en el Resumen, revisión con colores en el panel lateral y Deshacer, sin git',
     phases: ['exercise'],
     model: () => startRoutedModel({
       title: Array.from({ length: 4 }, () => ({ text: 'Ticket con QR' })),

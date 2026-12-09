@@ -8,7 +8,6 @@ import { useUIStore } from '../../stores/ui'
 import PlanCard from '../plan/PlanCard'
 import MessageBubble from '../../components/MessageBubble'
 import { useResultVisibility } from '../board/useResultVisibility'
-import { ChangeSetRow } from './ChangeSetRow'
 import type { TurnTimeline, ModelTimelineItem } from './types'
 import { presentedChangeSets } from './changeSetPresentation'
 import { failureTab, turnFailure, type TurnFailure } from './turnFailure'
@@ -25,7 +24,6 @@ export interface TurnResultProps {
 }
 
 const TERMINAL = new Set(['completed', 'failed', 'stopped', 'cancelled'])
-const ACTIVE = new Set(['running', 'approval', 'cancelling'])
 
 /**
  * Respuesta final canónica de un turno. Es el único lugar donde se pinta el
@@ -64,7 +62,13 @@ function TurnResult({ timeline, planActions, provisional }: TurnResultProps) {
         : <>
           <MessageBubble message={{ id: final.id, role: 'assistant', content: final.content, createdAt: final.occurredAt, turnId: timeline.turnId }} />
         </>)}
-      {changeSets.map((item) => <ChangeSetRow key={item.id} item={item} turnActive={ACTIVE.has(timeline.status)} />)}
+      {/* Los cambios del turno viven en el Resumen (0.4.6); en el chat queda la cuenta del pie.
+          Sin respuesta escrita, una línea: el resultado tiene algo que leer y se marca como visto. */}
+      {!final && changeSets.length > 0 && !failed && !cut && (
+        <p className="turn-changes-pointer" data-testid="turn-changes-pointer">
+          {t('changes.card.noAnswer', { files: t(changeSets.at(-1)!.files.length === 1 ? 'changes.card.filesOne' : 'changes.card.files', { n: changeSets.at(-1)!.files.length }) })}
+        </p>
+      )}
       {cut && (
         <p className="turn-cut" data-testid="turn-cut" role="note">
           <TriangleAlert size={14} aria-hidden="true" className="turn-cut-icon" />

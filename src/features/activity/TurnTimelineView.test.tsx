@@ -127,15 +127,15 @@ describe('TurnTimelineView', () => {
     grant.mockRestore()
   })
 
-  it('shows a compact per-turn changeset after the final response', () => {
+  it('a turn that changed files keeps only the count in its footer: the list lives in the Summary (0.4.6)', () => {
     view({ ...base, status: 'completed', completedAt: 2_000, items: [
       { id: 'model:m1', type: 'model', activitySeq: 1, occurredAt: 1_500, modelCallId: 'm1', status: 'completed', content: 'Listo', outputKind: 'final' },
       { id: 'changeset:c1', type: 'changeset', activitySeq: 2, occurredAt: 1_600, changesetId: 'c1', turnId: 't1', status: 'active', additions: 2, deletions: 1, undoable: true, attributionComplete: true, warnings: [], files: [{ path: 'a.ts', absolute_path: '/repo/a.ts', kind: 'modified', additions: 2, deletions: 1, ownership: 'agent', confidence: 'exact', binary: false, sensitive: false, diff: '+ok', diff_truncated: false, undoable: true }] },
     ] }, 2_000)
+    expect(screen.getByText('Listo')).toBeTruthy()
     expect(screen.getByText('1 archivo cambiado')).toBeTruthy()
-    expect(screen.getByText('modificado')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Revisar' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Deshacer' })).toBeTruthy()
+    expect(screen.queryByText('modificado')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Deshacer' })).toBeNull()
   })
 })
 

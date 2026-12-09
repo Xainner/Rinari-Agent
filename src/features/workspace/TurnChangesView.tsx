@@ -1,4 +1,4 @@
-import { ExternalLink, FileDiff, LoaderCircle } from 'lucide-react'
+import { ExternalLink, FileDiff, LoaderCircle, RotateCcw } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useI18n } from '../../i18n'
 import { engineApi, type TurnChangedFile } from '../../services/engine'
@@ -7,14 +7,17 @@ import { useOptionalRuntimeStore } from '../engine/EngineContext'
 import type { RuntimeStore } from '../engine/runtimeStore'
 import { useSessionTimelines } from '../engine/sessionSelectors'
 import { presentedChangeSets } from '../activity/changeSetPresentation'
+import { canUndoTurn, KIND_TONE, useTurnUndo } from '../activity/ChangeSetRow'
+import type { ChangeSetTimelineItem } from '../activity/types'
 import { useFileWorkspace } from '../files/FileWorkspace'
 import ChangesPanel from './ChangesPanel'
 import DiffView from './DiffView'
 import { SegTabPill } from '../../components/ui/SegTabPill'
 
-const KIND_TONE: Record<TurnChangedFile['kind'], string | undefined> = { created: 'success', modified: 'accent', deleted: 'danger', renamed: undefined }
+type TurnWithChanges = { turnId: string; startedAt: number; files: TurnChangedFile[]; item?: ChangeSetTimelineItem; active?: boolean }
 
-type TurnWithChanges = { turnId: string; startedAt: number; files: TurnChangedFile[] }
+/** Un turno que sigue trabajando no deja deshacer sus cambios. */
+const TURN_ACTIVE = new Set(['running', 'approval', 'cancelling'])
 
 /**
  * Vista Cambios del panel lateral (plan 0.4.0 #41). «Este turno» enseña lo
@@ -30,7 +33,10 @@ export default function TurnChangesView({ sessionId, path }: { sessionId: string
 function WithTimelines({ store, sessionId, path }: { store: RuntimeStore; sessionId: string; path: string | null }) {
   const timelines = useSessionTimelines(store, sessionId)
   const turns = useMemo<TurnWithChanges[]>(() => Object.values(timelines)
-    .map((timeline) => ({ turnId: timeline.turnId, startedAt: timeline.startedAt, files: presentedChangeSets(timeline).latest?.files ?? [] }))
+    .map((timeline) => {
+      const item = presentedChangeSets(timeline).latest
+      return { turnId: timeline.turnId, startedAt: timeline.startedAt, files: item?.files ?? [], item, active: TURN_ACTIVE.has(timeline.status) }
+    })
     .filter((turn) => turn.files.length > 0)
     .sort((a, b) => b.startedAt - a.startedAt), [timelines])
   return <Body sessionId={sessionId} path={path} turns={turns} />
@@ -76,6 +82,9 @@ function Body({ sessionId, path, turns }: { sessionId: string; path: string | nu
     return () => { alive = false }
   }, [current?.turnId]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // «Deshacer» también aquí, para cualquier turno (0.4.6: la tarjeta del chat ya no está).
+  const undo = useTurnUndo(current?.turnId ?? null)
+  const undoable = scope === 'turn' && current?.item !== undefined
   const turnFiles = reviewed && current && reviewed.turnId === current.turnId ? reviewed.files : current?.files ?? []
   const file = turnFiles.find((item) => item.path === selected) ?? turnFiles[0] ?? null
   const clock = (at: number) => new Date(at).toLocaleTimeString(lang === 'es' ? 'es' : 'en', { hour: '2-digit', minute: '2-digit' })
@@ -102,7 +111,13 @@ function Body({ sessionId, path, turns }: { sessionId: string; path: string | nu
             ))}
           </select>
         )}
+        {undoable && current?.item && (
+          <button type="button" className="btn btn-ghost btn-xs changes-view-undo" disabled={undo.working || !canUndoTurn(current.item, current.active === true)} onClick={undo.prepare}>
+            <RotateCcw size={12} aria-hidden="true" /> {t('changes.card.undo')}
+          </button>
+        )}
       </div>
+      {undo.dialog}
       {scope === 'repo' && path ? (
         <div className="changes-view-repo"><ChangesPanel key={path} path={path} onFiles={() => {}} /></div>
       ) : !current ? (

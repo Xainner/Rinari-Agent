@@ -1172,6 +1172,7 @@ export const es = {
   'providers.add': 'Agregar proveedor',
   'providers.edit': 'Editar proveedor',
   'providers.delete': 'Eliminar',
+  'providers.deleteReach': 'Está en tu biblioteca: también se borra en {where}. Si solo quieres dejar de usarlo aquí, desactívalo.',
   'providers.confirmDelete': 'Eliminar “{name}” de forma permanente con sus modelos.',
   'providers.switchTo': 'Mover sesiones activas a',
   'modelRoles.title': 'Modelo de respaldo y auxiliar',

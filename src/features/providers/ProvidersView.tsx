@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useDeleteReach } from './useDeleteReach'
 import { toast } from 'sonner'
 import { ChevronDown, Plus } from 'lucide-react'
 import {
@@ -191,6 +192,8 @@ export default function ProvidersView({
     }
   }
 
+  // K1: quitarlo de tu biblioteca lo quita también en los otros entornos.
+  const reach = useDeleteReach(deleting?.alias ?? null)
   async function removeProvider() {
     if (!deleting) return
     try {
@@ -343,6 +346,11 @@ export default function ProvidersView({
               {/* El único proveedor también se puede quitar (plan 0.4.0 #19). */}
               {deleting && others.length === 0 && <> {t('providers.lastOne')}</>}
             </AlertDialogDescription>
+            {reach.length > 0 && (
+              <p className="provider-delete-reach" data-testid="provider-delete-reach" role="note">
+                {t('providers.deleteReach', { where: reach.join(', ') })}
+              </p>
+            )}
           </AlertDialogHeader>
           {deleting?.active && others.length > 0 && (
             <div className="px-6">

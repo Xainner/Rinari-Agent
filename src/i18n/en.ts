@@ -1154,6 +1154,7 @@ export const en: Record<I18nKey, string> = {
   'providers.add': 'Add provider',
   'providers.edit': 'Edit provider',
   'providers.delete': 'Delete',
+  'providers.deleteReach': 'It is in your library: it is deleted in {where} too. To stop using it only here, turn it off.',
   'providers.confirmDelete': 'Permanently delete “{name}” with its models.',
   'providers.switchTo': 'Move active state to',
   'modelRoles.title': 'Fallback and auxiliary model',

@@ -90,6 +90,9 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
       // Cuánto avisa esta tarea (`schedule_notify_v1`): lo que no salta queda en la campana.
       const notifyLevel = payload.notify === 'problems' || payload.notify === 'none' ? payload.notify : 'all'
       const taskId = typeof payload.task_id === 'string' ? payload.task_id : null
+      // M-6: una tarea que corre cada pocos minutos apilaba un aviso por vuelta.
+      // Con el id de la tarea, la vuelta nueva reemplaza a la anterior.
+      const runToast = taskId ? `schedule-run:${taskId}` : undefined
       // «Silenciar»: desde el aviso mismo, esa tarea solo avisa si falla o te necesita.
       const silence = taskId ? {
         label: tr('schedules.notify.silence'),
@@ -157,7 +160,7 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
       if (event.event === 'schedule.run.needs_you') {
         const wanted = String(payload.reason ?? payload.capability ?? '')
         if (runNotifies(notifyLevel, true)) {
-          toast.warning(tr('schedules.needsYouToast', { name }), { description: wanted, duration: 30_000, action: openAction })
+          toast.warning(tr('schedules.needsYouToast', { name }), { id: runToast, description: wanted, duration: 30_000, action: openAction })
           requestSound('attention')
           notify(tr('schedules.needsYouToast', { name }), wanted, sessionId)
         }
@@ -172,7 +175,7 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
       if (payload.kind === 'reminder') {
         const text = plainExcerpt(String(payload.summary ?? ''), 600)
         if (runNotifies(notifyLevel, false)) {
-          toast(tr('schedules.reminderToast', { name }), { description: text, duration: 30_000 })
+          toast(tr('schedules.reminderToast', { name }), { id: runToast, description: text, duration: 30_000 })
           // Recordar es su razón de ser: suena aunque la app esté a la vista.
           requestSound('reminder')
           notify(name, text)
@@ -186,8 +189,8 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
       const problem = status !== 'completed'
       if (runNotifies(notifyLevel, problem)) {
         // Una vuelta que salió bien ofrece «Silenciar» si la tarea avisa de todo.
-        if (!problem) toast.success(title, { description: detail, action: openAction, cancel: notifyLevel === 'all' ? silence : undefined })
-        else toast.error(title, { description: detail, action: openAction })
+        if (!problem) toast.success(title, { id: runToast, description: detail, action: openAction, cancel: notifyLevel === 'all' ? silence : undefined })
+        else toast.error(title, { id: runToast, description: detail, action: openAction })
         if (windowAway()) notify(title, detail, sessionId)
       } else if (!problem) {
         // Callada y bien: solo su historial, sin entrada en la campana.

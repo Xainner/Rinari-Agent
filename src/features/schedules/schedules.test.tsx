@@ -275,6 +275,17 @@ it('a run that needs you and then finishes is one entry in the bell, updated', a
   expect(useNotificationCenter.getState().items).toHaveLength(1)
 })
 
+it('a task that runs every few minutes keeps one toast, replaced by each run (M-6)', async () => {
+  wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+  await waitFor(() => expect(emit).toBeTypeOf('function'))
+  toasts.calls.length = 0
+  for (const run of ['r1', 'r2']) {
+    act(() => emit({ type: 'event', event: 'schedule.run.completed', payload: { name: 'Radar', task_id: 'tsk_radar', kind: 'agent', run_id: run, status: 'completed', summary: 'Nada nuevo' } }))
+  }
+  const ids = toasts.calls.map((call) => (call.options as { id?: string } | undefined)?.id)
+  expect(ids).toEqual(['schedule-run:tsk_radar', 'schedule-run:tsk_radar'])
+})
+
 it('a command task runs a command with a cron schedule, and its runs show the output (#50)', async () => {
   expect(describeSchedule({ kind: 'cron', expr: '*/15 9-18 * * 1-5' }, t, 'es')).toBe('cron */15 9-18 * * 1-5')
   expect(draftProblem({ ...emptyDraft(), name: 'x', kind: 'command', command: { command: ' ' } }, t)).toBe('Escribe el comando.')

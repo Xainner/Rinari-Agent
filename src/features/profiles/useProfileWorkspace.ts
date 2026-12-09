@@ -25,7 +25,7 @@ export async function switchToProfileOf(profileId: string | null | undefined): P
 interface Options {
   ready: boolean
   /** The open conversation, if any. */
-  activeRecord: { id: string; rinari_profile_id?: string | null } | null
+  activeRecord: { id: string; rinari_profile_id?: string | null; lineage_kind?: string | null } | null
   refreshSessions: () => Promise<unknown> | void
   refreshProjects: () => Promise<unknown> | void
   /** Opens a new conversation draft in the active profile. */
@@ -74,7 +74,9 @@ export function useProfileWorkspace({ ready, activeRecord, refreshSessions, refr
   const leftFor = useRef<string | null>(null)
   useEffect(() => {
     if (!activeId || !activeRecord) return
-    if (inProfile(activeRecord, activeId)) {
+    // La Presencia es una sola en todos los perfiles (8-dic): abrirla desde otro
+    // perfil no la cambia por un borrador nuevo.
+    if (activeRecord.lineage_kind === 'presence' || inProfile(activeRecord, activeId)) {
       leftFor.current = null
       return
     }

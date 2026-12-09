@@ -1453,10 +1453,10 @@ export const engineApi = {
     sessions.sort((a, b) => String(b.last_active_at ?? '').localeCompare(String(a.last_active_at ?? '')))
     return { sessions, complete, failed }
   },
-  createSession: async (options?: { cwd?: string; chat?: boolean; title?: string; mode?: string; permission_profile?: string; project_id?: string; engine?: string }) => {
+  createSession: async (options?: { cwd?: string; chat?: boolean; title?: string; mode?: string; permission_profile?: string; project_id?: string; engine?: string; rinari_profile_id?: string | null }) => {
     // Nace en el entorno elegido en el composer, o en el de contexto.
     const target = options?.engine ?? contextEngine()
-    const result = await platform().command<{ session: SessionSummary; created: boolean }>(
+    const create = (profile: string | null) => platform().command<{ session: SessionSummary; created: boolean }>(
       "session_create",
       {
         cwd: options?.cwd ?? null,
@@ -1466,9 +1466,17 @@ export const engineApi = {
         // Sin elegir: el valor por defecto del proyecto (o Proyecto) lo pone el Engine.
         permission_profile: options?.permission_profile ?? null,
         project_id: options?.project_id ?? null,
+        // G-2: en el perfil en que trabajas, también en otro entorno (si allá existe).
+        rinari_profile_id: profile,
       },
       { engine: target },
     )
+    const wanted = options?.project_id ? null : options?.rinari_profile_id ?? null
+    const result = await create(wanted).catch((error: unknown) => {
+      // Un entorno que no tiene ese perfil: el suyo activo, como antes.
+      if (wanted && isCommandError(error) && error.code === 'INVALID_PARAMS' && error.message.includes('rinari_profile_id')) return create(null)
+      throw error
+    })
     if (!result?.session) return result
     return { ...result, session: inEnvironment([result.session], target)[0] as SessionSummary }
   },

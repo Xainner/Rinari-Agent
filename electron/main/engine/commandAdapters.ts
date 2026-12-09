@@ -64,6 +64,7 @@ export const COMMAND_ADAPTERS: Record<string, (args: Args) => EngineCall> = {
     put(params, args, 'title')
     put(params, args, 'mode')
     put(params, args, 'permission_profile')
+    put(params, args, 'rinari_profile_id')
     return { method: 'session.create', params }
   },
 

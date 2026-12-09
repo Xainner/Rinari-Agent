@@ -26,6 +26,7 @@ import { isPresenceSession, isSessionHidden, partitionSessions } from './session
 import { usePresenceStore } from '../../stores/presence'
 import { useTitleMotionStore } from '../../stores/titleMotion'
 import { useEnvironments } from '../../stores/environments'
+import { useProfileStore } from '../profiles/profileStore'
 import { LOCAL_ENGINE, engineOfSession } from '../../platform/environments'
 
 /** The title each conversation was last renamed to by the Engine (`session.renamed`). */
@@ -619,6 +620,7 @@ export function useSessionList(options: {
         title: options.title ?? translate(useUIStore.getState().lang, 'sidebar.newChat'),
         mode: options.mode ?? 'build',
         permission_profile: options.permissionProfile,
+        rinari_profile_id: useProfileStore.getState().activeId,
       })
       rememberRows([result.session])
       setRecentSessionIds((current) => [result.session.id, ...current.filter((item) => item !== result.session.id)])

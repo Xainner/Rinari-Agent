@@ -275,6 +275,21 @@ it('a run that needs you and then finishes is one entry in the bell, updated', a
   expect(useNotificationCenter.getState().items).toHaveLength(1)
 })
 
+it('a «Comando» Rinari proposes opens the form with its command, to confirm (M-7)', async () => {
+  wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+  await waitFor(() => expect(emit).toBeTypeOf('function'))
+  // The shape the Engine announces (schedule.propose with kind: command, created: false).
+  const proposal = { name: 'Copia', kind: 'command', prompt: '', schedule: { kind: 'cron', expr: '0 2 * * *' }, command: { command: 'echo copia', cwd: null, on_result: 'notify_failure' } }
+  act(() => emit({ type: 'event', event: 'schedule.proposed', payload: { proposal, created: false, session_id: 'ses_chat' } }))
+  const card = toasts.calls.find((call) => call.title === 'Rinari propone una tarea: Copia')
+  act(() => card?.options?.action?.onClick())
+  expect(useScheduleForm.getState().open).toMatchObject({ proposed: true, draft: { kind: 'command', command: { command: 'echo copia' } } })
+  cleanup()
+  wrap(<ScheduleForm />)
+  expect(((await screen.findByLabelText('Comando')) as HTMLInputElement).value).toBe('echo copia')
+  expect(engineApi.scheduleCreate).not.toHaveBeenCalled()
+})
+
 it('a task that runs every few minutes keeps one toast, replaced by each run (M-6)', async () => {
   wrap(<ScheduleNotifier onOpenSession={() => {}} />)
   await waitFor(() => expect(emit).toBeTypeOf('function'))

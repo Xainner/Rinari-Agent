@@ -3884,6 +3884,7 @@ export const en: Record<I18nKey, string> = {
   'toolError.POLICY_DENIED': "This conversation's permissions do not allow it.",
   'toolError.APPROVAL_REQUIRED': "It needed your approval.",
   'toolError.APPROVAL_DENIED': "You did not approve it.",
+  'toolError.APPROVAL_EXPIRED': 'Nobody answered in time: it was not denied.',
   'toolError.CANCELLED': "It was cancelled.",
   'toolError.PARTIAL_FAILURE': "Only part of it was done.",
   'toolError.VALIDATION_FAILED': "The result did not pass the check.",

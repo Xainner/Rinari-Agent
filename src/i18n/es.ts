@@ -3902,6 +3902,7 @@ export const es = {
   'toolError.POLICY_DENIED': "Los permisos de esta conversación no lo dejan.",
   'toolError.APPROVAL_REQUIRED': "Necesitaba tu aprobación.",
   'toolError.APPROVAL_DENIED': "No lo aprobaste.",
+  'toolError.APPROVAL_EXPIRED': 'Nadie respondió a tiempo: no se negó.',
   'toolError.CANCELLED': "Se canceló.",
   'toolError.PARTIAL_FAILURE': "Se hizo solo una parte.",
   'toolError.VALIDATION_FAILED': "El resultado no pasó la comprobación.",

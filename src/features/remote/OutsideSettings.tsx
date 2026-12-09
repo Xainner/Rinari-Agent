@@ -8,6 +8,7 @@ import { commandMessage } from '../../services/engine'
 import { Row, Section } from '../../components/settings/parts'
 import { Select } from '../../components/ui/select'
 import { Switch } from '../../components/ui/switch'
+import { useRemoteName } from '../../stores/environments'
 import type { OutsidePatch, OutsideState, OutsideUse, OutsideView, OutsideWindow, RemoteEngine } from '../../../electron/shared/contracts'
 
 type Translate = ReturnType<typeof useI18n>['t']
@@ -68,6 +69,7 @@ export function useOutside(): [OutsideView | null, (view: OutsideView) => void] 
  */
 export default function OutsideSettings({ remotes }: { remotes: RemoteEngine[] }) {
   const { t } = useI18n()
+  const nameOf = useRemoteName()
   const [current, setView] = useOutside()
   const [busy, setBusy] = useState(false)
   const [chosen, setChosen] = useState<string | null>(null)
@@ -121,7 +123,7 @@ export default function OutsideSettings({ remotes }: { remotes: RemoteEngine[] }
                     testId="outside-server"
                     label={t('outside.server')}
                     disabled={busy}
-                    options={remotes.map((remote) => ({ value: remote.id, label: remote.name, detail: remote.server }))}
+                    options={remotes.map((remote) => ({ value: remote.id, label: nameOf(remote.id, remote.name), detail: remote.server }))}
                     onChange={(value) => {
                       setChosen(value)
                       if (enabled) void save({ remote: value })

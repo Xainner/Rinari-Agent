@@ -9,7 +9,7 @@ import { useConfirm } from '../../components/ui/useConfirm'
 import { ProgressBar } from '../../components/ui/progress-bar'
 import { Section, inputClass, labelClass } from '../../components/settings/parts'
 import type { EnginesView, RemoteEngine } from '../../../electron/shared/contracts'
-import { useEnvironments } from '../../stores/environments'
+import { useEnvironments, useRemoteName } from '../../stores/environments'
 import OutsideSettings from './OutsideSettings'
 import PresenceHome from '../presence/PresenceHome'
 
@@ -24,6 +24,7 @@ const LOCAL = 'local'
  */
 export default function ServerSettings() {
   const { t } = useI18n()
+  const nameOf = useRemoteName()
   const [view, setView] = useState<EnginesView | null>(null)
   const [status, setStatus] = useState<EngineStatus | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -90,7 +91,7 @@ export default function ServerSettings() {
 
   async function forget(remote: RemoteEngine) {
     const confirmed = await ask({
-      title: t('servers.forgetTitle', { name: remote.name }),
+      title: t('servers.forgetTitle', { name: nameOf(remote.id, remote.name) }),
       body: t('servers.forgetBody'),
       confirmLabel: t('servers.forget'),
       cancelLabel: t('common.cancel'),
@@ -180,7 +181,7 @@ export default function ServerSettings() {
             <EngineRow
               key={remote.id}
               icon={<Server size={16} aria-hidden="true" />}
-              name={remote.name}
+              name={nameOf(remote.id, remote.name)}
               detail={remote.server}
               active={view.active === remote.id}
               busy={busy === remote.id}
@@ -201,7 +202,7 @@ export default function ServerSettings() {
                 key={pc.id}
                 icon={<Monitor size={16} aria-hidden="true" />}
                 name={pc.name}
-                detail={t('servers.pcVia', { name: via?.name ?? pc.remote })}
+                detail={t('servers.pcVia', { name: via ? nameOf(via.id, via.name) : pc.remote })}
                 plainDetail
                 active={view.active === pc.id}
                 busy={busy === pc.id}

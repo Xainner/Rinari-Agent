@@ -47,8 +47,10 @@ export function ActivityHeader({ timeline, now, previous = false }: { timeline: 
   const duration = turnDuration(timeline, now)
   let label: string
   if (state.kind !== 'action' && !active) {
-    label = t(`activity.terminal.${timeline.status}` as I18nKey)
-    if (duration !== null) label = t(`activity.terminal.${timeline.status}Duration` as I18nKey, { duration: elapsedLabel(duration) })
+    // G-1: cortado por el límite de salida no es «completada».
+    const ending = timeline.status === 'completed' && timeline.cut ? 'cut' : timeline.status
+    label = t(`activity.terminal.${ending}` as I18nKey)
+    if (duration !== null) label = t(`activity.terminal.${ending}Duration` as I18nKey, { duration: elapsedLabel(duration) })
     else label += ` · ${t('activity.durationUnknown')}`
   } else label = liveActionLabel(timeline, t)
   return <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">

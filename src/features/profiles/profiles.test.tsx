@@ -10,6 +10,7 @@ import { inProfile, onProfileEvent, useProfileStore } from './profileStore'
 import { useProfileMoves } from './useProfileMoves'
 import { profilePending, profileWorking } from './profilePending'
 import { switchToProfileOf, useProfileWorkspace } from './useProfileWorkspace'
+import { platform } from '../../platform'
 import { useSessionPendingStore, useSessionWorkingStore } from '../notifications/attentionIndicators'
 
 const now = '2026-10-10T00:00:00Z'
@@ -189,5 +190,32 @@ describe('pending in other profiles (#34)', () => {
     act(() => useProfileStore.setState({ activeId: 'default' }))
     view.rerender(<Probe record={{ id: 'other', rinari_profile_id: 'trabajo' }} />)
     expect(openDraft).toHaveBeenCalledTimes(1)
+  })
+
+  it('the Presence opens from any profile instead of a new draft (8-dic)', () => {
+    act(() => useProfileStore.setState({ activeId: 'default' }))
+    const openDraft = vi.fn()
+    function Probe({ record }: { record: { id: string; rinari_profile_id: string; lineage_kind?: string } }) {
+      useProfileWorkspace({ ready: false, activeRecord: record, refreshSessions: vi.fn(), refreshProjects: vi.fn(), openDraft })
+      return null
+    }
+    render(<Probe record={{ id: 'presencia', rinari_profile_id: '0-4-5', lineage_kind: 'presence' }} />)
+    expect(openDraft).not.toHaveBeenCalled()
+  })
+
+  it('a new conversation goes to the active profile, and to the active one there when that environment lacks it (G-2)', async () => {
+    const calls: Array<Record<string, unknown>> = []
+    const command = vi.spyOn(platform(), 'command').mockImplementation(async (name: string, args?: Record<string, unknown>) => {
+      if (name !== 'session_create') return undefined as never
+      calls.push({ ...args })
+      if (args?.rinari_profile_id) throw { code: 'INVALID_PARAMS', message: "Unknown 'rinari_profile_id'." }
+      return { session: { id: 's1', rinari_profile_id: 'default' }, created: true } as never
+    })
+    await engineApi.createSession({ chat: true, rinari_profile_id: 'trabajo' })
+    expect(calls.map((c) => c.rinari_profile_id)).toEqual(['trabajo', null])
+    calls.length = 0
+    await engineApi.createSession({ project_id: 'proj_a', rinari_profile_id: 'trabajo' })
+    expect(calls.map((c) => c.rinari_profile_id)).toEqual([null])
+    command.mockRestore()
   })
 })

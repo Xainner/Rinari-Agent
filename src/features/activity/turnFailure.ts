@@ -5,7 +5,7 @@ import type { ProviderTab } from '../../stores/ui'
  * `limit_kind`, `http_status`), nunca del texto del mensaje. Sin una causa
  * acreditada devuelve `null` y la vista muestra solo el mensaje recibido.
  */
-export type FailureKind = 'quota' | 'rate' | 'limit' | 'auth' | 'access' | 'model' | 'context' | 'request' | 'upstream' | 'stream' | 'engine' | 'disabled'
+export type FailureKind = 'quota' | 'rate' | 'limit' | 'auth' | 'key' | 'access' | 'model' | 'context' | 'request' | 'upstream' | 'stream' | 'engine' | 'disabled'
 
 export interface TurnFailure {
   kind: FailureKind
@@ -34,6 +34,8 @@ export function turnFailure(details: Record<string, unknown> | undefined, errorC
   if (errorCode === 'PROVIDER_DISABLED') kind = 'disabled'
   else if (code === 'QUOTA_EXHAUSTED') kind = 'quota'
   else if (code === 'RATE_LIMIT') kind = limit === 'rate' ? 'rate' : limit === 'quota' ? 'quota' : 'limit'
+  // Uno que llegó de tu biblioteca sin su clave: no se llamó a nadie (E7c).
+  else if (code === 'AUTH' && text(details.credential) === 'missing') kind = 'key'
   else if (code === 'AUTH') kind = status === 403 ? 'access' : 'auth'
   else if (code === 'MODEL_NOT_FOUND' || code === 'MODEL_UNAVAILABLE') kind = 'model'
   else if (code === 'CONTEXT_OVERFLOW') kind = 'context'
@@ -62,6 +64,7 @@ export function turnFailure(details: Record<string, unknown> | undefined, errorC
 /** Dónde se revisa cada causa en Ajustes > Proveedores; `null` = no hay pantalla que ayude. */
 export function failureTab(kind: FailureKind): ProviderTab | null {
   if (kind === 'quota' || kind === 'rate' || kind === 'limit') return 'usage'
+  if (kind === 'key') return 'summary'
   if (kind === 'auth' || kind === 'access') return 'connection'
   if (kind === 'model') return 'models'
   return null

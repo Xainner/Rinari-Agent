@@ -1,4 +1,4 @@
-import { Check, ChevronRight, CircleAlert, Copy, Stethoscope } from 'lucide-react'
+import { Check, ChevronRight, CircleAlert, Copy, Stethoscope, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { memo, useEffect, useState, type ReactNode } from 'react'
 import { hasTranslation, useI18n, type I18nKey } from '../../i18n'
@@ -50,7 +50,8 @@ function TurnResult({ timeline, planActions, provisional }: TurnResultProps) {
   const calm = useCalmMotion()
   const back = useReturnMark(timeline.turnId, calm)
   const failed = timeline.status === 'failed'
-  if (!final && changeSets.length === 0 && !failed) return null
+  const cut = terminal && timeline.cut === true
+  if (!final && changeSets.length === 0 && !failed && !cut) return null
   return (
     <div ref={ref} data-testid="turn-result" data-turn-id={timeline.turnId} data-status={timeline.status} data-return={back.state ?? undefined} className="turn-result space-y-3">
       {back.state && <ReturnPill outcome={back.outcome} completedAt={back.completedAt} />}
@@ -64,6 +65,12 @@ function TurnResult({ timeline, planActions, provisional }: TurnResultProps) {
           <MessageBubble message={{ id: final.id, role: 'assistant', content: final.content, createdAt: final.occurredAt, turnId: timeline.turnId }} />
         </>)}
       {changeSets.map((item) => <ChangeSetRow key={item.id} item={item} turnActive={ACTIVE.has(timeline.status)} />)}
+      {cut && (
+        <p className="turn-cut" data-testid="turn-cut" role="note">
+          <TriangleAlert size={14} aria-hidden="true" className="turn-cut-icon" />
+          <span>{t(final ? 'turnResult.cut' : 'turnResult.cutEmpty')}</span>
+        </p>
+      )}
       {failed && <FailureCause timeline={timeline} />}
       {failed && timeline.errorDetails?.history_preserved === true && (
         <p className="text-xs text-[var(--text-muted)]">{t('turnResult.historyPreserved')}</p>
@@ -79,11 +86,11 @@ function TurnResult({ timeline, planActions, provisional }: TurnResultProps) {
  * seleccionado ahora). El mensaje del proveedor sigue debajo, tal cual.
  */
 /** Causas que no se arreglan reintentando con el mismo modelo: se ofrece otro. */
-const SWITCHABLE = new Set(['quota', 'rate', 'limit', 'auth', 'access', 'model', 'disabled'])
+const SWITCHABLE = new Set(['quota', 'rate', 'limit', 'auth', 'key', 'access', 'model', 'disabled'])
 /** A provider limit: the conversation can continue by itself when it resets (#24). */
 const LIMITS = new Set(['quota', 'rate', 'limit'])
 /** Causas cuyo texto crudo es de Rinari (en inglés), no del proveedor. */
-const OWN_TEXT = new Set(['disabled', 'engine', 'stream'])
+const OWN_TEXT = new Set(['disabled', 'engine', 'stream', 'key'])
 
 /** Datos del diagnóstico con su etiqueta; lo demás se lista con su nombre. */
 const DIAG_KEYS = ['reason', 'recoverable', 'reconciled', 'history_preserved', 'provider_alias', 'model', 'http_status', 'provider_error_code', 'provider_response_code', 'limit_kind', 'retry_after_s', 'resets_at', 'request_id', 'kind', 'close', 'attempts'] as const
@@ -193,7 +200,7 @@ function FailureCause({ timeline }: { timeline: TurnTimeline }) {
               onClick={() => openProvider({ providerId: cause.providerId, alias: cause.providerAlias, tab })}
               className="btn btn-secondary btn-xs"
             >
-              {t(`failure.action.${tab}` as I18nKey)}
+              {cause.kind === 'key' ? t('failure.action.key', { provider }) : t(`failure.action.${tab}` as I18nKey)}
             </button>
           )}
           {cause.kind === 'disabled' && cause.providerAlias && (

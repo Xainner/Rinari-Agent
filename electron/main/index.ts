@@ -28,7 +28,7 @@ import { ENGINE_BROKER_CAPABILITY, NativeBrowserHost } from './browser/NativeBro
 import { bundleFileName, createDiagnostics, logsDirFor } from './diagnostics'
 import { EngineCommandError, EngineSupervisor } from './engine/EngineSupervisor'
 import { EnginePool, EngineRoutes, LOCAL_ENGINE } from './engine/EnginePool'
-import { translateCommand } from './engine/translateCommand'
+import { commandParamText, translateCommand } from './engine/translateCommand'
 import { EngineTargets, RemoteSetupError, enginesFile, type EngineTarget, type EnginesView } from './remote/engineTargets'
 import { RemoteFileError, createRemoteFiles, uploadLocalPaths } from './remote/remoteFiles'
 import { HostLink, type OutsideServer } from './remote/hostLink'
@@ -1124,6 +1124,10 @@ function buildServices(): HostServices {
           return result
         } catch (error) {
           diagnostics.commandFailed(name, error instanceof EngineCommandError ? error.code : 'HOST_ERROR')
+          if (error instanceof EngineCommandError && error.code === 'INVALID_PARAMS') {
+            const said = commandParamText(name, error.message)
+            if (said !== error.message) throw new EngineCommandError(error.code, said, error.retryable, error.details)
+          }
           throw error
         }
       },

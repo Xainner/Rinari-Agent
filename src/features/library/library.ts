@@ -6,7 +6,8 @@
  * falta conectar donde las claves no viajaron.
  */
 
-import { engineApi, type LibraryItem, type LibraryTrashItem, type LibraryView } from '../../services/engine'
+import { hasTranslation, type I18nKey } from '../../i18n'
+import { commandMessage, engineApi, isCommandError, type LibraryItem, type LibraryTrashItem, type LibraryView } from '../../services/engine'
 import { environmentLabel, type EnvironmentView } from '../../stores/environments'
 import { LOCAL_ENGINE } from '../../platform/environments'
 
@@ -170,4 +171,12 @@ export function ago(at: number, lang: string, now = Date.now()): string {
 /** 24,3 MB. */
 export function megabytes(size: number, lang: string): string {
   return `${new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }).format(size / (1024 * 1024))} MB`
+}
+
+/** Por qué no se pudo copiar, en palabras del dueño; lo desconocido, con el mensaje tal cual. */
+export function copyErrorText(t: (key: I18nKey, vars?: Record<string, string | number>) => string, error: unknown): string {
+  const code = isCommandError(error) ? error.code : null
+  const key = code ? `library.copyError.${code}` : ''
+  if (key && hasTranslation(key)) return t(key as I18nKey)
+  return t('library.copyError.unknown', { error: commandMessage(error) })
 }

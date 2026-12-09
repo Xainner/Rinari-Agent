@@ -128,6 +128,16 @@ describe('uploadLocalPaths', () => {
     expect((await uploadLocalPaths('project.create', { paths: [skill], source: skill }, upload))).toEqual({ paths: [skill], source: skill })
   })
 
+  it('a conversation in the server with a folder of this computer says it does not reach it (round 0.4.5)', async () => {
+    const folder = join(dir, 'proyecto-local')
+    mkdirSync(folder)
+    const upload = vi.fn(async () => '/srv/up')
+    await expect(uploadLocalPaths('session.create', { chat: true, cwd: folder }, upload)).rejects.toMatchObject({ code: 'REMOTE_LOCAL_FOLDER' })
+    // A folder of the server (not here) goes as it is.
+    expect(await uploadLocalPaths('session.create', { cwd: '/srv/proyectos/api' }, upload)).toEqual({ cwd: '/srv/proyectos/api' })
+    expect(upload).not.toHaveBeenCalled()
+  })
+
   it('uploads the package of a conversation that goes on in the server (E6b)', async () => {
     const pack = join(dir, 'exp_1.zip')
     writeFileSync(pack, 'zip')

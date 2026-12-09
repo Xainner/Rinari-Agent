@@ -164,3 +164,16 @@ export function environmentLabel(environment: EnvironmentView | undefined, thisC
     return environment.machineName ?? environment.engine
   }
 }
+
+/**
+ * M-9 (ronda 0.4.5): un servidor emparejado antes del #144 se guardó con su
+ * dirección como nombre («192.168.0.26:18751»). Donde se nombra, vale el
+ * nombre que el entorno dice de sí mismo, como en el resto de la app.
+ */
+export function useRemoteName(): (id: string, saved: string) => string {
+  const environments = useEnvironments((state) => state.environments)
+  return (id, saved) => {
+    const environment = environments.find((item) => item.engine === id)
+    return environment?.name ?? saved
+  }
+}

@@ -228,6 +228,17 @@ export async function uploadLocalPaths(
     const source = await localFile(params.source)
     if (source) out.source = await upload(source)
   }
+  // Ronda 0.4.5: una conversación nueva en el servidor con una carpeta de este
+  // equipo daba un INVALID_PARAMS genérico del Engine. Se dice como al adjuntarla.
+  if (method === 'session.create') {
+    const folder = await localFile(params.cwd)
+    if (folder && (await stat(folder)).isDirectory()) {
+      throw new RemoteFileError(
+        'REMOTE_LOCAL_FOLDER',
+        'Folders on this computer do not reach the server: use a folder of the server',
+      )
+    }
+  }
   // Seguir en otro entorno (E6b): el paquete de la conversación viaja como
   // cualquier adjunto.
   if (method === 'session.import') {

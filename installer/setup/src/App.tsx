@@ -317,7 +317,11 @@ function UpdateWindow({ initial }: { initial: UpdateSnapshot }) {
       <div className={`progress-card update-card ${failed ? 'failed' : ''}`}>
         <div className="progress-heading">
           {failed ? <AlertTriangle /> : <RefreshCw className="spin" />}
-          <strong>{failed ? t('updateFailedBody') : progress ? progressText(t, progress.step, progress.detail) : t('preparing')}</strong>
+          {(() => {
+            const text = failed ? t('updateFailedBody') : progress ? progressText(t, progress.step, progress.detail) : t('preparing')
+            // Cortado con «…» si no cabe: el texto entero queda a la vista al pasar el ratón.
+            return <strong title={text}>{text}</strong>
+          })()}
           {!failed && value !== null && <span className="progress-value">{value}%</span>}
         </div>
         {failed

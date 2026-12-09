@@ -734,6 +734,8 @@ export interface LibraryTrashItem {
   name: string
   /** Segundos Unix. */
   deleted_at: number
+  /** Versión apartada al resolver un conflicto: la skill con ese nombre sigue instalada. */
+  replaced?: boolean
 }
 
 export interface LibraryView {

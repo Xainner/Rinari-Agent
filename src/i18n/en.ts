@@ -5266,5 +5266,7 @@ export const en: Record<I18nKey, string> = {
   'library.trash.when': 'Removed {ago}',
   'library.trash.where': 'on {where}',
   'library.trash.restore': 'Restore',
+  'library.trash.replacedWhen': 'Version set aside {ago} when a conflict was resolved',
+  'library.trash.restoreCopy': 'Get it back as a copy',
   'library.trash.restored': '{name} is back',
 }

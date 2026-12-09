@@ -314,7 +314,7 @@ export default function LibrarySettings() {
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-[var(--text)]">{item.name}</p>
                   <p className="text-xs text-[var(--text-subtle)]">
-                    {t('library.trash.when', { ago: ago(item.deleted_at * 1000, lang) })}
+                    {t(item.replaced ? 'library.trash.replacedWhen' : 'library.trash.when', { ago: ago(item.deleted_at * 1000, lang) })}
                     {multi && ` · ${t('library.trash.where', { where: item.where })}`}
                   </p>
                 </div>
@@ -329,7 +329,7 @@ export default function LibrarySettings() {
                     })
                   }
                 >
-                  <ArchiveRestore size={13} aria-hidden="true" /> {t('library.trash.restore')}
+                  <ArchiveRestore size={13} aria-hidden="true" /> {t(item.replaced ? 'library.trash.restoreCopy' : 'library.trash.restore')}
                 </button>
               </li>
             ))}

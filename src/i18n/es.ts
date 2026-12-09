@@ -5284,6 +5284,8 @@ export const es = {
   'library.trash.when': 'Quitada {ago}',
   'library.trash.where': 'en {where}',
   'library.trash.restore': 'Restaurar',
+  'library.trash.replacedWhen': 'Versión descartada {ago} al resolver un conflicto',
+  'library.trash.restoreCopy': 'Recuperar como copia',
   'library.trash.restored': '{name} está de vuelta',
 } as const
 

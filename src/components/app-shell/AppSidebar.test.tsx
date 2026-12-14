@@ -551,18 +551,20 @@ describe('child sessions under their mother (#40)', () => {
     expect(screen.getByText('Parser').closest('li')?.textContent).not.toMatch(/\d\/\d/)
   })
 
-  it('a grandchild hangs from the same root as its mother, one indent only (P8, like Claude Code)', () => {
-    // A session opened from a child used to vanish. Chains do not indent
-    // further: every descendant sits one level under the root, by birth.
+  it('a granddaughter hangs from her own mother, one level further in (0.4.6)', () => {
+    // P8 put every descendant one level under the root; the owner asked for
+    // the real tree: mother → daughter → granddaughter.
     renderSidebar({
-      sessions: [session('root', 'Raíz'), child('ses_01_h', 'Hija', 'root'), child('ses_02_n', 'Nieta', 'ses_01_h'), child('ses_03_b', 'Bisnieta', 'ses_02_n')],
+      sessions: [session('root', 'Raíz'), child('ses_01_h', 'Hija', 'root'), child('ses_02_n', 'Nieta', 'ses_01_h'), child('ses_04_t', 'Tía', 'root')],
       activeId: 'root',
     })
     const levels = screen.getAllByTestId('session-children')
-    expect(levels).toHaveLength(1)
-    expect(within(levels[0]).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-      expect.stringContaining('Hija'), expect.stringContaining('Nieta'), expect.stringContaining('Bisnieta'),
-    ])
+    expect(levels.map((level) => level.getAttribute('data-parent-id'))).toEqual(['root', 'ses_01_h'])
+    // The root's list holds her two daughters; the granddaughter is inside «Hija».
+    const daughters = Array.from(levels[0].children).map((item) => item.textContent)
+    expect(daughters).toEqual([expect.stringContaining('Hija'), expect.stringContaining('Tía')])
+    expect(within(levels[1]).getAllByRole('listitem').map((item) => item.textContent)).toEqual([expect.stringContaining('Nieta')])
+    expect(screen.getByText('Hija').closest('li')?.contains(levels[1])).toBe(true)
   })
 
   it('a child whose mother is not in the list stays on its own', () => {

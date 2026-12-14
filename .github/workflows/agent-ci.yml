@@ -21,6 +21,7 @@ jobs:
   # En push a main, workflow_dispatch y con la etiqueta `ci:full` corre todo.
   changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       bootstrapper: ${{ steps.scope.outputs.bootstrapper }}
       package: ${{ steps.scope.outputs.package }}
@@ -44,6 +45,7 @@ jobs:
 
   frontend:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

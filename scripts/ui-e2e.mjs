@@ -176,4 +176,9 @@ for (const name of names) results.push([name, await runScenario(name)])
 console.log('\nResultado:')
 for (const [name, code] of results) console.log(`  ${code === 0 ? 'OK   ' : 'FALLO'} ${name}`)
 console.log(`Evidencias en ${EVIDENCE}`)
-process.exitCode = results.some(([, code]) => code !== 0) ? 1 : 0
+// La cuenta va al final y nombra los rojos: en una lista larga, un FALLO entre
+// los OK se pierde (2026-12-14 se reportó 94/94 cuando era 94/95).
+const failed = results.filter(([, code]) => code !== 0).map(([name]) => name)
+const count = `${results.length - failed.length}/${results.length} OK · ${failed.length} FALLO`
+console.log(`\n${count}${failed.length ? `: ${failed.join(', ')}` : ''}`)
+process.exitCode = failed.length ? 1 : 0

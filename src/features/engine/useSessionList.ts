@@ -695,9 +695,9 @@ export function useSessionList(options: {
     }
   }, [activate, refreshSessions])
 
-  const forkSession = useCallback(async (id: string): Promise<string | null> => {
+  const forkSession = useCallback(async (id: string, untilTurnId?: string): Promise<string | null> => {
     try {
-      const result = await engineApi.forkSession(id)
+      const result = await engineApi.forkSession(id, undefined, untilTurnId)
       await refreshSessions()
       activate(result.session.id)
       return result.session.id

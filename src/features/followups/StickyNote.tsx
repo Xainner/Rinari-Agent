@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUpRight, ChevronLeft, ChevronRight, Globe, StickyNote as StickyNoteIcon, X } from 'lucide-react'
+import { ArrowUpRight, ChevronLeft, ChevronRight, CornerDownLeft, Globe, StickyNote as StickyNoteIcon, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { useI18n } from '../../i18n'
 import { cn } from '../../lib/utils'
@@ -8,6 +8,7 @@ import { commandMessage, engineApi } from '../../services/engine'
 import { art } from '../rinari/art'
 import type { FollowupSuggestion } from '../../types/protocol.generated'
 import { useFollowupStore } from './followupStore'
+import { useOptionalEngineCommands } from '../engine/EngineContext'
 
 type Leaving = { id: string; kind: 'dismiss' | 'accept' } | null
 type Spawn = { context: 'brief' | 'fork'; isolation: 'auto' | 'worktree' | 'same' }
@@ -21,8 +22,9 @@ const ROOM_FOR_NOTE_PX = 1180
 /**
  * The note Rinari leaves while she works: a short follow-up task, slightly
  * tilted, taped to the corner of the conversation. Seeing it starts nothing.
- * «Hacer en otra conversación» opens a new conversation (same project and
- * profile) that starts the task; «Descartar» peels it away.
+ * «Hacer aquí» sends its task as the owner's message in this conversation
+ * (0.4.6); «Hacer en otra conversación» opens a new conversation (same project
+ * and profile) that starts the task; «Descartar» peels it away.
  *
  * One note at a time; the others wait behind it and the owner can page
  * through them. It sits in the margin the conversation leaves free; when there
@@ -32,6 +34,7 @@ const ROOM_FOR_NOTE_PX = 1180
 export function StickyNote({ sessionId, compact = false }: { sessionId: string; compact?: boolean }) {
   const { t } = useI18n()
   const calm = useCalmMotion()
+  const commands = useOptionalEngineCommands()
   const notes = useFollowupStore((state) => state.bySession[sessionId])
   const loaded = useFollowupStore((state) => state.loaded[sessionId])
   const live = useFollowupStore((state) => state.live)
@@ -98,21 +101,32 @@ export function StickyNote({ sessionId, compact = false }: { sessionId: string; 
   const gone = leaving?.id === note.id ? leaving.kind : null
   const page = (step: number) => setCurrentId(notes![(at + step + count) % count].id)
 
-  async function leave(kind: NonNullable<Leaving>['kind'], current: FollowupSuggestion) {
+  async function leave(kind: NonNullable<Leaving>['kind'] | 'here', current: FollowupSuggestion) {
     setBusy(true)
     try {
-      if (kind === 'accept') {
+      if (kind === 'here') {
+        // The task goes as the owner's message, like one typed in the composer:
+        // during a turn it joins it, as any message does. Only once it went is
+        // the note taken, so a refused message leaves the note where it was.
+        if (!commands) return
+        const delivered = commands.isBusy(sessionId)
+          ? await commands.steerTo(sessionId, current.prompt)
+          : await commands.sendTo(sessionId, current.prompt)
+        if (!delivered) return
+        await engineApi.followupAccept(current.id, { here: true })
+      } else if (kind === 'accept') {
         const result = spawn ? await engineApi.followupAccept(current.id, spawn) : await engineApi.followupAccept(current.id)
         toast.success(t('followups.started', { title: result.session.title ?? current.title }))
       } else {
         await engineApi.followupDismiss(current.id)
       }
-      setLeaving({ id: current.id, kind })
+      const peel = kind === 'here' ? 'accept' : kind
+      setLeaving({ id: current.id, kind: peel })
       window.setTimeout(() => {
-        resolve({ id: current.id, session_id: current.session_id, status: kind === 'accept' ? 'accepted' : 'dismissed' })
+        resolve({ id: current.id, session_id: current.session_id, status: peel === 'accept' ? 'accepted' : 'dismissed' })
         setLeaving((value) => (value?.id === current.id ? null : value))
         setCurrentId((value) => (value === current.id ? null : value))
-      }, calm ? 0 : LEAVE_MS[kind])
+      }, calm ? 0 : LEAVE_MS[peel])
     } catch (error) {
       toast.error(commandMessage(error))
     } finally {
@@ -170,6 +184,11 @@ export function StickyNote({ sessionId, compact = false }: { sessionId: string; 
         <button type="button" className="sticky-note-accept" disabled={busy || gone !== null} onClick={() => void leave('accept', note)}>
           <span>{t('followups.accept')}</span> <ArrowUpRight size={14} aria-hidden="true" />
         </button>
+        {commands && (
+          <button type="button" className="sticky-note-here" data-testid="note-here" disabled={busy || gone !== null} title={t('followups.hereHint')} onClick={() => void leave('here', note)}>
+            <CornerDownLeft size={13} aria-hidden="true" /> <span>{t('followups.here')}</span>
+          </button>
+        )}
       </div>
     </article>
   )

@@ -653,6 +653,8 @@ export const en: Record<I18nKey, string> = {
   'composer.stop': 'Stop generating',
   'composer.hint': 'Enter to send · Shift+Enter for a new line',
 
+  'bubble.fork': 'Fork',
+  'bubble.forkHint': 'Go on in a copy of the conversation up to this answer',
   'bubble.copy': 'Copy response',
 
   'markdown.copy': 'Copy',
@@ -3196,6 +3198,8 @@ export const en: Record<I18nKey, string> = {
   'followups.readAll': "Read all",
   'followups.less': "Show less",
   'followups.external': "Came up after reading internet content: review it first",
+  'followups.here': 'Do it here',
+  'followups.hereHint': 'Send this task as a message in this conversation',
   'followups.accept': "Do it in another conversation",
   'followups.dismiss': "Dismiss the note",
   'followups.chip': "Note from Rinari",
@@ -3957,6 +3961,8 @@ export const en: Record<I18nKey, string> = {
   'error.ENOENT': 'The file was not found.',
   'error.unknown': 'Something failed ({code}).',
   'turnResult.failed': 'Turn failed',
+  'turnResult.left.one': '1 thing left',
+  'turnResult.left.many': '{n} things left',
   'turnResult.cut': 'The answer was cut: the model reached its output limit. Ask it to go on where it stopped.',
   'turnResult.cutEmpty': 'The model reached its output limit before answering and delivered nothing. Ask it to go on, or to do it in smaller parts.',
   'turnResult.historyPreserved': 'Previous work is preserved. You can send a new message; actions with an unknown outcome need their state checked.',

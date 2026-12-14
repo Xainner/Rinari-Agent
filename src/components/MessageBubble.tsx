@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { BellRing, Check, Copy, FileText, Film, Flag, Hammer, Music, PencilLine, Image as ImageIcon, LoaderCircle, MessageSquareShare, CalendarClock, Play, Sparkles, SquareSlash, ClipboardList, ChevronRight } from 'lucide-react'
+import { BellRing, Check, Copy, FileText, GitFork, Film, Flag, Hammer, Music, PencilLine, Image as ImageIcon, LoaderCircle, MessageSquareShare, CalendarClock, Play, Sparkles, SquareSlash, ClipboardList, ChevronRight } from 'lucide-react'
 import type { ChatMessage } from '../types'
 import { useI18n } from '../i18n'
 import type { I18nKey } from '../i18n/es'
@@ -107,9 +107,18 @@ function PreviewAttachment({ attachment, onView }: { attachment: NonNullable<Cha
  * Burbuja de mensaje: usuario alineado a la derecha, Rinari con Markdown.
  * Edición/regeneración/export llegan con historial de sesión (Fase 4).
  */
-function MessageBubble({ message }: { message: ChatMessage }) {
+interface MessageBubbleProps {
+  message: ChatMessage
+  /** Lo que copia «Copiar respuesta» si no es el texto tal cual (la respuesta con lo que queda). */
+  copyContent?: string
+  /** «Bifurcar»: sigue en una copia de la conversación hasta esta respuesta (0.4.6). */
+  onFork?: () => void
+}
+
+function MessageBubble({ message, copyContent, onFork }: MessageBubbleProps) {
   const { t } = useI18n()
   const [copied, setCopied] = useState(false)
+  const [forking, setForking] = useState(false)
   const [elapsed, setElapsed] = useState(0)
 
   useEffect(() => {
@@ -215,7 +224,7 @@ function MessageBubble({ message }: { message: ChatMessage }) {
   }
 
   async function copy() {
-    if (await copyText(message.content)) {
+    if (await copyText(copyContent ?? message.content)) {
       setCopied(true)
       setTimeout(() => setCopied(false), 1600)
     }
@@ -234,6 +243,23 @@ function MessageBubble({ message }: { message: ChatMessage }) {
         {copied ? <Check size={13} /> : <Copy size={13} />}
         {copied ? t('markdown.copied') : t('bubble.copy')}
       </button>
+      {onFork && (
+        <button
+          type="button"
+          data-testid="answer-fork"
+          disabled={forking}
+          onClick={() => {
+            setForking(true)
+            Promise.resolve(onFork()).finally(() => setForking(false))
+          }}
+          aria-label={t('bubble.fork')}
+          title={t('bubble.forkHint')}
+          className="mt-1 ml-1 inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-[var(--text-subtle)] opacity-0 transition-[opacity,background-color,color] duration-[var(--dur-fast)] group-hover:opacity-100 hover:bg-[var(--bg-hover)] hover:text-[var(--text)] focus-visible:opacity-100 disabled:opacity-50"
+        >
+          <GitFork size={13} aria-hidden="true" />
+          {t('bubble.fork')}
+        </button>
+      )}
     </div>
   )
 }

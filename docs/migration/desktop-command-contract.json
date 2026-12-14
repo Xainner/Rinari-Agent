@@ -893,6 +893,11 @@
           "name": "title",
           "type": "Option<String>",
           "optional": true
+        },
+        {
+          "name": "until_turn_id",
+          "type": "Option<String>",
+          "optional": true
         }
       ],
       "returns": "Result<serde_json::Value, CommandError>",
@@ -908,6 +913,11 @@
           "key": "title",
           "from": "title",
           "optional": false
+        },
+        {
+          "key": "until_turn_id",
+          "from": "until_turn_id",
+          "optional": true
         }
       ],
       "passthrough": null,
@@ -1708,6 +1718,11 @@
           "name": "isolation",
           "type": "Option<String>",
           "optional": true
+        },
+        {
+          "name": "here",
+          "type": "Option<bool>",
+          "optional": true
         }
       ],
       "returns": "Result<serde_json::Value, CommandError>",
@@ -1727,6 +1742,11 @@
         {
           "key": "isolation",
           "from": "isolation",
+          "optional": true
+        },
+        {
+          "key": "here",
+          "from": "here",
           "optional": true
         }
       ],

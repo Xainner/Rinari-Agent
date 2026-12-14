@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { I18nProvider } from '../../i18n'
 import { engineApi, type SessionSummary } from '../../services/engine'
 import type { FollowupSuggestion } from '../../types/protocol.generated'
+const engineCommands: { current: null | { isBusy: (id: string) => boolean; sendTo: (id: string, text: string) => Promise<boolean>; steerTo: (id: string, text: string) => Promise<boolean> } } = { current: null }
+vi.mock('../engine/EngineContext', () => ({ useOptionalEngineCommands: () => engineCommands.current }))
 import { StickyNote } from './StickyNote'
 import { applyFollowupEvent, useFollowupStore } from './followupStore'
 
@@ -25,7 +27,7 @@ beforeEach(() => {
   useFollowupStore.setState({ bySession: {}, loaded: {}, live: {} })
   vi.spyOn(engineApi, 'followupList').mockResolvedValue({ suggestions: [] })
 })
-afterEach(() => { cleanup(); vi.restoreAllMocks() })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); engineCommands.current = null })
 
 describe('followup store', () => {
   it('keeps only pending notes and ignores malformed events', () => {
@@ -76,6 +78,40 @@ describe('StickyNote', () => {
     await userEvent.click(screen.getByRole('button', { name: /Hacer en otra conversación/ }))
     expect(accept).toHaveBeenCalledWith('b')
     await waitFor(() => expect(screen.getByTestId('followup-note').textContent).toContain('Idea a'))
+  })
+
+  it('«Hacer aquí» sends the task as a message here, then takes the note (0.4.6)', async () => {
+    useFollowupStore.getState().setPending('s1', [note('a')])
+    const sendTo = vi.fn(async () => true)
+    const steerTo = vi.fn(async () => true)
+    engineCommands.current = { isBusy: () => false, sendTo, steerTo }
+    const accept = vi.spyOn(engineApi, 'followupAccept').mockResolvedValue({
+      suggestion: note('a', { status: 'accepted', accepted_session_id: 's1' }),
+      session: { id: 's1', title: 'Esta' } as SessionSummary,
+      turn: null,
+      already_accepted: false,
+      here: true,
+    })
+    mount()
+    await screen.findByTestId('followup-note')
+    await userEvent.click(screen.getByRole('button', { name: /Hacer aquí/ }))
+    expect(sendTo).toHaveBeenCalledWith('s1', 'Escribe pruebas para el parser y comprueba que pasan')
+    expect(steerTo).not.toHaveBeenCalled()
+    expect(accept).toHaveBeenCalledWith('a', { here: true })
+    await waitFor(() => expect(screen.queryByTestId('followup-note')).toBeNull())
+  })
+
+  it('«Hacer aquí» during a turn joins it; a refused message leaves the note', async () => {
+    useFollowupStore.getState().setPending('s1', [note('a')])
+    const steerTo = vi.fn(async () => false)
+    engineCommands.current = { isBusy: () => true, sendTo: vi.fn(async () => true), steerTo }
+    const accept = vi.spyOn(engineApi, 'followupAccept')
+    mount()
+    await screen.findByTestId('followup-note')
+    await userEvent.click(screen.getByTestId('note-here'))
+    expect(steerTo).toHaveBeenCalledWith('s1', 'Escribe pruebas para el parser y comprueba que pasan')
+    expect(accept).not.toHaveBeenCalled()
+    expect(screen.getByTestId('followup-note')).toBeTruthy()
   })
 
   it('dismissing peels it away', async () => {

@@ -1,7 +1,7 @@
 import type { ChatMessage, PendingApproval, TurnStopReason } from '../../types'
 import { mergeTokenUsage, newestUsage, legacyTokenUsage } from './tokenUsage'
 import type { EngineEventMsg, MessageOrigin, TimelineTurn, TurnChangedFile } from '../../services/engine'
-import type { ApprovalTimelineItem, ModelChange, ModelLabel, SkillSimilar, TimelineItem, TimelineStatus, ToolTimelineItem, ToolPresentation, TurnTimeline, TurnTimelineState, PresentedFile } from './types'
+import type { ApprovalTimelineItem, ModelChange, ModelLabel, SkillSimilar, TimelineItem, TimelineStatus, ToolTimelineItem, ToolPresentation, TurnTimeline, TurnTimelineState, PresentedFile, LeftItem } from './types'
 
 // Releen la lista de sesiones. Todo final de turno cuenta (también fallido o
 // cancelado), y `session.renamed` trae el título automático en cuanto el
@@ -410,6 +410,7 @@ function mergeEventItem(
       durationMs: number(payload.duration_ms) ?? prior?.durationMs,
       modelChange: prior?.modelChange,
       retry: event === 'model.completed' || event === 'model.content.completed' ? undefined : prior?.retry,
+      left: leftItems(payload.left) ?? prior?.left,
     }
   }
   if (event.startsWith('memory.')) return mergeMemoryItem(current, event, payload, id, activitySeq, occurredAt)
@@ -659,6 +660,20 @@ function mergeEventItem(
   return null
 }
 
+/** `turn.finish` es la respuesta del turno, no trabajo: su fila no va en la lista. */
+export function isFinishTool(name: unknown): boolean {
+  return typeof name === 'string' && name.replace(/[.-]/g, '_').toLowerCase() === 'turn_finish'
+}
+
+function leftItems(value: unknown): LeftItem[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const items = value
+    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+    .map((item) => ({ what: text(item.what).trim(), why: text(item.why).trim() }))
+    .filter((item) => item.what)
+  return items.length > 0 ? items : undefined
+}
+
 function mergeIntoTimeline(
   timeline: TurnTimeline,
   event: string,
@@ -667,13 +682,22 @@ function mergeIntoTimeline(
 ): TurnTimeline {
   timeline = mergeTokenUsage(timeline, event, payload)
   if (event === 'usage.updated') return timeline
+  if ((event.startsWith('tool.') || event === 'model.tool_input') && isFinishTool(payload.tool ?? payload.name)) return timeline
   const id = itemId(event, payload)
   const index = timeline.items.findIndex((item) => item.id === id)
   const item = mergeEventItem(index >= 0 ? timeline.items[index] : undefined, event, payload, now)
   if (!item) return timeline
-  const items = index >= 0
+  let items = index >= 0
     ? timeline.items.map((value, itemIndex) => (itemIndex === index ? item : value))
     : [...timeline.items, item]
+  // La respuesta se queda con textos que antes salieron como avance (un resumen
+  // que un aviso hizo seguir, plan 0.4.6 §7.2): salen de la lista de trabajo.
+  const absorbed = event === 'model.content.completed' && Array.isArray(payload.absorbed)
+    ? new Set(payload.absorbed.filter((value): value is string => typeof value === 'string'))
+    : null
+  if (absorbed && absorbed.size > 0) {
+    items = items.filter((value) => value.id === id || value.type !== 'model' || !absorbed.has(value.modelCallId))
+  }
   items.sort((a, b) => a.activitySeq - b.activitySeq || a.occurredAt - b.occurredAt)
   return { ...timeline, items }
 }

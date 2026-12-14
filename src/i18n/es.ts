@@ -659,6 +659,8 @@ export const es = {
   'composer.hint': 'Enter para enviar · Shift+Enter para nueva línea',
 
   /* Mensajes */
+  'bubble.fork': 'Bifurcar',
+  'bubble.forkHint': 'Seguir en una copia de la conversación hasta esta respuesta',
   'bubble.copy': 'Copiar respuesta',
 
   /* Markdown */
@@ -3214,6 +3216,8 @@ export const es = {
   'followups.readAll': "Leer todo",
   'followups.less': "Ver menos",
   'followups.external': "Surgió tras leer contenido de internet: revísala antes",
+  'followups.here': 'Hacer aquí',
+  'followups.hereHint': 'Mandar esta tarea como mensaje en esta conversación',
   'followups.accept': "Hacer en otra conversación",
   'followups.dismiss': "Descartar la nota",
   'followups.chip': "Nota de Rinari",
@@ -3975,6 +3979,8 @@ export const es = {
   'error.ENOENT': 'No se encontró el archivo.',
   'error.unknown': 'Algo falló ({code}).',
   'turnResult.failed': 'El turno falló',
+  'turnResult.left.one': 'Queda 1 cosa',
+  'turnResult.left.many': 'Quedan {n} cosas',
   'turnResult.cut': 'La respuesta se cortó: el modelo llegó a su límite de salida. Pídele que siga donde quedó.',
   'turnResult.cutEmpty': 'El modelo llegó a su límite de salida antes de responder y no entregó nada. Pídele que siga, o que lo haga en partes más pequeñas.',
   'turnResult.historyPreserved': 'El trabajo previo está conservado. Puedes enviar un mensaje nuevo; las acciones de resultado desconocido requieren comprobar su estado.',

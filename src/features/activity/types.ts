@@ -32,6 +32,14 @@ export interface ModelTimelineItem extends TimelineItemBase {
   retry?: ModelRetry
   /** `model.tool_input`: lo que lleva escrito de una llamada a herramienta larga (F26). */
   toolInput?: { tool: string; chars: number; path?: string }
+  /** `turn.finish` (plan 0.4.6 §7.2): lo que quedó abierto, cada cosa con su motivo. */
+  left?: LeftItem[]
+}
+
+/** Algo que la respuesta deja abierto: qué y por qué (`turn.finish`). */
+export interface LeftItem {
+  what: string
+  why: string
 }
 
 export interface ModelRetry {

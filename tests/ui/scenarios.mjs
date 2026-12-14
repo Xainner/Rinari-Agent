@@ -295,7 +295,7 @@ export const scenarios = {
     }, childLaneOf),
   },
   'opened-sessions': {
-    title: 'v3 P7/P8: la fila de la sesión que abrió un turno, la nieta bajo la raíz en la barra lateral y «Enviar ahora» en la nota del mensaje en espera',
+    title: 'v3 P7/P8: la fila de la sesión que abrió un turno, la nieta bajo su madre en la barra lateral y «Enviar ahora» en la nota del mensaje en espera',
     phases: ['exercise'],
     model: () => startRoutedModel({
       title: Array.from({ length: 6 }, () => ({ text: 'Docs' })),

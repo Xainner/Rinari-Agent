@@ -117,6 +117,7 @@ export const COMMAND_MAP: Record<string, CommandTranslation> = {
   "followup_accept": {"method":"followup.accept","params":[{"key":"suggestion_id","from":"suggestion_id","optional":false},{"key":"context","from":"context","optional":true},{"key":"isolation","from":"isolation","optional":true},{"key":"here","from":"here","optional":true}]},
   "followup_dismiss": {"method":"followup.dismiss","params":[{"key":"suggestion_id","from":"suggestion_id","optional":false}]},
   "followup_list": {"method":"followup.list","params":[{"key":"session_id","from":"session_id","optional":true},{"key":"project_id","from":"project_id","optional":true},{"key":"rinari_profile_id","from":"rinari_profile_id","optional":true},{"key":"status","from":"status","optional":true}]},
+  "followup_remember": {"method":"followup.remember","params":[{"key":"session_id","from":"session_id","optional":false},{"key":"turn_id","from":"turn_id","optional":false},{"key":"index","from":"index","optional":false}]},
   "images_connector_test": {"method":"images.connector.test","params":[{"key":"connector_id","from":"connector_id","optional":false}]},
   "images_settings_get": {"method":"images.settings.get","params":[]},
   "images_settings_set": {"method":"images.settings.set","params":[],"passthrough":"settings"},

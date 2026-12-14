@@ -429,6 +429,18 @@ export const scenarios = {
       ],
     }, laneOf),
   },
+  'turn-left-actions': {
+    title: '«Queda» con botones: «Recordármelo» la guarda como nota tuya («En tus notas», también al recargar) y «Hacerlo ahora» la manda como mensaje',
+    phases: ['exercise'],
+    model: () => startRoutedModel({
+      title: Array.from({ length: 6 }, () => ({ text: 'Instalador' })),
+      main: [
+        { tool: 'turn.finish', args: { answer: 'INSTALADOR LISTO: compila y pasa sus pruebas. No está terminado: quedan dos cosas.', left: [{ what: 'Probar en tu teléfono', why: 'solo lo puedes probar tú' }, { what: 'Subir el instalador a GitHub', why: 'necesita tu autorización' }] }, say: '' },
+        { text: 'PROBADO AHORA' },
+        { text: 'EXTRA' },
+      ],
+    }, laneOf),
+  },
   'turn-finish': {
     title: 'Cierre del turno: turn.finish con lo que queda, un resumen que el aviso hace seguir no se esconde, «Hacer aquí» en la nota, «Bifurcar» desde una respuesta y la nieta bajo su madre',
     phases: ['exercise'],

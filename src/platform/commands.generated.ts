@@ -107,6 +107,7 @@ export type DesktopCommand =
   | "followup_accept"
   | "followup_dismiss"
   | "followup_list"
+  | "followup_remember"
   | "images_connector_test"
   | "images_settings_get"
   | "images_settings_set"
@@ -475,6 +476,7 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   "followup_accept",
   "followup_dismiss",
   "followup_list",
+  "followup_remember",
   "images_connector_test",
   "images_settings_get",
   "images_settings_set",
@@ -859,6 +861,7 @@ export const ENGINE_BACKED_COMMANDS: readonly EngineBackedCommand[] = [
   "followup_accept",
   "followup_dismiss",
   "followup_list",
+  "followup_remember",
   "images_connector_test",
   "images_settings_get",
   "images_settings_set",

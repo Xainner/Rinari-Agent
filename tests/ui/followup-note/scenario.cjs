@@ -96,4 +96,6 @@ scenario(async () => {
   await delay(800)
   assert.equal(await evaluate(`Boolean(document.querySelector(${JSON.stringify(NOTE)}))`), false)
   report({ passed: ['note shows without starting work', 'accept opens a conversation that runs the task', 'the child hangs from its mother without a counter', 'the new child enters from its mother', 'the finished child carries its check', 'the child header goes back to the mother', 'dismiss removes it for good'] })
-})
+// Wide enough for the note to sit beside the conversation without covering it
+// (StickyNote ROOM_FOR_NOTE_PX); narrower, it waits as a chip.
+}, { width: 1640, height: 900 })

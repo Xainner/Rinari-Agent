@@ -884,6 +884,13 @@
       ]
     },
     {
+      "command": "followup_remember",
+      "kind": "engine",
+      "method": "followup.remember",
+      "manual": false,
+      "callers": []
+    },
+    {
       "command": "images_connector_test",
       "kind": "engine",
       "method": "images.connector.test",
@@ -3067,10 +3074,10 @@
     }
   ],
   "summary": {
-    "commands": 366,
-    "engine_backed": 360,
+    "commands": 367,
+    "engine_backed": 361,
     "host_only": 6,
     "manual_adapters": 8,
-    "without_callers": 119
+    "without_callers": 120
   }
 }

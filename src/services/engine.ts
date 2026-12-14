@@ -1578,6 +1578,16 @@ export const engineApi = {
       ...(options.isolation ? { isolation: options.isolation } : {}),
       ...(options.here ? { here: true } : {}),
     }),
+  /**
+   * «Recordármelo» (0.4.6 §9.3): keeps item `index` of the turn's «Queda» list
+   * as the owner's note. Keeping it again returns the note already kept.
+   */
+  followupRemember: (sessionId: string, turnId: string, index: number) =>
+    platform().command<{ suggestion: FollowupSuggestion; created: boolean }>('followup_remember', {
+      session_id: sessionId,
+      turn_id: turnId,
+      index,
+    }),
   /** The owner opens a child by hand (a message's menu, /child): it starts now. */
   sessionChildStart: (sessionId: string, prompt: string, title?: string) =>
     platform().command<ChildSession & { title: string; turn_id?: string | null }>('session_child_start', { sessionId, prompt, ...(title ? { title } : {}) }),

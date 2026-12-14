@@ -58,12 +58,19 @@ scenario(async () => {
     return meta ? Math.round(meta.getBoundingClientRect().top - opened.getBoundingClientRect().bottom) : null
   })()`)
   assert.ok(below !== null && below >= 12, `the turn's meta line keeps its room under the row (${below} px)`)
-  // The grandchild hangs from the same root, at the child's indent and after it.
+  // The grandchild hangs from her own mother, one level further in (0.4.6:
+  // a real tree, no longer every descendant at the root's one indent).
   await wait(`[...document.querySelectorAll('aside [data-testid="session-children"] li')].some((li) => li.textContent.includes('Arreglar enlaces'))`)
-  const kids = await evaluate(`[...document.querySelectorAll('aside [data-testid="session-children"] > li')].map((li) => ({ text: li.textContent, x: Math.round(li.getBoundingClientRect().x) }))`)
-  const at = (title) => kids.findIndex((kid) => kid.text.includes(title))
-  assert.ok(at('Revisar docs') >= 0 && at('Arreglar enlaces') > at('Revisar docs'), `the grandchild comes after the child (${JSON.stringify(kids)})`)
-  assert.equal(kids[at('Arreglar enlaces')].x, kids[at('Revisar docs')].x, 'one indent for the child and the grandchild')
+  const nest = await evaluate(`(() => {
+    const items = [...document.querySelectorAll('aside [data-testid="session-children"] li')]
+    // The innermost row with that title (a mother's row holds her daughters).
+    const row = (title) => items.filter((li) => li.textContent.includes(title)).pop()
+    const child = row('Revisar docs'), grand = row('Arreglar enlaces')
+    if (!child || !grand || child === grand) return null
+    return { inside: child.contains(grand), childX: Math.round(child.getBoundingClientRect().x), grandX: Math.round(grand.getBoundingClientRect().x) }
+  })()`)
+  assert.ok(nest && nest.inside, `the grandchild sits inside her mother's row (${JSON.stringify(nest)})`)
+  assert.ok(nest.grandX > nest.childX, `the grandchild is one level further in (${JSON.stringify(nest)})`)
   await wait(text('INFORME LEÍDO'))
   await settleAnimations()
   await screenshot('opened-row')

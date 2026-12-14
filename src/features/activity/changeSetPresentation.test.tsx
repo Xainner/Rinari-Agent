@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { I18nProvider } from '../../i18n'
-import { ChangeSetRow } from './ChangeSetRow'
+import { ChangeSetList } from './ChangeSetRow'
 import TurnResult from './TurnResult'
 import TurnMeta from './TurnMeta'
 import { changeSetPresentation, presentedChangeSets } from './changeSetPresentation'
@@ -26,7 +26,7 @@ it('classifies by observed files, including binary and rename with zero textual 
 
 it('hides fully observed empty sets without forcing metadata or review actions',()=>{
   const review=vi.fn()
-  const view=render(wrap(<><ChangeSetRow item={empty} turnActive={false}/><TurnResult timeline={timeline([empty])}/><TurnMeta timeline={timeline([empty])} actions={0} emphasis={false} onReviewChanges={review}/></>))
+  const view=render(wrap(<><ChangeSetList item={empty} turnActive={false}/><TurnResult timeline={timeline([empty])}/><TurnMeta timeline={timeline([empty])} actions={0} emphasis={false} onReviewChanges={review}/></>))
   expect(view.container.textContent).toBe('')
   expect(screen.queryByRole('button')).toBeNull()
   expect(review).not.toHaveBeenCalled()
@@ -36,7 +36,7 @@ it.each(['es','en'] as const)('says nothing when no file changed, even with part
   const partial={...empty,attributionComplete:false,warnings:['C:/private/secret.env=secret','Workspace scan exceeded the attribution budget.']}
   const review=vi.fn()
   const value=timeline([partial,{...partial,id:'c2'}])
-  const view=render(wrap(<><ChangeSetRow item={partial} turnActive={false}/><TurnResult timeline={value}/><TurnMeta timeline={value} actions={3} emphasis onReviewChanges={review}/></>,lang))
+  const view=render(wrap(<><ChangeSetList item={partial} turnActive={false}/><TurnResult timeline={value}/><TurnMeta timeline={value} actions={3} emphasis onReviewChanges={review}/></>,lang))
   expect(view.container.textContent).not.toMatch(/cobertura|coverage|0 archivo|0 file|\+0|-0|secret|C:\//i)
   expect(screen.queryByRole('button',{name:/Revisar cambios|Review changes/})).toBeNull()
 })
@@ -46,10 +46,11 @@ it('keeps real changes actionable and uses the latest nonempty set for metadata'
   const review=vi.fn()
   const value=timeline([real,{...empty,id:'empty-newer',activitySeq:2}])
   expect(presentedChangeSets(value).latest).toBe(real)
-  render(wrap(<><ChangeSetRow item={real} turnActive={false}/><TurnMeta timeline={value} actions={0} emphasis={false} onReviewChanges={review}/></>))
+  render(wrap(<><ChangeSetList item={real} turnActive={false}/><TurnMeta timeline={value} actions={0} emphasis={false} onReviewChanges={review}/></>))
   // La cobertura parcial es una nota discreta, no un aviso ámbar (#41).
   expect(screen.getByText(/Puede haber otros cambios que no se registraron/)).toBeTruthy()
-  expect(screen.getByText('1 archivo cambiado')).toBeTruthy()
+  // The list's title and the footer, both in the singular.
+  expect(screen.getAllByText('1 archivo cambiado')).toHaveLength(2)
   await userEvent.setup().click(screen.getByRole('button',{name:'Revisar cambios'}))
   expect(review).toHaveBeenCalledOnce()
 })

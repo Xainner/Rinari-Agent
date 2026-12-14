@@ -747,7 +747,7 @@ html[data-motion='reduced'] .flow-ring > i { animation: none; transform: transla
 .sticky-note-anchor.is-compact { right: 12px; bottom: 10px; }
 /* Papel: degradado cálido, renglones muy tenues, una esquina que se levanta y
  * una sombra que se curva bajo el borde, como un papel pegado de verdad. */
-.sticky-note { position: relative; display: grid; gap: 6px; padding: 16px 16px 14px; border-radius: 3px 3px 4px 3px; color: var(--note-ink);
+.sticky-note { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 16px 16px 14px; border-radius: 3px 3px 4px 3px; color: var(--note-ink);
   background:
     repeating-linear-gradient(180deg, transparent 0 21px, rgb(120 90 40 / 0.09) 21px 22px) 0 44px / 100% calc(100% - 58px) no-repeat,
     radial-gradient(120% 70% at 20% 0%, rgb(255 255 255 / 0.35), transparent 60%),
@@ -778,7 +778,8 @@ html[data-motion='reduced'] .flow-ring > i { animation: none; transform: transla
 .sticky-note-expand { justify-self: start; font-size: 11px; font-weight: 700; color: var(--note-ink-muted); text-decoration: underline; text-underline-offset: 2px; }
 .sticky-note-why { font-size: 11.5px; font-style: italic; line-height: 1.45; color: var(--note-ink-muted); }
 .sticky-note-caution { display: flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 700; color: var(--note-caution); }
-.sticky-note-actions { display: flex; margin-top: 6px; }
+/* La principal arriba, de lado a lado; «Hacer aquí» (0.4.6) debajo, más discreta. */
+.sticky-note-actions { display: grid; gap: 4px; margin-top: 6px; }
 /* Sesiones hijas (plan-sesiones-hijas 5.5). Cada hija es una fila del chat de su madre, como una fila de
    herramienta: su ficha (girando mientras trabaja, mano si espera tu aprobación, aspa si falló), el
    título que la abre, su estado (con brillo mientras trabaja) y el informe debajo en dos líneas. Sin
@@ -864,6 +865,10 @@ button.child-report-title:hover { color: var(--text); text-decoration-color: var
 .sticky-note-accept:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 10px 16px -8px rgb(0 0 0 / 0.75), inset 0 1px 0 rgb(255 255 255 / 0.12); }
 .sticky-note-accept:hover:not(:disabled) svg { transform: translate(2px, -2px); }
 .sticky-note-accept:disabled, .sticky-note-dismiss:disabled { opacity: 0.6; }
+/* «Hacer aquí» (0.4.6): la acción de al lado, en tinta sobre el papel, sin competir con la principal. */
+.sticky-note-here { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 28px; border-radius: 8px; padding: 0 10px; font-size: 12px; font-weight: 700; white-space: nowrap; color: var(--note-ink); background: color-mix(in srgb, var(--note-ink) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--note-ink) 28%, transparent); transition: background-color var(--dur-fast), transform var(--dur-fast); }
+.sticky-note-here:hover:not(:disabled) { background: color-mix(in srgb, var(--note-ink) 16%, transparent); transform: translateY(-1px); }
+.sticky-note-here:disabled { opacity: 0.6; }
 /* Llega: cae desde arriba girando, se pasa un poco y se asienta; la cinta se
  * aprieta después y Rinari se asoma al final. */
 .sticky-note.is-arriving { animation: sticky-note-fall 0.62s var(--ease-out) both; }
@@ -2702,6 +2707,14 @@ html[data-motion='reduced'] .scroll-bottom-arrow, html[data-motion='reduced'] .s
 /* G-1: la respuesta se cortó por el límite de salida del modelo. */
 .turn-cut { display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--warning) 32%, transparent); border-radius: var(--r-md); font-size: 13px; line-height: 1.45; color: var(--text); background: color-mix(in srgb, var(--warning) 8%, transparent); }
 .turn-cut-icon { flex: none; margin-top: 2px; color: var(--warning); }
+/* Lo que queda abierto bajo la respuesta (turn.finish, 0.4.6): sobrio, sin tono de error. */
+.turn-left { padding: 8px 12px; border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--bg-inset); }
+.turn-left-title { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; font-size: 12px; font-weight: 600; letter-spacing: 0.01em; color: var(--text-muted); }
+.turn-left-icon { flex: none; color: var(--warning); }
+.turn-left-list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.turn-left-item { display: flex; flex-direction: column; gap: 1px; padding-left: 19px; font-size: 13px; line-height: 1.45; }
+.turn-left-what { color: var(--text); }
+.turn-left-why { font-size: 12px; color: var(--text-subtle); }
 /* K1: borrar un proveedor de la biblioteca llega a los otros entornos. */
 .provider-delete-reach { margin: 0 24px; padding: 8px 12px; border-radius: var(--r-sm); font-size: 12.5px; line-height: 1.45; color: var(--text); background: color-mix(in srgb, var(--warning) 8%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warning) 26%, transparent); }
 .provider-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 4px; }
@@ -2888,10 +2901,17 @@ html[data-motion='reduced'] .present-thumb[data-state='loading']::after { animat
 html[data-motion='reduced'] .present-thumb img, html[data-motion='reduced'] .present-play { transition: none; }
 html[data-motion='reduced'] .present-thumb:hover img { transform: none; }
 /* Cambios de un turno (#41): la tarjeta del chat, en la familia de las filas de actividad, y la vista Cambios del panel lateral. */
-.turn-changes { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; padding: 10px 10px 10px 12px; border: 1px solid var(--line-1); border-radius: var(--r-md); background: rgb(16 12 27 / 0.62); font-size: 12px; animation: rinari-fade-in var(--dur-base) var(--ease-out) both; }
-.turn-changes-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.turn-changes-icon { display: grid; width: 24px; height: 24px; place-items: center; border-radius: var(--r-sm); color: var(--violet-300); background: rgb(147 88 255 / 0.12); box-shadow: inset 0 0 0 1px rgb(167 139 250 / 0.3); }
-.turn-changes-title { font-size: 12.5px; font-weight: 600; color: var(--text); }
+/* Los cambios de un turno, dentro de la tarjeta «Cambios» del Resumen (0.4.6: antes, una tarjeta en el chat). */
+.turn-changes { display: flex; min-width: 0; flex-direction: column; gap: 6px; font-size: 12px; }
+.turn-changes-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.turn-changes-title { font-size: 12px; font-weight: 600; color: var(--text); }
+.turn-changes-name { color: var(--text); }
+.turn-changes-dir { margin-left: 6px; font-size: 10.5px; color: var(--text-subtle); }
+.summary-card .turn-changes-file { margin-left: -4px; width: calc(100% + 4px); gap: 6px; padding: 3px 4px; }
+.summary-card .turn-changes-kind { height: 16px; padding: 0 5px; font-size: 9.5px; }
+/* Un turno que cambió archivos sin escribir respuesta: la cuenta, en una línea. */
+.turn-changes-pointer { margin: 0; font-size: 12px; color: var(--text-subtle); }
+.changes-view-undo { margin-left: auto; }
 .turn-changes-stat, .turn-changes-file-stat { font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; }
 .turn-changes .is-add, .changes-view .is-add { color: var(--success); }
 .turn-changes .is-del, .changes-view .is-del { color: var(--danger); }

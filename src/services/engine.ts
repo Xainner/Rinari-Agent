@@ -1318,6 +1318,13 @@ export interface StorageUsage {
 export function commandMessage(error: unknown): string {
   if (isCommandError(error)) {
     if (error.message) console.warn(`[rinari] ${error.code}: ${error.message}`)
+    // A refusal that says why as data (`details.reason`, e.g. a child session
+    // that cannot open) is said in the app's language, with its own words.
+    const reason = typeof error.details?.reason === 'string' ? `error.reason.${error.details.reason}` : ''
+    if (reason && hasTranslation(reason)) {
+      const vars = Object.fromEntries(Object.entries(error.details ?? {}).filter((entry): entry is [string, string | number] => typeof entry[1] === 'string' || typeof entry[1] === 'number'))
+      return translate(useUIStore.getState().lang, reason, vars)
+    }
     return errorText(error.code, error.message)
   }
   return String(error);
@@ -1497,8 +1504,9 @@ export const engineApi = {
     platform().command<{ session: SessionSummary }>('session_archive', { reference }),
   restoreSession: (reference: string) =>
     platform().command<{ session: SessionSummary }>('session_restore', { reference }),
-  forkSession: (reference: string, title?: string) =>
-    platform().command<{ session: SessionSummary }>('session_fork', { reference, title: title ?? null }),
+  /** Con `untilTurnId`, la copia llega hasta esa respuesta (bifurcar desde aquí, 0.4.6). */
+  forkSession: (reference: string, title?: string, untilTurnId?: string) =>
+    platform().command<{ session: SessionSummary }>('session_fork', { reference, title: title ?? null, until_turn_id: untilTurnId ?? null }),
   sessionHistory: (reference: string, limit?: number, beforeSeq?: number) =>
     platform().command<{
       session_id: string;
@@ -1562,11 +1570,13 @@ export const engineApi = {
     platform().command<{ suggestion: FollowupSuggestion }>('followup_dismiss', { suggestion_id: suggestionId }),
   /** Opens a new conversation (same project and profile) that starts the task. */
   /** `context` / `isolation`: how the child opens, as chosen on the card (plan-sesiones-hijas 5.5). */
-  followupAccept: (suggestionId: string, options: { context?: 'brief' | 'fork'; isolation?: 'auto' | 'worktree' | 'same' } = {}) =>
-    platform().command<{ suggestion: FollowupSuggestion; session: SessionSummary; turn: { turn_id: string } | null; child?: ChildSession; already_accepted: boolean }>('followup_accept', {
+  /** Con `here`, la nota se hace en su misma conversación: no abre nada (0.4.6). */
+  followupAccept: (suggestionId: string, options: { context?: 'brief' | 'fork'; isolation?: 'auto' | 'worktree' | 'same'; here?: boolean } = {}) =>
+    platform().command<{ suggestion: FollowupSuggestion; session: SessionSummary; turn: { turn_id: string } | null; child?: ChildSession; already_accepted: boolean; here?: boolean }>('followup_accept', {
       suggestion_id: suggestionId,
       ...(options.context ? { context: options.context } : {}),
       ...(options.isolation ? { isolation: options.isolation } : {}),
+      ...(options.here ? { here: true } : {}),
     }),
   /** The owner opens a child by hand (a message's menu, /child): it starts now. */
   sessionChildStart: (sessionId: string, prompt: string, title?: string) =>

@@ -1,4 +1,4 @@
-import { Check, ChevronRight, CircleAlert, Copy, Stethoscope, TriangleAlert } from 'lucide-react'
+import { Check, ChevronRight, CircleAlert, CircleDashed, Copy, Stethoscope, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { memo, useEffect, useState, type ReactNode } from 'react'
 import { hasTranslation, useI18n, type I18nKey } from '../../i18n'
@@ -8,8 +8,7 @@ import { useUIStore } from '../../stores/ui'
 import PlanCard from '../plan/PlanCard'
 import MessageBubble from '../../components/MessageBubble'
 import { useResultVisibility } from '../board/useResultVisibility'
-import { ChangeSetRow } from './ChangeSetRow'
-import type { TurnTimeline, ModelTimelineItem } from './types'
+import type { TurnTimeline, ModelTimelineItem, LeftItem } from './types'
 import { presentedChangeSets } from './changeSetPresentation'
 import { failureTab, turnFailure, type TurnFailure } from './turnFailure'
 import { AutoResume } from '../resume/AutoResume'
@@ -25,7 +24,6 @@ export interface TurnResultProps {
 }
 
 const TERMINAL = new Set(['completed', 'failed', 'stopped', 'cancelled'])
-const ACTIVE = new Set(['running', 'approval', 'cancelling'])
 
 /**
  * Respuesta final canónica de un turno. Es el único lugar donde se pinta el
@@ -40,6 +38,35 @@ const ACTIVE = new Set(['running', 'approval', 'cancelling'])
  * resultado cuenta como leído cuando su cuerpo real está en pantalla, no
  * cuando un marcador de 1 px asoma.
  */
+/**
+ * Lo que la respuesta deja abierto (`turn.finish`, plan 0.4.6 §7.2), bajo la
+ * respuesta: qué queda y por qué. La respuesta dice que algo queda; aquí está
+ * la lista, para no repetirla en el texto.
+ */
+function LeftList({ items }: { items: LeftItem[] }) {
+  const { t } = useI18n()
+  const title = t(items.length === 1 ? 'turnResult.left.one' : 'turnResult.left.many', { n: items.length })
+  return (
+    <section className="turn-left" data-testid="turn-left" aria-label={title}>
+      <p className="turn-left-title"><CircleDashed size={13} aria-hidden="true" className="turn-left-icon" />{title}</p>
+      <ul className="turn-left-list">
+        {items.map((item, index) => (
+          <li key={`${index}:${item.what}`} className="turn-left-item">
+            <span className="turn-left-what">{item.what}</span>
+            {item.why && <span className="turn-left-why">{item.why}</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/** La respuesta como texto, con lo que queda en lista al final (lo mismo que reciben los canales). */
+export function withLeft(content: string, left?: LeftItem[]): string {
+  if (!left || left.length === 0) return content
+  return `${content.trimEnd()}\n\n${left.map((item) => `- ${item.what}${item.why ? `: ${item.why}` : ''}`).join('\n')}`
+}
+
 function TurnResult({ timeline, planActions, provisional }: TurnResultProps) {
   const { t } = useI18n()
   const final = provisional ?? [...timeline.items].reverse().find((item) => item.type === 'model' && item.outputKind === 'final' && item.content)
@@ -51,6 +78,7 @@ function TurnResult({ timeline, planActions, provisional }: TurnResultProps) {
   const back = useReturnMark(timeline.turnId, calm)
   const failed = timeline.status === 'failed'
   const cut = terminal && timeline.cut === true
+  const commands = useOptionalEngineCommands()
   if (!final && changeSets.length === 0 && !failed && !cut) return null
   return (
     <div ref={ref} data-testid="turn-result" data-turn-id={timeline.turnId} data-status={timeline.status} data-return={back.state ?? undefined} className="turn-result space-y-3">
@@ -62,9 +90,22 @@ function TurnResult({ timeline, planActions, provisional }: TurnResultProps) {
           <PlanCard content={final.content} turnId={timeline.turnId} actions={planActions} />
         )
         : <>
-          <MessageBubble message={{ id: final.id, role: 'assistant', content: final.content, createdAt: final.occurredAt, turnId: timeline.turnId }} />
+          <MessageBubble
+            message={{ id: final.id, role: 'assistant', content: final.content, createdAt: final.occurredAt, turnId: timeline.turnId }}
+            copyContent={withLeft(final.content, final.left)}
+            onFork={!provisional && terminal && commands?.forkSession && timeline.sessionId
+              ? () => commands.forkSession(timeline.sessionId!, timeline.turnId)
+              : undefined}
+          />
+          {!provisional && final.left && final.left.length > 0 && <LeftList items={final.left} />}
         </>)}
-      {changeSets.map((item) => <ChangeSetRow key={item.id} item={item} turnActive={ACTIVE.has(timeline.status)} />)}
+      {/* Los cambios del turno viven en el Resumen (0.4.6); en el chat queda la cuenta del pie.
+          Sin respuesta escrita, una línea: el resultado tiene algo que leer y se marca como visto. */}
+      {!final && changeSets.length > 0 && !failed && !cut && (
+        <p className="turn-changes-pointer" data-testid="turn-changes-pointer">
+          {t('changes.card.noAnswer', { files: t(changeSets.at(-1)!.files.length === 1 ? 'changes.card.filesOne' : 'changes.card.files', { n: changeSets.at(-1)!.files.length }) })}
+        </p>
+      )}
       {cut && (
         <p className="turn-cut" data-testid="turn-cut" role="note">
           <TriangleAlert size={14} aria-hidden="true" className="turn-cut-icon" />

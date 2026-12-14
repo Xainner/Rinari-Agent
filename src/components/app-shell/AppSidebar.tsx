@@ -350,32 +350,25 @@ export function AppSidebar({
   }, [childrenByParent])
   /**
    * Una sesión con sus hijas debajo, con sangría y siempre a la vista (#40).
-   * Las nietas (P8) cuelgan de la misma raíz, en el mismo nivel que las hijas
-   * y en el orden en que nacieron, como en Claude Code: una sola sangría, por
-   * mucho que se encadenen. Antes no salían en ningún lado.
+   * Cada hija lleva a las suyas debajo (0.4.6, pedido del dueño): la nieta
+   * cuelga de su madre, un nivel más adentro, y no suelta junto a sus tías.
+   * Hermanas en el orden en que nacieron; una sesión ya puesta no se repite.
    */
   const tree = (list: SessionSummary[], opts?: { travel?: boolean }, nest?: ReturnType<typeof nestSessions>) => {
     const { tops, children } = nest ? { tops: list, children: nest.children } : nestSessions(list)
-    const descendants = (id: string, seen: Set<string>): SessionSummary[] => {
-      const out: SessionSummary[] = []
-      for (const kid of children.get(id) ?? []) {
-        if (seen.has(kid.id)) continue
-        seen.add(kid.id)
-        out.push(kid, ...descendants(kid.id, seen))
-      }
-      return out
+    const branch = (id: string, seen: Set<string>): ReactNode => {
+      const kids = (children.get(id) ?? []).filter((kid) => !seen.has(kid.id)).sort((a, b) => a.id.localeCompare(b.id))
+      if (kids.length === 0) return null
+      for (const kid of kids) seen.add(kid.id)
+      return (
+        <ul className="sidebar-tree sidebar-children mt-0.5 ml-3.5 space-y-0.5 pl-1" data-testid="session-children" data-parent-id={id}>
+          {kids.map((kid) => row(kid, { child: true, nested: branch(kid.id, seen) }))}
+        </ul>
+      )
     }
     return tops.map((session) => {
-      const kids = descendants(session.id, new Set([session.id])).sort((a, b) => a.id.localeCompare(b.id))
-      if (kids.length === 0) return row(session, opts)
-      return row(session, {
-        ...opts,
-        nested: (
-          <ul className="sidebar-tree sidebar-children mt-0.5 ml-3.5 space-y-0.5 pl-1" data-testid="session-children">
-            {kids.map((kid) => row(kid, { child: true }))}
-          </ul>
-        ),
-      })
+      const nested = branch(session.id, new Set([session.id]))
+      return nested ? row(session, { ...opts, nested }) : row(session, opts)
     })
   }
 

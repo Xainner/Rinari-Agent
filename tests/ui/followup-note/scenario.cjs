@@ -43,6 +43,15 @@ scenario(async () => {
   await wait(`document.querySelector(${JSON.stringify(PAGER)}).innerText.trim() === '1/2'`)
   assert.equal(await evaluate(TITLE), firstTitle, 'and the first one comes back')
   assert.equal((await command('session_list', { include_closed: true })).sessions.length, before, 'showing a note starts nothing')
+  // Everything stays on the paper: its text, its pager and both actions (0.4.6).
+  const spill = await evaluate(`(() => {
+    const note = document.querySelector(${JSON.stringify(NOTE)})
+    const paper = note.offsetWidth
+    const inner = [...note.querySelectorAll('.sticky-note-head, .sticky-note-title, .sticky-note-prompt, .sticky-note-actions button')]
+    return inner.map((el) => ({ cls: el.className, right: el.offsetLeft + el.offsetWidth, paper })).filter((box) => box.right > box.paper + 0.5)
+  })()`)
+  assert.deepEqual(spill, [], 'nothing spills off the note: ' + JSON.stringify(spill))
+  assert.ok(await evaluate(`Boolean(document.querySelector(${JSON.stringify(NOTE)} + ' [data-testid="note-here"]'))`), '«Hacer aquí» is on the note')
   await screenshot('note')
 
   // 2. Accept: a new conversation runs the task.

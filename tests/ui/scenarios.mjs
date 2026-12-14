@@ -295,7 +295,7 @@ export const scenarios = {
     }, childLaneOf),
   },
   'opened-sessions': {
-    title: 'v3 P7/P8: la fila de la sesión que abrió un turno, la nieta bajo la raíz en la barra lateral y «Enviar ahora» en la nota del mensaje en espera',
+    title: 'v3 P7/P8: la fila de la sesión que abrió un turno, la nieta bajo su madre en la barra lateral y «Enviar ahora» en la nota del mensaje en espera',
     phases: ['exercise'],
     model: () => startRoutedModel({
       title: Array.from({ length: 6 }, () => ({ text: 'Docs' })),
@@ -417,7 +417,7 @@ export const scenarios = {
     model: () => startFakeModel([{ text: 'RESPUESTA UNO' }, { text: 'RESPUESTA DOS' }, { text: 'Panel' }, { text: 'Panel' }, { text: 'Panel' }]),
   },
   'turn-changes': {
-    title: 'Cambios del turno: tarjeta nueva y revisión con colores en el panel lateral, sin git',
+    title: 'Cambios del turno: la lista en el Resumen, revisión con colores en el panel lateral y Deshacer, sin git',
     phases: ['exercise'],
     model: () => startRoutedModel({
       title: Array.from({ length: 4 }, () => ({ text: 'Ticket con QR' })),
@@ -425,6 +425,25 @@ export const scenarios = {
         { tool: 'fs.write', args: { path: 'src/caja/ticket.ts', content: ['import { qr } from ' + "'./qr'", '', 'export function ticket(code: string) {', '  return `Ticket ${code} ${qr(code)}`', '}', ''].join('\n') }, say: 'Cambio el ticket.' },
         { tool: 'fs.write', args: { path: 'src/caja/qr.ts', content: ['export function qr(code: string) {', '  return `[QR:${code}]`', '}', ''].join('\n') }, say: 'Creo el QR.' },
         { text: 'QR LISTO' },
+        { text: 'EXTRA' },
+      ],
+    }, laneOf),
+  },
+  'turn-finish': {
+    title: 'Cierre del turno: turn.finish con lo que queda, un resumen que el aviso hace seguir no se esconde, «Hacer aquí» en la nota, «Bifurcar» desde una respuesta y la nieta bajo su madre',
+    phases: ['exercise'],
+    model: () => startRoutedModel({
+      title: Array.from({ length: 8 }, () => ({ text: 'Revisión del mod' })),
+      main: [
+        { tool: 'checklist.update', args: { items: [{ id: 'a', content: 'Revisar el mod', status: 'in_progress' }, { id: 'b', content: 'Probar en multijugador', status: 'pending' }] }, say: 'Reviso el mod y anoto los pasos.' },
+        { tool: 'followup.suggest', args: { title: 'Arte del Workshop', prompt: 'Prepara el arte del Workshop: portada de 512x512 con el logo del mod.' }, say: 'Te dejo una nota para después.' },
+        { tool: 'turn.finish', args: { answer: 'MOD REVISADO: los seis bloques pasan en un jugador. No está terminado: queda una cosa.', left: [{ what: 'Probar en multijugador', why: 'solo lo puedes probar tú con otra persona' }] }, say: '' },
+        { tool: 'checklist.update', args: { items: [{ id: 'c', content: 'Paso A', status: 'in_progress' }, { id: 'd', content: 'Paso B', status: 'pending' }] }, say: 'Sigo con los pasos.' },
+        { text: 'RESUMEN DOS: el paso A quedó hecho y probado en el juego.' },
+        { tool: 'checklist.update', args: { items: [{ id: 'c', content: 'Paso A', status: 'completed' }, { id: 'd', content: 'Paso B', status: 'pending' }] }, say: '' },
+        { text: 'Queda el paso B.' },
+        { text: 'NOTA HECHA AQUÍ' },
+        { text: 'COPIA SIGUE' },
         { text: 'EXTRA' },
       ],
     }, laneOf),

@@ -117,7 +117,7 @@ function TurnMeta({ timeline, user, actions, emphasis, durationInHeader = false,
       {duration !== null && <><span aria-hidden="true">·</span><span>{elapsedLabel(duration)}</span></>}
       {timeline.usage && <>{hasPrefix && <span aria-hidden="true">·</span>}<TokenUsage usage={timeline.usage} /></>}
       {actions > 0 && <>{(hasPrefix || timeline.usage) && <span aria-hidden="true">·</span>}<span>{actions} {lang === 'es' ? 'acciones' : 'actions'}</span></>}
-      {filesChanged !== null && <>{(hasPrefix || timeline.usage || actions > 0) && <span aria-hidden="true">·</span>}<span>{t('board.result.files', { n: filesChanged })}</span></>}
+      {filesChanged !== null && <>{(hasPrefix || timeline.usage || actions > 0) && <span aria-hidden="true">·</span>}<span>{t(filesChanged === 1 ? 'changes.card.filesOne' : 'board.result.files', { n: filesChanged })}</span></>}
       {executor && <>{(hasPrefix || timeline.usage || actions > 0 || filesChanged !== null) && <span aria-hidden="true">·</span>}<span>{t('board.result.model', { model: executor })}</span></>}
       {outcome === 'stopped' && timeline.stopReason && <>{(hasPrefix || timeline.usage || actions > 0 || filesChanged !== null || executor) && <span aria-hidden="true">·</span>}<span title={timeline.stopReason.loop || timeline.stopReason.budget || timeline.stopReason.code === 'empty_response' ? timeline.stopReason.message : undefined}>{stopText(timeline.stopReason, t)}</span></>}
       {/* Si terminó mientras no estabas, «Nuevo» ya lo dice la marca de arriba del resultado (#62). */}

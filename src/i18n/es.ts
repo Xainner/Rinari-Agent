@@ -659,6 +659,8 @@ export const es = {
   'composer.hint': 'Enter para enviar · Shift+Enter para nueva línea',
 
   /* Mensajes */
+  'bubble.fork': 'Bifurcar',
+  'bubble.forkHint': 'Seguir en una copia de la conversación hasta esta respuesta',
   'bubble.copy': 'Copiar respuesta',
 
   /* Markdown */
@@ -2155,6 +2157,7 @@ export const es = {
   'changes.card.sensitive': 'sensible',
   'changes.card.partial': 'Puede haber otros cambios que no se registraron.',
   'changes.card.undone': 'Deshecho',
+  'changes.card.noAnswer': 'Sin respuesta escrita · {files}',
   'changes.card.partiallyUndone': 'Deshecho en parte',
   'changes.card.conflicted': 'Con conflictos',
   'changes.kind.created': 'creado',
@@ -3213,6 +3216,8 @@ export const es = {
   'followups.readAll': "Leer todo",
   'followups.less': "Ver menos",
   'followups.external': "Surgió tras leer contenido de internet: revísala antes",
+  'followups.here': 'Hacer aquí',
+  'followups.hereHint': 'Mandar esta tarea como mensaje en esta conversación',
   'followups.accept': "Hacer en otra conversación",
   'followups.dismiss': "Descartar la nota",
   'followups.chip': "Nota de Rinari",
@@ -3915,6 +3920,9 @@ export const es = {
   'error.INVALID_ARGUMENT': 'El motor no aceptó los datos de esta acción.',
   'error.INVALID_USAGE': 'El motor no aceptó los datos de esta acción.',
   'error.PERMISSION_DENIED': 'No hay permiso para hacer esto.',
+  'error.reason.child_depth': 'Esta conversación ya es hija de una hija: desde aquí no se abren más sesiones. Deja una nota.',
+  'error.reason.child_limit': 'Ya hay {limit} sesiones hijas trabajando: espera a que termine una o deja una nota.',
+  'error.reason.project_archived': 'Restaura el proyecto antes de abrir una sesión hija.',
   'error.CONFLICT': 'Choca con algo que cambió mientras tanto. Vuelve a intentarlo.',
   'error.SESSION_BUSY': 'Rinari está trabajando en esta conversación. Espera a que termine o detenla.',
   'error.TURN_RUNNING': 'Rinari está trabajando en esta conversación. Espera a que termine o detenla.',
@@ -3974,6 +3982,8 @@ export const es = {
   'error.ENOENT': 'No se encontró el archivo.',
   'error.unknown': 'Algo falló ({code}).',
   'turnResult.failed': 'El turno falló',
+  'turnResult.left.one': 'Queda 1 cosa',
+  'turnResult.left.many': 'Quedan {n} cosas',
   'turnResult.cut': 'La respuesta se cortó: el modelo llegó a su límite de salida. Pídele que siga donde quedó.',
   'turnResult.cutEmpty': 'El modelo llegó a su límite de salida antes de responder y no entregó nada. Pídele que siga, o que lo haga en partes más pequeñas.',
   'turnResult.historyPreserved': 'El trabajo previo está conservado. Puedes enviar un mensaje nuevo; las acciones de resultado desconocido requieren comprobar su estado.',

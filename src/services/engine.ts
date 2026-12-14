@@ -1318,6 +1318,13 @@ export interface StorageUsage {
 export function commandMessage(error: unknown): string {
   if (isCommandError(error)) {
     if (error.message) console.warn(`[rinari] ${error.code}: ${error.message}`)
+    // A refusal that says why as data (`details.reason`, e.g. a child session
+    // that cannot open) is said in the app's language, with its own words.
+    const reason = typeof error.details?.reason === 'string' ? `error.reason.${error.details.reason}` : ''
+    if (reason && hasTranslation(reason)) {
+      const vars = Object.fromEntries(Object.entries(error.details ?? {}).filter((entry): entry is [string, string | number] => typeof entry[1] === 'string' || typeof entry[1] === 'number'))
+      return translate(useUIStore.getState().lang, reason, vars)
+    }
     return errorText(error.code, error.message)
   }
   return String(error);

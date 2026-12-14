@@ -16,8 +16,17 @@ type Note = FollowupSuggestion & { kind?: 'note' | 'plan_step'; context?: Spawn[
 const ISOLATION_NEXT: Record<Spawn['isolation'], Spawn['isolation']> = { auto: 'same', same: 'worktree', worktree: 'auto' }
 
 const LEAVE_MS = { dismiss: 420, accept: 520 } as const
-/** Below this width the note would cover the conversation: it waits as a chip. */
-const ROOM_FOR_NOTE_PX = 1180
+/**
+ * Below this width the note would cover the conversation: it waits as a chip.
+ * The conversation is a centred column (`max-w-3xl`, 768 px with 16 px of
+ * padding); the note is 252 px wide, 24 px from the right edge, and Rinari's
+ * chibi peeks about 12 px past its left side. With 1180 px it covered the
+ * end of the column by about 30 px (seen in the 0.4.6 «Queda» captures).
+ */
+const CHAT_COLUMN_PX = 768
+const CHAT_PADDING_PX = 16
+const NOTE_REACH_PX = 252 + 24 + 12 + 8 // note, its right offset, the chibi, a gap
+const ROOM_FOR_NOTE_PX = CHAT_COLUMN_PX + 2 * (NOTE_REACH_PX - CHAT_PADDING_PX)
 
 /**
  * The note Rinari leaves while she works: a short follow-up task, slightly
@@ -25,6 +34,10 @@ const ROOM_FOR_NOTE_PX = 1180
  * «Hacer aquí» sends its task as the owner's message in this conversation
  * (0.4.6); «Hacer en otra conversación» opens a new conversation (same project
  * and profile) that starts the task; «Descartar» peels it away.
+ *
+ * A note the owner kept from an answer's «Queda» list («Recordármelo»,
+ * 0.4.6 §9.3) is theirs: it says «Para recordar», and the item it keeps is
+ * its title, so the same text is not printed twice.
  *
  * One note at a time; the others wait behind it and the owner can page
  * through them. It sits in the margin the conversation leaves free; when there
@@ -92,6 +105,7 @@ export function StickyNote({ sessionId, compact = false }: { sessionId: string; 
   useEffect(() => { setExpanded(false); setSpawn(null) }, [note?.id])
   if (!note) return <div ref={host} hidden />
 
+  const owners = note.origin === 'owner'
   const count = notes?.length ?? 1
   const waiting = count - 1
   const asChip = compact || !roomy
@@ -140,14 +154,14 @@ export function StickyNote({ sessionId, compact = false }: { sessionId: string; 
       className={cn('sticky-note', live[note.id] && !calm && 'is-arriving', gone && `is-leaving-${gone}`)}
       data-testid="followup-note"
       data-note-id={note.id}
-      aria-label={t('followups.label')}
+      aria-label={t(owners ? 'followups.fromOwner' : 'followups.label')}
     >
       {waiting > 0 && <span className="sticky-note-stack" aria-hidden="true" />}
       <img src={art.chibi('peek')} alt="" draggable={false} className="sticky-note-chibi" />
       <span className="sticky-note-tape" aria-hidden="true" />
       <span className="sticky-note-curl" aria-hidden="true" />
       <header className="sticky-note-head">
-        <span className="sticky-note-from">{t(note.kind === 'plan_step' ? 'followups.planStep' : 'followups.from')}</span>
+        <span className="sticky-note-from">{t(owners ? 'followups.fromOwner' : note.kind === 'plan_step' ? 'followups.planStep' : 'followups.from')}</span>
         {waiting > 0 && (
           <span className="sticky-note-pager" title={t('followups.more', { n: waiting })}>
             <button type="button" onClick={() => page(-1)} aria-label={t('followups.previous')} title={t('followups.previous')}><ChevronLeft size={12} aria-hidden="true" /></button>
@@ -160,8 +174,8 @@ export function StickyNote({ sessionId, compact = false }: { sessionId: string; 
         </button>
       </header>
       <h3 className="sticky-note-title">{note.title}</h3>
-      <p className={cn('sticky-note-prompt', expanded && 'is-expanded')}>{note.prompt}</p>
-      {note.prompt.length > 140 && (
+      {note.prompt !== note.title && <p className={cn('sticky-note-prompt', expanded && 'is-expanded')}>{note.prompt}</p>}
+      {note.prompt !== note.title && note.prompt.length > 140 && (
         <button type="button" className="sticky-note-expand" onClick={() => setExpanded((value) => !value)} aria-expanded={expanded}>
           {expanded ? t('followups.less') : t('followups.readAll')}
         </button>
@@ -198,7 +212,7 @@ export function StickyNote({ sessionId, compact = false }: { sessionId: string; 
       {asChip ? (
         <>
           <button type="button" className={cn('sticky-note-chip', live[note.id] && !calm && 'is-arriving')} aria-expanded={open} onClick={() => setOpen((value) => !value)} data-testid="followup-chip">
-            <StickyNoteIcon size={13} aria-hidden="true" /> {t('followups.chip')}{waiting > 0 ? ` · ${waiting + 1}` : ''}
+            <StickyNoteIcon size={13} aria-hidden="true" /> {t(owners ? 'followups.fromOwner' : 'followups.chip')}{waiting > 0 ? ` · ${waiting + 1}` : ''}
           </button>
           {open && <div className="sticky-note-pop">{card}</div>}
         </>

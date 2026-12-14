@@ -1,9 +1,10 @@
-import { Check, ChevronRight, CircleAlert, CircleDashed, Copy, Stethoscope, TriangleAlert } from 'lucide-react'
+import { Check, ChevronRight, CircleAlert, CircleDashed, Copy, CornerDownLeft, Stethoscope, StickyNote, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { memo, useEffect, useState, type ReactNode } from 'react'
 import { hasTranslation, useI18n, type I18nKey } from '../../i18n'
 import { commandMessage, engineApi, errorText } from '../../services/engine'
 import { copyText } from '../../lib/clipboard'
+import { cn } from '../../lib/utils'
 import { useUIStore } from '../../stores/ui'
 import PlanCard from '../plan/PlanCard'
 import MessageBubble from '../../components/MessageBubble'
@@ -15,6 +16,7 @@ import { AutoResume } from '../resume/AutoResume'
 import { useOptionalEngineCommands } from '../engine/EngineContext'
 import { useCalmMotion } from '../../lib/motion'
 import { ReturnPill, useReturnMark } from './ReturnMark'
+import { useFollowupStore } from '../followups/followupStore'
 
 export interface TurnResultProps {
   timeline: TurnTimeline
@@ -42,20 +44,97 @@ const TERMINAL = new Set(['completed', 'failed', 'stopped', 'cancelled'])
  * Lo que la respuesta deja abierto (`turn.finish`, plan 0.4.6 §7.2), bajo la
  * respuesta: qué queda y por qué. La respuesta dice que algo queda; aquí está
  * la lista, para no repetirla en el texto.
+ *
+ * Cada cosa trae dos acciones (§9.3): «Hacerlo ahora» la manda como mensaje
+ * del dueño en esta conversación (si hay un turno en curso, se suma a él,
+ * como «Hacer aquí» en una nota) y «Recordármelo» la guarda como nota suya en
+ * el panel de notas. Una cosa guardada dice «En tus notas» mientras su nota
+ * siga pendiente, también al volver a abrir la conversación.
  */
-function LeftList({ items }: { items: LeftItem[] }) {
+type LeftState = 'busy' | 'sent' | 'kept'
+
+function LeftList({ items, sessionId, turnId }: { items: LeftItem[]; sessionId?: string; turnId: string }) {
   const { t } = useI18n()
+  const commands = useOptionalEngineCommands()
+  const notes = useFollowupStore((state) => (sessionId ? state.bySession[sessionId] : undefined))
+  const upsert = useFollowupStore((state) => state.upsert)
+  const [states, setStates] = useState<Record<number, LeftState>>({})
   const title = t(items.length === 1 ? 'turnResult.left.one' : 'turnResult.left.many', { n: items.length })
+  const set = (index: number, value: LeftState | null) => setStates((current) => {
+    const next = { ...current }
+    if (value) next[index] = value
+    else delete next[index]
+    return next
+  })
+  const keptNow = (index: number) => notes?.some((note) => note.from_left?.turn_id === turnId && note.from_left.index === index) ?? false
+
+  async function doNow(index: number, item: LeftItem) {
+    if (!commands || !sessionId) return
+    set(index, 'busy')
+    try {
+      const message = t('turnResult.left.doNowMessage', { what: item.what })
+      const delivered = commands.isBusy(sessionId)
+        ? await commands.steerTo(sessionId, message)
+        : await commands.sendTo(sessionId, message)
+      set(index, delivered ? 'sent' : null)
+    } catch (error) {
+      set(index, null)
+      toast.error(commandMessage(error))
+    }
+  }
+
+  async function remind(index: number) {
+    if (!sessionId) return
+    set(index, 'busy')
+    try {
+      const result = await engineApi.followupRemember(sessionId, turnId, index)
+      upsert(result.suggestion, result.created)
+      set(index, 'kept')
+    } catch (error) {
+      set(index, null)
+      toast.error(commandMessage(error))
+    }
+  }
+
   return (
     <section className="turn-left" data-testid="turn-left" aria-label={title}>
       <p className="turn-left-title"><CircleDashed size={13} aria-hidden="true" className="turn-left-icon" />{title}</p>
       <ul className="turn-left-list">
-        {items.map((item, index) => (
-          <li key={`${index}:${item.what}`} className="turn-left-item">
-            <span className="turn-left-what">{item.what}</span>
-            {item.why && <span className="turn-left-why">{item.why}</span>}
-          </li>
-        ))}
+        {items.map((item, index) => {
+          const state = states[index]
+          const done = state === 'sent' ? 'sent' : state === 'kept' || keptNow(index) ? 'kept' : null
+          return (
+            <li key={`${index}:${item.what}`} className="turn-left-item" data-testid="turn-left-item" data-state={done ?? undefined}>
+              <span className="turn-left-text">
+                <span className="turn-left-what">{item.what}</span>
+                {item.why && <span className="turn-left-why">{item.why}</span>}
+              </span>
+              {sessionId && (
+                <span className={cn('turn-left-actions', done && 'is-done')}>
+                  {done
+                    ? (
+                      <span className="r-chip turn-left-done" data-tone={done === 'sent' ? 'success' : undefined} data-testid="turn-left-done">
+                        {done === 'sent' ? <Check size={11} aria-hidden="true" /> : <StickyNote size={11} aria-hidden="true" />}
+                        {t(done === 'sent' ? 'turnResult.left.sent' : 'turnResult.left.kept')}
+                      </span>
+                    )
+                    : <>
+                      {commands && (
+                        <button type="button" className="btn btn-ghost btn-xs" data-testid="turn-left-do-now" disabled={state === 'busy'}
+                          title={t('turnResult.left.doNowHint')} aria-label={`${t('turnResult.left.doNow')}: ${item.what}`} onClick={() => void doNow(index, item)}>
+                          <CornerDownLeft size={12} aria-hidden="true" />{t('turnResult.left.doNow')}
+                        </button>
+                      )}
+                      <button type="button" className="btn btn-ghost btn-xs" data-testid="turn-left-remind" disabled={state === 'busy'}
+                        title={t('turnResult.left.remindHint')} aria-label={`${t('turnResult.left.remind')}: ${item.what}`} onClick={() => void remind(index)}>
+                        <StickyNote size={12} aria-hidden="true" />{t('turnResult.left.remind')}
+                      </button>
+                    </>}
+                </span>
+              )}
+            </li>
+          )
+        })}
       </ul>
     </section>
   )
@@ -97,7 +176,7 @@ function TurnResult({ timeline, planActions, provisional }: TurnResultProps) {
               ? () => commands.forkSession(timeline.sessionId!, timeline.turnId)
               : undefined}
           />
-          {!provisional && final.left && final.left.length > 0 && <LeftList items={final.left} />}
+          {!provisional && final.left && final.left.length > 0 && <LeftList items={final.left} sessionId={timeline.sessionId} turnId={timeline.turnId} />}
         </>)}
       {/* Los cambios del turno viven en el Resumen (0.4.6); en el chat queda la cuenta del pie.
           Sin respuesta escrita, una línea: el resultado tiene algo que leer y se marca como visto. */}

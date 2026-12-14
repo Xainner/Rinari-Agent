@@ -114,6 +114,20 @@ describe('StickyNote', () => {
     expect(screen.getByTestId('followup-note')).toBeTruthy()
   })
 
+  it('a note the owner kept from «Queda» says so and does not print its item twice (0.4.6 §9.3)', async () => {
+    useFollowupStore.setState({ bySession: { s1: [note('k', { title: 'Subir el instalador', prompt: 'Subir el instalador', rationale: 'necesita tu autorización', origin: 'owner', from_left: { turn_id: 't1', index: 1 } })] }, loaded: { s1: true } })
+    mount()
+    const card = await screen.findByTestId('followup-note')
+    expect(card.textContent).toContain('Para recordar')
+    expect(card.textContent).not.toContain('Una idea de Rinari')
+    expect(card.textContent?.split('Subir el instalador').length).toBe(2)
+    expect(card.textContent).toContain('necesita tu autorización')
+    expect(card.getAttribute('aria-label')).toBe('Para recordar')
+    cleanup()
+    mount(true)
+    expect((await screen.findByTestId('followup-chip')).textContent).toContain('Para recordar')
+  })
+
   it('dismissing peels it away', async () => {
     useFollowupStore.getState().setPending('s1', [note('a')])
     const dismiss = vi.spyOn(engineApi, 'followupDismiss').mockResolvedValue({ suggestion: note('a', { status: 'dismissed' }) })

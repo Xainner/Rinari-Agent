@@ -6,8 +6,8 @@ iniciales vinieron de la captura de Tauri 0.1.3 hecha para la migración, y
 desde entonces el fichero es el inventario de Electron. La regla para añadir
 un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 
-- Comandos: **366**
-- Respaldados por Engine: **360**
+- Comandos: **367**
+- Respaldados por Engine: **361**
 - Resueltos por el host: **6**
 - Adaptadores manuales fail-closed: **8**
 - Imports Tauri activos: **0**
@@ -119,6 +119,7 @@ un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 | `followup_accept` | engine | `followup.accept` | **ninguno** |
 | `followup_dismiss` | engine | `followup.dismiss` | `src/services/engine.ts` |
 | `followup_list` | engine | `followup.list` | `src/services/engine.ts` |
+| `followup_remember` | engine | `followup.remember` | **ninguno** |
 | `images_connector_test` | engine | `images.connector.test` | **ninguno** |
 | `images_settings_get` | engine | `images.settings.get` | `src/services/engine.ts` |
 | `images_settings_set` | engine | `images.settings.set` | `src/services/engine.ts` |

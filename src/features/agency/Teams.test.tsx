@@ -314,6 +314,25 @@ it('an errand the owner left says it is his in plain words, not «De Tú»', asy
   expect(card.textContent).not.toContain('De Tú')
 })
 
+it('an errand Presencia left is signed Rinari, on its card and in the office (0.4.6 §9.2)', async () => {
+  errands = [errand({ requester_session_id: 'ses_presence' })]
+  const saved = messages[1]
+  messages[1] = { ...saved, author_kind: 'rinari', system: true, notice: { kind: 'errand', title: 'Guion del lunes' } }
+  try {
+    wrap(<OfficeView team={team} agents={[writer, video]} />)
+    const card = await screen.findByTestId('agency-errand')
+    expect(card.textContent).toContain('De Rinari para Writer')
+    expect(card.textContent).not.toContain('Tuyo')
+    const notice = screen.getAllByTestId('agency-office-message')[1]
+    expect(notice.textContent).toContain('Rinari')
+    expect(notice.textContent).not.toContain('Tú')
+    expect(notice.querySelector('.rinari-avatar')).toBeTruthy()
+  } finally {
+    messages[1] = saved
+    errands = [errand()]
+  }
+})
+
 it('a cut chain waits for the owner until he writes again in that office', () => {
   const base = { team_id: 'team_1', agent_id: null, mentions: [], errand_id: null, hop: 0, created_at: 1 }
   const owner = (id: string) => ({ ...base, id, author_kind: 'owner' as const, text: 'hola', chain_id: id })

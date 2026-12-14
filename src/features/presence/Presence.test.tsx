@@ -36,7 +36,7 @@ const off = { presence: { enabled: false, session: null } }
 const on = { presence: { enabled: true, session: presenceRow } }
 
 beforeEach(() => {
-  usePresenceStore.setState({ supported: false, loaded: false, enabled: false, sessionId: null, session: null, full: false })
+  usePresenceStore.setState({ supported: false, loaded: false, enabled: false, sessionId: null, session: null, full: false, chatPermissions: null })
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
@@ -114,6 +114,27 @@ describe('Presencia: settings', () => {
     await userEvent.click(toggle)
     await waitFor(() => expect((toggle as HTMLButtonElement).disabled).toBe(false))
     expect(toggle.getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('chooses the permissions of the chats she opens: full access by default, or the project\'s (0.4.6 §9.2)', async () => {
+    vi.spyOn(engineApi, 'presenceGet').mockResolvedValue({ presence: { ...on.presence, chat_permissions: 'full-access' } } as never)
+    const choose = vi.spyOn(engineApi, 'presenceSetChatPermissions').mockResolvedValue({ presence: { ...on.presence, chat_permissions: 'project' } } as never)
+    await usePresenceStore.getState().load(true)
+    wrap(<PresenceSettings />)
+    const picker = screen.getByTestId('presence-chat-permissions')
+    expect(picker.textContent).toContain('Acceso total')
+    await userEvent.click(picker)
+    await userEvent.click(await screen.findByRole('menuitem', { name: /Los del proyecto/ }))
+    expect(choose).toHaveBeenCalledWith('project', 'local')
+    await waitFor(() => expect(screen.getByTestId('presence-chat-permissions').textContent).toContain('Los del proyecto'))
+    expect(usePresenceStore.getState().chatPermissions).toBe('project')
+  })
+
+  it('hides the chats\' permissions on an Engine without hands', async () => {
+    vi.spyOn(engineApi, 'presenceGet').mockResolvedValue(on)
+    await usePresenceStore.getState().load(true)
+    wrap(<PresenceSettings />)
+    expect(screen.queryByTestId('presence-chat-permissions')).toBeNull()
   })
 
   it('says so, without a switch, on an Engine without the mode', () => {

@@ -223,6 +223,11 @@ export interface SteerTimelineItem extends TimelineItemBase {
   reports?: Record<string, string>
   /** `errand_report` (E6a): los encargos a otros entornos cuyo informe leyó, y dónde se hizo cada uno. */
   errands?: string[]
+  /** `chat_report` (plan 0.4.6 §9.2): los chats que Presencia vigilaba cuyo informe leyó. */
+  chats?: string[]
+  /** Quién lo escribió cuando no fue el dueño: la conversación madre (`parent`) o Presencia (`presence`). */
+  parentSessionId?: string
+  presenceSessionId?: string
   environments?: Record<string, string>
   /** Los archivos que cambió cada encargo allí (D20). */
   reportFiles?: Record<string, string[]>

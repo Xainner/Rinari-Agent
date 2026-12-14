@@ -152,7 +152,7 @@ export interface OfficeMessage {
   id: string
   team_id: string
   /** system: lo publica el Engine (un flujo que avanza o termina), nunca el dueño. */
-  author_kind: 'owner' | 'agent' | 'system'
+  author_kind: 'owner' | 'agent' | 'system' | 'rinari'
   agent_id: string | null
   text: string
   mentions: string[]
@@ -187,6 +187,8 @@ export interface Errand {
   team_id: string
   from_team_id: string | null
   from_agent_id: string | null
+  /** Lo dejó Presencia en nombre del dueño (plan 0.4.6 §9.2): firma Rinari. */
+  requester_session_id?: string | null
   to_agent_id: string | null
   title: string
   body: string

@@ -145,14 +145,25 @@ function MessageBubble({ message, copyContent, onFork }: MessageBubbleProps) {
     return <PlanSeparator kind={message.origin.source === 'plan_adjust' ? 'adjust' : 'implement'} title={message.origin.plan_title ?? null} comment={message.origin.comment ?? null} />
   }
 
-  // A child session's brief, from the conversation that opened it (plan-sesiones-hijas 5.5).
-  if (message.role === 'user' && (message.origin?.source === 'child_brief' || message.origin?.source === 'parent_message')) {
+  // A child session's brief, from the conversation that opened it (plan-sesiones-hijas 5.5),
+  // and what the mother wrote later, also into a running turn (`parent`).
+  if (message.role === 'user' && (message.origin?.source === 'child_brief' || message.origin?.source === 'parent_message' || message.origin?.source === 'parent')) {
     return <BriefBubble message={message} />
   }
   // The mother's report turn: which children reported back.
   if (message.role === 'user' && message.origin?.source === 'child_report') {
     const origin = message.origin as { children?: unknown; reports?: unknown }
     return <ChildReportSeparator names={message.content} childIds={origin.children} reports={origin.reports} />
+  }
+  // Presencia's hands (plan 0.4.6 §9.2): what she wrote in this chat on the
+  // owner's behalf, and in her conversation the reports of the chats she watched.
+  if (message.role === 'user' && message.origin?.source === 'presence') {
+    const origin = message.origin as { presence_session_id?: unknown }
+    return <PresenceMessageLine presenceId={typeof origin.presence_session_id === 'string' ? origin.presence_session_id : null} text={message.content} />
+  }
+  if (message.role === 'user' && message.origin?.source === 'chat_report') {
+    const origin = message.origin as { chats?: unknown; reports?: unknown }
+    return <ChatReportLines chats={origin.chats} reports={origin.reports} />
   }
 
   // Errands between environments (Entornos, E6a): what another of the owner's
@@ -414,10 +425,19 @@ function useSessionTitle(sessionId: string | null): string | null {
 /** What the mother sent the child (its brief or a later message), folded like Claude Code's «Mensaje recibido de …». */
 function BriefBubble({ message }: { message: ChatMessage }) {
   const motherId = (message.origin as { parent_session_id?: string } | undefined)?.parent_session_id ?? null
-  const brief = message.origin?.source === 'child_brief'
+  if (message.origin?.source !== 'child_brief') return <MotherMessageLine motherId={motherId} text={message.content} />
   return (
-    <div data-testid={brief ? 'child-brief' : 'mother-message'} className="child-report-lines">
-      <ReceivedLine label={brief ? 'children.briefFrom' : 'children.messageFrom'} sessionId={motherId} fallback="children.fromMotherPlain" text={message.content} />
+    <div data-testid="child-brief" className="child-report-lines">
+      <ReceivedLine label="children.briefFrom" sessionId={motherId} fallback="children.fromMotherPlain" text={message.content} />
+    </div>
+  )
+}
+
+/** «Mensaje recibido de <madre> ›»: a later message from the mother, also one read mid-turn. */
+export function MotherMessageLine({ motherId, text }: { motherId: string | null; text: string }) {
+  return (
+    <div data-testid="mother-message" className="child-report-lines">
+      <ReceivedLine label="children.messageFrom" sessionId={motherId} fallback="children.fromMotherPlain" text={text} />
     </div>
   )
 }
@@ -460,6 +480,28 @@ function ChildReportLine({ childId, said }: { childId: string; said?: string }) 
     return undefined
   })
   return <ReceivedLine label="children.reportFrom" sessionId={childId} fallbackTitle={child?.title} fallback="children.untitled" text={said ?? (child?.report?.text || child?.report?.summary || '')} />
+}
+
+/** «Mensaje recibido de Rinari ›»: Presencia wrote it here (plan 0.4.6 §9.2); the name opens her conversation. */
+export function PresenceMessageLine({ presenceId, text }: { presenceId: string | null; text: string }) {
+  return (
+    <div data-testid="presence-message" className="child-report-lines">
+      <ReceivedLine label="children.messageFrom" sessionId={presenceId} fallback="presence.sidebar" text={text} />
+    </div>
+  )
+}
+
+/**
+ * The chats Presencia watched that finished, one quiet line each: «Informe
+ * recibido de <chat> ›». The title opens the chat, the chevron what it said.
+ */
+export function ChatReportLines({ chats, reports }: { chats: unknown; reports?: unknown }) {
+  const ids = Array.isArray(chats) ? chats.filter((id): id is string => typeof id === 'string') : []
+  return (
+    <div data-testid="chat-report" className="child-report-lines">
+      {ids.map((id) => <ReceivedLine key={id} label="children.reportFrom" sessionId={id} fallback="children.untitled" text={reportOf(reports, id) ?? ''} />)}
+    </div>
+  )
 }
 
 /**

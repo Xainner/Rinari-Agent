@@ -196,6 +196,55 @@ it('a report keeps what that child said then, and one read mid-turn shows as the
 })
 
 
+it('lo que la madre o Presencia escriben a mitad de turno no es del dueño: ni se edita ni se borra (0.4.6 §9.2)', async () => {
+  const { SteerBubble } = await import('../activity/SteerBubble')
+  const steer = (source: string, extra: object) => ({ id: `steer:${source}`, type: 'steer' as const, activitySeq: 1, occurredAt: 0, steerId: source, content: 'Y revisa también los tests.', status: 'applied' as const, source, ...extra })
+  const mother = render(<I18nProvider lang="es"><SteerBubble item={steer('parent', { parentSessionId: 'ses_mother' })} sessionId="ses_child" /></I18nProvider>)
+  expect(screen.getByTestId('mother-message').textContent).toContain('Mensaje recibido de')
+  expect(screen.queryByTestId('steer-message')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Editar' })).toBeNull()
+  mother.unmount()
+  render(<I18nProvider lang="es"><SteerBubble item={steer('presence', { presenceSessionId: 'ses_presence' })} sessionId="ses_chat" /></I18nProvider>)
+  const line = screen.getByTestId('presence-message')
+  expect(line.textContent).toContain('Mensaje recibido de')
+  expect(line.textContent).toContain('Rinari')
+  expect(screen.queryByRole('button', { name: 'Editar' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Rinari' }))
+  expect(selectSession).toHaveBeenCalledWith('ses_presence')
+  fireEvent.click(screen.getByRole('button', { name: 'Desplegar' }))
+  expect(screen.getByText('Y revisa también los tests.')).toBeTruthy()
+})
+
+it('en el historial, el mensaje de Presencia y los informes de los chats que vigilaba son líneas plegadas (0.4.6 §9.2)', async () => {
+  const { default: MessageBubble } = await import('../../components/MessageBubble')
+  const said = render(
+    <I18nProvider lang="es">
+      <MessageBubble message={{ id: 'p1', role: 'user', createdAt: 0, content: 'Arregla el login del panel.', origin: { kind: 'user', source: 'presence', presence_session_id: 'ses_presence' } as never }} />
+    </I18nProvider>,
+  )
+  expect(screen.getByTestId('presence-message').textContent).toContain('Rinari')
+  expect(screen.queryByTestId('user-message-bubble')).toBeNull()
+  said.unmount()
+  // Un mensaje de la madre que se leyó a mitad de turno, ya en el historial.
+  const steered = render(
+    <I18nProvider lang="es">
+      <MessageBubble message={{ id: 'p2', role: 'user', createdAt: 0, content: 'Usa la versión 2.', origin: { kind: 'user', source: 'parent', steer_id: 't:steer_1', parent_session_id: 'ses_mother' } as never }} />
+    </I18nProvider>,
+  )
+  expect(screen.getByTestId('mother-message')).toBeTruthy()
+  expect(screen.queryByTestId('user-message-bubble')).toBeNull()
+  steered.unmount()
+  render(
+    <I18nProvider lang="es">
+      <MessageBubble message={{ id: 'p3', role: 'user', createdAt: 0, content: '«Login del panel»', origin: { kind: 'automation', source: 'chat_report', chats: ['ses_login'], reports: { ses_login: 'Login arreglado: 12 pruebas en verde.' } } as never }} />
+    </I18nProvider>,
+  )
+  const report = screen.getByTestId('chat-report')
+  expect(report.textContent).toContain('Informe recibido de')
+  fireEvent.click(screen.getByRole('button', { name: 'Desplegar' }))
+  expect(screen.getByText('Login arreglado: 12 pruebas en verde.')).toBeTruthy()
+})
+
 it('cada sesión abierta va en el turno donde nació (P8)', () => {
   const turns = [{ turnId: 't1', startedAt: Date.parse('2026-10-19T10:00:00Z') }, { turnId: 't2', startedAt: Date.parse('2026-10-19T11:00:00Z') }]
   const early = child({ child_session_id: 'a', created_at: '2026-10-19T10:05:00Z' })

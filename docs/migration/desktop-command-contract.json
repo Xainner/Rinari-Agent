@@ -3865,8 +3865,13 @@
       "args": [
         {
           "name": "enabled",
-          "type": "bool",
-          "optional": false
+          "type": "Option<bool>",
+          "optional": true
+        },
+        {
+          "name": "chat_permissions",
+          "type": "Option<String>",
+          "optional": true
         }
       ],
       "returns": "Result<serde_json::Value, CommandError>",
@@ -3876,7 +3881,12 @@
         {
           "key": "enabled",
           "from": "enabled",
-          "optional": false
+          "optional": true
+        },
+        {
+          "key": "chat_permissions",
+          "from": "chat_permissions",
+          "optional": true
         }
       ],
       "passthrough": null,

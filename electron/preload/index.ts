@@ -19,6 +19,7 @@
  */
 
 import type { AttentionIndicators } from '../shared/indicators'
+import type { OrbAction, OrbSettings, OrbTranscript, OrbView } from '../shared/orb'
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 
 import {
@@ -315,6 +316,15 @@ const api = {
 
   menu: {
     onAction: (callback: (action: string) => void) => subscribe<string>(PUSH.menuAction, callback),
+  },
+
+  /** El orbe de Presencia (idea-orbe.md §3): vista, dictado, Ajustes y lo que el dueño hizo en él. */
+  orb: {
+    publish: (view: OrbView) => call<void>(CHANNEL.orbPublish, view),
+    transcript: (reply: OrbTranscript) => call<void>(CHANNEL.orbTranscript, reply),
+    settings: () => call<OrbSettings>(CHANNEL.orbSettingsGet),
+    setShown: (shown: boolean) => call<OrbSettings>(CHANNEL.orbSettingsSetShown, shown),
+    onAction: (callback: (action: OrbAction) => void) => subscribe<OrbAction>(PUSH.orbAction, callback),
   },
 
   /**

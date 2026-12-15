@@ -19,6 +19,13 @@ if (!installerDeps && process.argv.some((arg: string) => arg.includes("vitest"))
 export default defineConfig(() => ({
   plugins: [react(), tailwindcss()],
 
+  // Dos páginas: la app y el orbe de Presencia en el escritorio (idea-orbe.md §3).
+  build: {
+    rollupOptions: {
+      input: { main: "index.html", orb: "orb.html" },
+    },
+  },
+
   test: {
     exclude: ["**/node_modules/**", "**/dist/**", ...(installerDeps ? [] : ["installer/setup/**"])],
   },

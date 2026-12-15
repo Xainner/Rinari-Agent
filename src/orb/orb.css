@@ -1,0 +1,276 @@
+/*
+ * El orbe de Presencia en el escritorio (idea-orbe.md §3).
+ * Es el de los bocetos aprobados el 2026-12-14 (lienzo «Rinari — bocetos del
+ * orbe»), con los tokens de Obsidiana neón. La página es transparente: solo se
+ * ve la esfera y, abierta, la burbuja.
+ */
+
+html,
+body,
+#orb-root {
+  height: 100%;
+  background: transparent !important;
+  overflow: hidden;
+}
+body::before,
+body::after {
+  display: none !important;
+}
+
+/* ---------- La ventana: el orbe en su esquina y la burbuja hacia el centro ---------- */
+.orb-stage {
+  position: fixed;
+  inset: 0;
+  user-select: none;
+}
+.orb-slot {
+  position: absolute;
+  width: 80px;
+  height: 80px;
+  display: grid;
+  place-items: center;
+}
+.orb-stage[data-anchor$='left'] .orb-slot { left: 0; }
+.orb-stage[data-anchor$='right'] .orb-slot { right: 0; }
+.orb-stage[data-anchor^='top'] .orb-slot { top: 0; }
+.orb-stage[data-anchor^='bottom'] .orb-slot { bottom: 0; }
+.orb-button {
+  all: unset;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  cursor: pointer;
+  touch-action: none;
+}
+.orb-button:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+
+/* La píldora: la acción en curso, hacia el centro de la pantalla. */
+.orb-pill {
+  position: absolute;
+  max-width: 240px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  background: var(--glass-2);
+  box-shadow: 0 0 0 1px var(--line-2), 0 10px 24px -12px rgb(0 0 0 / 0.8);
+  color: var(--text);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.orb-pill span { overflow: hidden; text-overflow: ellipsis; }
+.orb-pill i { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--accent-2); }
+.orb-pill[data-tone='warning'] i { background: var(--warning); }
+.orb-pill[data-tone='danger'] i { background: var(--danger); }
+/* Al lado del orbe, hacia el centro de la pantalla, centrada con él (ventana plegada de 80 px de alto). */
+.orb-stage .orb-pill { top: 27px; }
+.orb-stage[data-anchor$='right'] .orb-pill { right: 86px; }
+.orb-stage[data-anchor$='left'] .orb-pill { left: 86px; }
+
+/* ---------- La esfera ---------- */
+.orb {
+  --s: 50px;
+  --c1: var(--violet-500);
+  --c2: var(--violet-700);
+  --deep: var(--ink-2);
+  --rim: color-mix(in srgb, var(--violet-300) 55%, transparent);
+  --halo: color-mix(in srgb, var(--violet-500) 55%, transparent);
+  --ring: var(--violet-200);
+  position: relative;
+  width: var(--s);
+  height: var(--s);
+  flex: none;
+  pointer-events: none;
+}
+.orb.xs { --s: 14px; }
+.orb-halo { position: absolute; inset: -34%; border-radius: 50%; background: radial-gradient(closest-side, var(--halo), transparent 75%); opacity: 0.75; }
+.orb-core {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  clip-path: circle(50%);
+  isolation: isolate;
+  background: radial-gradient(circle at 50% 66%, var(--c1) 0%, var(--c2) 52%, var(--deep) 100%);
+  transition: filter 0.42s var(--ease-out);
+}
+.orb-core::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 1.5px var(--rim),
+    inset 0 0 calc(var(--s) * 0.16) color-mix(in srgb, var(--magenta-400) 32%, transparent),
+    inset 0 calc(var(--s) * -0.12) calc(var(--s) * 0.2) rgb(0 0 0 / 0.5);
+}
+.orb-edge { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 1px color-mix(in srgb, var(--violet-500) 35%, transparent), 0 0 calc(var(--s) * 0.22) calc(var(--s) * -0.02) var(--halo); }
+.orb-neb {
+  position: absolute;
+  inset: -25%;
+  background: conic-gradient(from 0deg, transparent 0 10%, var(--magenta-400) 19%, transparent 32%, var(--violet-400) 50%, transparent 63%, color-mix(in srgb, var(--cyan-300) 55%, transparent) 76%, transparent 88%);
+  filter: blur(calc(var(--s) * 0.07));
+  opacity: 0.85;
+  mix-blend-mode: screen;
+}
+.orb-spec { position: absolute; left: 20%; top: 11%; width: 38%; height: 22%; border-radius: 50%; background: radial-gradient(closest-side, rgb(255 255 255 / 0.6), transparent); transform: rotate(-22deg); }
+.orb-ring {
+  position: absolute;
+  inset: -11%;
+  border-radius: 50%;
+  opacity: 0;
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+}
+.orb-sats { position: absolute; inset: -16%; opacity: 0; }
+.orb-sats i { position: absolute; left: 50%; top: 0; width: 9%; height: 9%; margin-left: -4.5%; border-radius: 50%; background: var(--violet-100); box-shadow: 0 0 8px var(--violet-300); }
+.orb-sats i:nth-child(2) { top: auto; bottom: 0; width: 6%; height: 6%; margin-left: -3%; }
+.orb-ping { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--ping, var(--magenta-400)); opacity: 0; }
+.orb-glyph { position: absolute; inset: 0; display: grid; place-items: center; font: 700 calc(var(--s) * 0.4) / 1 var(--font-display, 'Bricolage Grotesque Variable'), sans-serif; color: #fff; text-shadow: 0 1px 6px rgb(0 0 0 / 0.55); }
+.orb-badge { position: absolute; right: 2%; top: 2%; width: 20%; height: 20%; border-radius: 50%; background: var(--accent-3); box-shadow: 0 0 0 calc(var(--s) * 0.03) var(--ink-0), 0 0 10px var(--accent-3); opacity: 0; }
+.orb-waves, .orb-in { position: absolute; inset: 0; }
+.orb-waves i { position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid var(--accent-2); opacity: 0; }
+.orb-in i {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid var(--violet-200);
+  box-shadow: 0 0 calc(var(--s) * 0.08) color-mix(in srgb, var(--accent-2) 70%, transparent), inset 0 0 calc(var(--s) * 0.06) color-mix(in srgb, var(--accent-2) 45%, transparent);
+  opacity: 0;
+}
+
+/* Reposo */
+.orb[data-state='idle'] .orb-halo { animation: orb-breathe 4.8s ease-in-out infinite; }
+.orb[data-state='idle'] .orb-neb { animation: orb-spin 28s linear infinite; }
+/* Pensando */
+.orb[data-state='thinking'] { --c1: var(--violet-400); }
+.orb[data-state='thinking'] .orb-neb { animation: orb-spin 3.6s linear infinite; }
+.orb[data-state='thinking'] .orb-sats { opacity: 1; animation: orb-spin 1.8s linear infinite; }
+/* Trabajando */
+.orb[data-state='working'] .orb-ring { opacity: 1; background: conic-gradient(from 0deg, transparent 0 52%, var(--ring) 88%, #fff 100%); animation: orb-spin 1.1s linear infinite; }
+.orb[data-state='working'] .orb-neb { animation: orb-spin 9s linear infinite; }
+/* Manos: usa el mouse y el teclado reales (llega con computer use). */
+.orb[data-state='hands'] {
+  --c2: color-mix(in srgb, var(--access-full) 22%, var(--violet-900));
+  --halo: color-mix(in srgb, var(--access-full) 50%, transparent);
+  --rim: color-mix(in srgb, var(--access-full) 65%, white 10%);
+  --ring: var(--access-full);
+}
+.orb[data-state='hands'] .orb-ring { opacity: 1; background: repeating-conic-gradient(var(--ring) 0 8deg, transparent 8deg 20deg); animation: orb-spin 7s linear infinite; }
+.orb[data-state='hands'] .orb-glyph::before { content: ''; width: calc(var(--s) * 0.24); height: calc(var(--s) * 0.33); background: #fff; clip-path: polygon(0 0, 0 80%, 23% 62%, 40% 98%, 55% 91%, 39% 56%, 72% 56%); }
+/* Tengo algo que decirte: un pulso al llegar y un punto que se queda. */
+.orb[data-state='message'] { --halo: color-mix(in srgb, var(--magenta-400) 50%, transparent); }
+.orb[data-state='message'] .orb-badge { opacity: 1; animation: orb-badge-in 0.5s var(--ease-out) both; }
+.orb[data-state='message'] .orb-ping { animation: orb-ping 1.6s var(--ease-out) both; }
+/* Necesita aprobación */
+.orb[data-state='approval'] {
+  --halo: color-mix(in srgb, var(--warning) 42%, transparent);
+  --rim: color-mix(in srgb, var(--warning) 75%, transparent);
+  --ring: var(--warning);
+  --ping: var(--warning);
+  animation: orb-arrive 0.9s var(--ease-out) both;
+}
+.orb[data-state='approval'] .orb-ring { opacity: 1; background: var(--ring); }
+.orb[data-state='approval'] .orb-glyph::before { content: '!'; }
+.orb[data-state='approval'] .orb-ping { animation: orb-ping 1.6s var(--ease-out) both; }
+/* Error */
+.orb[data-state='error'] {
+  --c1: color-mix(in srgb, var(--danger) 70%, var(--violet-700));
+  --c2: color-mix(in srgb, var(--danger) 30%, var(--ink-2));
+  --halo: color-mix(in srgb, var(--danger) 38%, transparent);
+  --rim: color-mix(in srgb, var(--danger) 80%, transparent);
+  animation: orb-shake 0.7s ease-in-out both;
+}
+.orb[data-state='error'] .orb-glyph::before { content: '\00D7'; font-size: 1.25em; margin-top: -0.08em; }
+/* En pausa */
+.orb[data-state='paused'] .orb-core { filter: saturate(0.15) brightness(0.72); }
+.orb[data-state='paused'] .orb-halo { opacity: 0.12; }
+.orb[data-state='paused'] .orb-edge { box-shadow: 0 0 0 1px rgb(255 255 255 / 0.12); }
+.orb[data-state='paused'] .orb-glyph::before { content: ''; width: calc(var(--s) * 0.22); height: calc(var(--s) * 0.28); box-sizing: border-box; border-left: calc(var(--s) * 0.075) solid var(--text); border-right: calc(var(--s) * 0.075) solid var(--text); }
+/* Escuchando (con la voz): ondas que entran, el espejo de «Hablando». */
+.orb[data-state='listening'] { --c1: var(--violet-400); --halo: color-mix(in srgb, var(--accent-2) 55%, transparent); }
+.orb[data-state='listening'] .orb-in i { animation: orb-inward 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+.orb[data-state='listening'] .orb-in i:nth-child(2) { animation-delay: 0.6s; }
+.orb[data-state='listening'] .orb-in i:nth-child(3) { animation-delay: 1.2s; }
+.orb[data-state='listening'] .orb-halo { animation: orb-voice 1.4s ease-in-out infinite; }
+/* Hablando (con la voz): ondas que salen. */
+.orb[data-state='speaking'] .orb-waves i { animation: orb-wave 2.2s var(--ease-out) infinite; }
+.orb[data-state='speaking'] .orb-waves i:nth-child(2) { animation-delay: 1.1s; }
+
+@keyframes orb-breathe { 0%, 100% { opacity: 0.5; transform: scale(0.93); } 50% { opacity: 0.9; transform: scale(1.04); } }
+@keyframes orb-spin { to { transform: rotate(360deg); } }
+@keyframes orb-ping { 0% { opacity: 0.9; transform: scale(1); } 100% { opacity: 0; transform: scale(1.5); } }
+@keyframes orb-badge-in { 0% { transform: scale(0); } 100% { transform: scale(1); } }
+@keyframes orb-arrive { 0% { transform: scale(1); } 40% { transform: scale(1.07); } 100% { transform: scale(1); } }
+@keyframes orb-shake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-6%); } 40% { transform: translateX(5%); } 60% { transform: translateX(-3%); } 80% { transform: translateX(2%); } }
+@keyframes orb-wave { 0% { opacity: 0.75; transform: scale(1); } 100% { opacity: 0; transform: scale(1.5); } }
+@keyframes orb-inward { 0% { opacity: 0; transform: scale(1.5); } 30% { opacity: 0.95; } 85% { opacity: 0.5; } 100% { opacity: 0; transform: scale(1.02); } }
+@keyframes orb-voice { 0%, 100% { transform: scale(0.95); opacity: 0.7; } 20% { transform: scale(1.06); opacity: 0.95; } 45% { transform: scale(0.99); opacity: 0.8; } 62% { transform: scale(1.1); opacity: 1; } 82% { transform: scale(0.97); opacity: 0.75; } }
+
+/* Movimiento reducido: queda el cambio de estado, sin bucles ni desplazamientos. */
+.orb-stage[data-calm] .orb,
+.orb-stage[data-calm] .orb *,
+.orb-stage[data-calm] .orb *::before { animation: none !important; }
+.orb-stage[data-calm] .orb[data-state='listening'] .orb-in i:first-child { opacity: 0.75; transform: scale(1.14); }
+.orb-stage[data-calm] .orb[data-state='listening'] .orb-in i:nth-child(2) { opacity: 0.35; transform: scale(1.29); }
+.orb-stage[data-calm] .orb[data-state='listening'] .orb-in i:nth-child(3) { opacity: 0.15; transform: scale(1.44); }
+@media (prefers-reduced-motion: reduce) {
+  .orb, .orb *, .orb *::before { animation: none !important; }
+}
+
+/* ---------- La burbuja ---------- */
+.orb-bubble {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+  padding: 14px;
+  border-radius: var(--r-xl);
+  background: var(--glass-2);
+  border: 1px solid var(--line-2);
+  box-shadow: 0 24px 60px -24px rgb(0 0 0 / 0.9), 0 0 40px -18px color-mix(in srgb, var(--accent) 60%, transparent);
+  color: var(--text);
+  font-family: var(--font-sans);
+  user-select: text;
+  overflow: hidden;
+}
+/* A la medida de lo que dice, pegada al orbe; lo de más allá deja pasar el mouse. */
+.orb-stage[data-anchor^='bottom'] .orb-bubble { bottom: 84px; max-height: calc(100% - 84px); }
+.orb-stage[data-anchor^='top'] .orb-bubble { top: 84px; max-height: calc(100% - 84px); }
+.orb-bubble[data-drop] { border-color: var(--accent-2); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-2) 40%, transparent), 0 24px 60px -24px rgb(0 0 0 / 0.9); }
+.orb-bubble-head { display: flex; align-items: center; gap: 10px; }
+.orb-bubble-name { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
+.orb-bubble-name b { font: 650 15px/1 var(--font-display, 'Bricolage Grotesque Variable'), sans-serif; }
+.orb-bubble-name span { font-size: 11.5px; color: var(--text-subtle); }
+.orb-bubble-body { flex: 0 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 2px; }
+.orb-ask { align-self: flex-end; max-width: 80%; padding: 8px 12px; border-radius: 14px 14px 4px 14px; background: var(--ink-5); font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.orb-reply { font-size: 13px; line-height: 1.5; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.orb-empty { font-size: 13px; line-height: 1.5; color: var(--text-muted); }
+.orb-action { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 12px; border-radius: var(--r-md); background: var(--bg-inset, var(--ink-1)); border: 1px solid var(--line-1); }
+.orb-action span { flex: 1; min-width: 0; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.orb-approval { padding: 12px; border-radius: var(--r-md); border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent); background: color-mix(in srgb, var(--warning) 6%, transparent); display: flex; flex-direction: column; gap: 10px; }
+.orb-approval-head { display: flex; gap: 10px; align-items: flex-start; }
+.orb-approval-mark { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; flex: none; background: color-mix(in srgb, var(--warning) 16%, transparent); color: var(--warning); font: 700 12px/1 var(--font-display, 'Bricolage Grotesque Variable'), sans-serif; }
+.orb-approval-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.orb-approval-text b { font-size: 13.5px; font-weight: 600; }
+.orb-approval-text span { font-size: 12px; line-height: 1.45; color: var(--text-muted); overflow-wrap: anywhere; }
+.orb-approval-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.orb-files { display: flex; flex-wrap: wrap; gap: 6px; }
+.orb-file { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; height: 24px; padding: 0 4px 0 9px; border-radius: var(--r-pill); background: var(--ink-4); font-size: 11.5px; color: var(--text-muted); }
+.orb-file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px; }
+.orb-file button { all: unset; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; cursor: pointer; }
+.orb-file button:hover { background: var(--bg-hover); color: var(--text); }
+.orb-composer { display: flex; align-items: flex-end; gap: 4px; padding: 5px 5px 5px 12px; border-radius: 14px; background: var(--bg-inset, var(--ink-1)); border: 1px solid var(--line-2); }
+.orb-composer:focus-within { border-color: var(--line-3); }
+.orb-composer textarea { flex: 1; min-width: 0; min-height: 28px; max-height: 96px; field-sizing: content; padding: 5px 0; resize: none; border: 0; background: transparent; color: var(--text); font: 13px/1.4 var(--font-sans); outline: none; }
+.orb-composer textarea::placeholder { color: var(--text-subtle); }
+.orb-hint { font-size: 11px; color: var(--text-subtle); }
+.orb-notice { font-size: 12px; color: var(--warning); }

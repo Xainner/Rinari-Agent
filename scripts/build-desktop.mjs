@@ -49,6 +49,8 @@ const EXTERNAL = [
 const TARGETS = [
   { name: 'main', input: join(ROOT, 'electron/main/index.ts'), file: join(OUT, 'main.cjs') },
   { name: 'preload', input: join(ROOT, 'electron/preload/index.ts'), file: join(OUT, 'preload.cjs') },
+  // La página del orbe (idea-orbe.md §3) tiene su propio preload, mucho más estrecho.
+  { name: 'orb-preload', input: join(ROOT, 'electron/preload/orb.ts'), file: join(OUT, 'orb-preload.cjs') },
   // Sonda de viabilidad del browser (documento 03 §3). Es un proceso Electron
   // aparte, no parte de la app: entra aquí porque necesita el mismo empaquetado.
   {

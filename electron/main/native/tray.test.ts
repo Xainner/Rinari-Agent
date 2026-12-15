@@ -46,6 +46,21 @@ describe('system tray menu', () => {
     expect(deps.onAction).not.toHaveBeenCalled()
   })
 
+  it('offers to hide or show the orb only when there is one', () => {
+    const es = hostText('es')
+    const toggle = vi.fn()
+    const base = fixture().deps
+    const labels = (orb: { available: boolean; visible: boolean } | undefined) =>
+      trayMenuEntries({ ...base, ...(orb ? { orb: () => orb, onToggleOrb: toggle } : {}) }).map(e => e.label)
+    expect(labels(undefined)).not.toContain(es.trayOrbHide)
+    expect(labels({ available: false, visible: false })).not.toContain(es.trayOrbShow)
+    expect(labels({ available: true, visible: true })[1]).toBe(es.trayOrbHide)
+    expect(labels({ available: true, visible: false })[1]).toBe(es.trayOrbShow)
+    trayMenuEntries({ ...base, orb: () => ({ available: true, visible: true }), onToggleOrb: toggle })[1].run!()
+    expect(toggle).toHaveBeenCalledOnce()
+    expect(base.onOpen).not.toHaveBeenCalled()
+  })
+
   it('rebuilds labels from the current language', () => {
     const { deps } = fixture()
     deps.text = () => hostText('en')

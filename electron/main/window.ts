@@ -103,11 +103,25 @@ function stateOf(window: BrowserWindow): WindowState {
 }
 
 /**
- * Cierra las puertas que el contenido podría empujar. Se aplica a los
- * webContents del renderer de confianza; el contenido remoto del navegador del
- * agente vive en otra partición y tiene su propia política (documento 03).
+ * Las páginas propias de la app: la ventana principal y la del orbe. El
+ * micrófono del dictado se concede solo a ellas (las dos comparten la sesión
+ * por defecto, así que el permiso no puede atarse a una sola ventana).
  */
-function harden(contents: WebContents, allowedOrigins: string[], openExternally: (url: string) => void): void {
+const appContents = new WeakSet<WebContents>()
+
+/** Solo esquemas de red; `file:` o un esquema del sistema desde un enlace sería ejecución encubierta. */
+export function openWebExternally(url: string): void {
+  if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+}
+
+/**
+ * Cierra las puertas que el contenido podría empujar. Se aplica a los
+ * webContents de las páginas propias (la ventana principal y el orbe); el
+ * contenido remoto del navegador del agente vive en otra partición y tiene su
+ * propia política (documento 03).
+ */
+export function hardenAppContents(contents: WebContents, allowedOrigins: string[], openExternally: (url: string) => void = openWebExternally): void {
+  appContents.add(contents)
   // El renderer de confianza no navega fuera de su origen. Si lo intenta
   // —un enlace, un redirect—, se abre fuera y la página se queda donde está.
   contents.on('will-navigate', (event, url) => {
@@ -134,11 +148,11 @@ function harden(contents: WebContents, allowedOrigins: string[], openExternally:
   // audio, solo esta ventana y solo su propio origen. El navegador del agente
   // vive en otra partición con su propia política y sigue sin micrófono.
   contents.session.setPermissionRequestHandler((requester, permission, callback, details) => {
-    callback(dictationAllowed(requester === contents, permission, details, allowedOrigins))
+    callback(dictationAllowed(appContents.has(requester), permission, details, allowedOrigins))
   })
   contents.session.setPermissionCheckHandler((requester, permission, origin, details) =>
     dictationAllowed(
-      requester === contents,
+      requester !== null && appContents.has(requester),
       permission,
       { mediaType: details?.mediaType, requestingUrl: origin },
       allowedOrigins,
@@ -202,13 +216,7 @@ export function createMainWindow(deps: WindowDeps): BrowserWindow {
     },
   })
 
-  const openExternally = (url: string) => {
-    // Solo esquemas de red; `file:` o un esquema del sistema desde un enlace
-    // sería ejecución encubierta.
-    if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
-  }
-
-  harden(window.webContents, allowedOrigins, openExternally)
+  hardenAppContents(window.webContents, allowedOrigins)
 
   // CSP por cabecera además de la meta del documento: la cabecera gana y no
   // depende de que el HTML servido sea el que esperamos.

@@ -99,6 +99,7 @@ import { CHAIN_MAX_HOPS, chainReasonKey } from './features/agency/chainStop'
 import agencyHero from './assets/agency/agency-hero.webp'
 import { useProfileStore } from './features/profiles/profileStore'
 import ReconnectNotifier from './features/connectors/ReconnectNotifier'
+import { useOrbBridge } from './features/orb/useOrbBridge'
 
 const BoardView = lazy(() => import('./features/board/BoardView'))
 const SchedulesView = lazy(() => import('./features/schedules/SchedulesView'))
@@ -674,6 +675,13 @@ function App() {
     void session.selectSession(presenceId)
     goChat()
   }
+  // El orbe en el escritorio (idea-orbe.md §3): ve a Presencia y hace lo que se le pide en la burbuja.
+  useOrbBridge(session, () => {
+    const id = usePresenceStore.getState().sessionId
+    if (!id) return
+    void session.selectSession(id)
+    goChat()
+  })
   const presenceActive = !inAgency && view === 'chat' && presenceEnabled && presenceId !== null && session.activeSession === presenceId
   const presenceFullActive = presenceActive && presenceFull
   useEffect(() => {

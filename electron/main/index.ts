@@ -6,7 +6,7 @@
  * herramientas y proveedores siguen siendo del Engine Python.
  */
 
-import { app, protocol, BrowserWindow, ClipboardItem, Menu, Notification, clipboard, crashReporter, dialog, nativeImage, powerMonitor, powerSaveBlocker, safeStorage, shell } from 'electron'
+import { app, protocol, BrowserWindow, ClipboardItem, Menu, Notification, clipboard, crashReporter, dialog, nativeImage, powerMonitor, powerSaveBlocker, safeStorage, screen, shell } from 'electron'
 import { spawn } from 'node:child_process'
 import { statSync } from 'node:fs'
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -57,7 +57,10 @@ import { hostLanguageFromLocale, hostText, type HostText } from './native/hostTe
 import { createImages } from './native/images'
 import { createUpdates, logUpdate } from './updates/createUpdates'
 import { updateInProgress, updateLockPath } from './updates/updateLock'
-import { clampToWorkArea, createMainWindow, presentWindow } from './window'
+import { clampToWorkArea, createMainWindow, hardenAppContents, presentWindow } from './window'
+import { ORB_SHORTCUT, createOrbController, type OrbController } from './orb/orbWindow'
+import { registerOrbIpc } from './orb/ipc'
+import type { Rect } from './orb/placement'
 import { installSpellMenu } from './native/spellMenu'
 import { buildReviewZip } from './diagnostics/reviewExport'
 import {
@@ -169,6 +172,9 @@ protocol.registerSchemesAsPrivileged([
 
 let mainWindow: BrowserWindow | null = null
 let unregisterIpc: (() => void) | null = null
+/** El orbe de Presencia (idea-orbe.md §3); se crea con la app lista. */
+let orb: OrbController | null = null
+let unregisterOrbIpc: (() => void) | null = null
 /** Segundo plano (bandeja, inicio con el sistema); se crea al estar listo `app`. */
 let background: Background | null = null
 
@@ -217,6 +223,8 @@ const tray = createTrayController({
   onAction: (id) => send(PUSH.menuAction, id),
   // «Salir» del icono entra por la misma autoridad que el menú y la X.
   onQuit: () => void quitCoordinator.requestQuit('tray'),
+  orb: () => ({ available: orb?.available() ?? false, visible: orb?.visible() ?? false }),
+  onToggleOrb: () => orb?.toggleVisible(),
   text: currentHostText,
 })
 
@@ -233,6 +241,8 @@ const indicators = createIndicators({
  */
 const TRUSTED_ORIGIN = DEV_SERVER ? (originOf(DEV_SERVER) ?? APP_ORIGIN) : APP_ORIGIN
 const registry = new SenderRegistry(TRUSTED_ORIGIN)
+/** La página del orbe: su propio registro, con canales propios y mucho más estrechos. */
+const orbRegistry = new SenderRegistry(TRUSTED_ORIGIN)
 const handoff = new HandoffQueue()
 const migration = new MigrationService(defaultMigrationDirectory())
 
@@ -1077,6 +1087,36 @@ function browserServices(): HostServices['browser'] {
   }
 }
 
+/**
+ * El orbe de Presencia (idea-orbe.md §3). Vive aparte de la ventana principal:
+ * si esta se oculta en la bandeja, el orbe sigue. Pregunta al Engine de este
+ * equipo si una app llena la pantalla, para esconderse en ese monitor.
+ */
+function installOrb(): void {
+  orb = createOrbController({
+    preloadPath: join(__dirname, 'orb-preload.cjs'),
+    url: DEV_SERVER ? new URL('/orb.html', DEV_SERVER).toString() : `${APP_ORIGIN}/orb.html`,
+    harden: (window) => hardenAppContents(window.webContents, [...new Set([APP_ORIGIN, TRUSTED_ORIGIN])]),
+    settingsPath: join(app.getPath('userData'), 'orb.json'),
+    trust: (id) => orbRegistry.trust(id),
+    revoke: () => orbRegistry.revoke(),
+    onAction: (action) => send(PUSH.orbAction, action),
+    openMain: showMainWindow,
+    fullscreen: async () => {
+      const status = engine.status()
+      if (status.state !== 'ready' || status.capabilities.desktop_v1 !== true) return null
+      const result = (await engine.request('desktop.screen', {}, 2_000)) as { screen?: { fullscreen?: Rect | null } } | null
+      return result?.screen?.fullscreen ?? null
+    },
+    onVisibilityChanged: () => tray.refresh(),
+  })
+  unregisterOrbIpc = registerOrbIpc(orbRegistry, orb)
+  const moved = () => orb?.displaysChanged()
+  screen.on('display-added', moved)
+  screen.on('display-removed', moved)
+  screen.on('display-metrics-changed', moved)
+}
+
 function requireBackground(): Background {
   if (!background) throw new EngineCommandError('HOST_ERROR', 'background settings are not ready')
   return background
@@ -1292,6 +1332,12 @@ function buildServices(): HostServices {
         return { saved: true }
       },
     },
+    orb: {
+      publish: (view) => orb?.update(view),
+      transcript: (reply) => orb?.transcript(reply),
+      settings: () => orb?.settings() ?? { shown: true, shortcut: ORB_SHORTCUT, shortcutReady: false },
+      setShown: (shown) => orb?.setShown(shown) ?? { shown, shortcut: ORB_SHORTCUT, shortcutReady: false },
+    },
     app: {
       background: () => requireBackground().settings(),
       setBackground: (patch) => requireBackground().update(patch),
@@ -1455,8 +1501,11 @@ const quitCoordinator = new QuitCoordinator({
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) window.destroy()
     }
+    orb?.dispose()
     unregisterIpc?.()
     unregisterIpc = null
+    unregisterOrbIpc?.()
+    unregisterOrbIpc = null
     if (reason !== 'update') {
       app.quit()
       return
@@ -2019,6 +2068,7 @@ if (!app.requestSingleInstanceLock({ handoff: launchRequest, update: launchUpdat
     installApplicationMenu()
     installJumpList()
     if (background.backgroundMode) void tray.show()
+    installOrb()
     unregisterIpc = registerIpc(registry, buildServices())
     handoff.push(launchRequest)
     markStartup('ready')

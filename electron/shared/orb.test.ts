@@ -1,0 +1,84 @@
+// El contrato del orbe (idea-orbe.md §3): lo que cruza por IPC se valida en ejecución.
+import { describe, expect, it } from 'vitest'
+
+import { MAX_ORB_INLINE_BYTES, assertOrbAction, assertOrbDrag, assertOrbTranscript, assertOrbView, sameOrbView, type OrbView } from './orb'
+
+const VIEW: OrbView = {
+  presence: true,
+  state: 'working',
+  pill: 'Abriendo YouTube…',
+  ask: 'ponme Firestarter',
+  reply: null,
+  busy: true,
+  approval: { id: 'a1', title: '¿Hago clic en «Enviar»?', target: 'Outlook', risk: 'high' },
+  question: null,
+  notice: null,
+  lang: 'es',
+  calm: false,
+  dictation: true,
+}
+
+describe('assertOrbView', () => {
+  it('accepts the view the renderer publishes', () => {
+    expect(assertOrbView(VIEW)).toEqual(VIEW)
+  })
+
+  it('rejects an unknown state, a wrong language or a missing flag', () => {
+    expect(() => assertOrbView({ ...VIEW, state: 'dancing' })).toThrow(/state/)
+    expect(() => assertOrbView({ ...VIEW, lang: 'fr' })).toThrow(/lang/)
+    const { busy: _busy, ...withoutBusy } = VIEW
+    expect(() => assertOrbView(withoutBusy)).toThrow(/busy/)
+  })
+
+  it('rejects texts past their ceiling and drops what it does not know', () => {
+    expect(() => assertOrbView({ ...VIEW, reply: 'x'.repeat(2_001) })).toThrow(/too long/)
+    const parsed = assertOrbView({ ...VIEW, extra: 'ignored' })
+    expect('extra' in parsed).toBe(false)
+  })
+
+  it('knows when nothing visible changed', () => {
+    expect(sameOrbView(VIEW, { ...VIEW })).toBe(true)
+    expect(sameOrbView(VIEW, { ...VIEW, pill: 'Buscando…' })).toBe(false)
+    expect(sameOrbView(null, VIEW)).toBe(false)
+  })
+})
+
+describe('assertOrbAction', () => {
+  it('accepts what the owner can do in the orb', () => {
+    expect(assertOrbAction({ kind: 'stop' })).toEqual({ kind: 'stop' })
+    expect(assertOrbAction({ kind: 'open' })).toEqual({ kind: 'open' })
+    expect(assertOrbAction({ kind: 'seen' })).toEqual({ kind: 'seen' })
+    expect(assertOrbAction({ kind: 'approval', id: 'a1', decision: 'allow_once' })).toEqual({ kind: 'approval', id: 'a1', decision: 'allow_once' })
+    expect(assertOrbAction({ kind: 'transcribe', id: 't1', audio: 'UklGRg==' })).toEqual({ kind: 'transcribe', id: 't1', audio: 'UklGRg==' })
+    const send = assertOrbAction({ kind: 'send', text: 'hola', files: [{ name: 'a.pdf', path: 'C:/a.pdf', mime: 'application/pdf', size: 10, dataUrl: null }] })
+    expect(send).toEqual({ kind: 'send', text: 'hola', files: [{ name: 'a.pdf', path: 'C:/a.pdf', mime: 'application/pdf', size: 10, dataUrl: null }] })
+  })
+
+  it('rejects unknown actions and decisions the bubble does not offer', () => {
+    expect(() => assertOrbAction({ kind: 'shell', command: 'calc' })).toThrow(/unknown/)
+    expect(() => assertOrbAction({ kind: 'approval', id: 'a1', decision: 'allow_project' })).toThrow(/decision/)
+    expect(() => assertOrbAction(null)).toThrow()
+  })
+
+  it('needs something to send, a file with a path or its data, and real data URLs', () => {
+    expect(() => assertOrbAction({ kind: 'send', text: '   ', files: [] })).toThrow(/nothing/)
+    expect(() => assertOrbAction({ kind: 'send', text: 'x', files: [{ name: 'a', path: null, mime: null, size: 1, dataUrl: null }] })).toThrow(/path or its data/)
+    expect(() => assertOrbAction({ kind: 'send', text: 'x', files: [{ name: 'a', path: null, mime: null, size: 1, dataUrl: 'javascript:alert(1)' }] })).toThrow(/data URL/)
+    const many = Array.from({ length: 11 }, (_, index) => ({ name: `f${index}`, path: `C:/f${index}`, mime: null, size: 1, dataUrl: null }))
+    expect(() => assertOrbAction({ kind: 'send', text: 'x', files: many })).toThrow(/at most/)
+  })
+
+  it('caps an inline file at the composer limit', () => {
+    const huge = `data:image/png;base64,${'A'.repeat(Math.ceil((MAX_ORB_INLINE_BYTES * 4) / 3) + 512)}`
+    expect(() => assertOrbAction({ kind: 'send', text: '', files: [{ name: 'p.png', path: null, mime: 'image/png', size: 1, dataUrl: huge }] })).toThrow(/too long/)
+  })
+})
+
+describe('the small messages', () => {
+  it('validates drags and transcripts', () => {
+    expect(assertOrbDrag('move')).toBe('move')
+    expect(() => assertOrbDrag('teleport')).toThrow()
+    expect(assertOrbTranscript({ id: 't1', text: 'hola', error: null })).toEqual({ id: 't1', text: 'hola', error: null })
+    expect(() => assertOrbTranscript({ id: 5 })).toThrow()
+  })
+})

@@ -13,6 +13,8 @@
 
 import { ipcMain, type IpcMainInvokeEvent } from 'electron'
 
+import { assertOrbTranscript, assertOrbView, type OrbSettings, type OrbTranscript, type OrbView } from '../../shared/orb'
+
 import {
   CHANNEL,
   CONTEXT_MENU_ROLES,
@@ -212,6 +214,16 @@ export interface HostServices {
     export(): Promise<DiagnosticsExportResult>
     exportReview(request: ReviewExportRequest): Promise<DiagnosticsExportResult>
   }
+  /**
+   * El orbe de Presencia (idea-orbe.md §3): el renderer publica en qué anda
+   * ella y responde al dictado de la burbuja; Ajustes enciende o apaga el orbe.
+   */
+  orb: {
+    publish(view: OrbView): void
+    transcript(reply: OrbTranscript): void
+    settings(): OrbSettings
+    setShown(shown: boolean): OrbSettings
+  }
   /** Bandeja al cerrar e inicio con el sistema: preferencias que main necesita antes que el renderer. */
   app: {
     background(): BackgroundSettings
@@ -301,7 +313,7 @@ function toResult(error: unknown): BridgeResult<never> {
  * Envuelve un handler: comprueba el emisor, ejecuta y normaliza el resultado.
  * Un mensaje de un emisor no autorizado se rechaza sin llegar al servicio.
  */
-function guarded<T>(
+export function guarded<T>(
   registry: SenderRegistry,
   handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<T> | T,
 ): (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<BridgeResult<T>> {
@@ -643,6 +655,26 @@ export function registerIpc(registry: SenderRegistry, services: HostServices): (
       CHANNEL.appIndicatorsSet,
       guarded(registry, (_event, state) => {
         services.app.setIndicators(assertIndicators(state))
+      }),
+    ],
+    [
+      CHANNEL.orbPublish,
+      guarded(registry, (_event, view) => {
+        services.orb.publish(assertOrbView(view))
+      }),
+    ],
+    [
+      CHANNEL.orbTranscript,
+      guarded(registry, (_event, reply) => {
+        services.orb.transcript(assertOrbTranscript(reply))
+      }),
+    ],
+    [CHANNEL.orbSettingsGet, guarded(registry, () => services.orb.settings())],
+    [
+      CHANNEL.orbSettingsSetShown,
+      guarded(registry, (_event, shown) => {
+        if (typeof shown !== 'boolean') throw new ValidationError('shown must be a boolean')
+        return services.orb.setShown(shown)
       }),
     ],
     [

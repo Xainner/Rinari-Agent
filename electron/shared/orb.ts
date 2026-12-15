@@ -1,0 +1,263 @@
+/**
+ * El orbe: Presencia en el escritorio (idea-orbe.md §3, plan 0.4.6 §8).
+ *
+ * Tres partes y un contrato:
+ * - el renderer principal sabe en qué anda Presencia y publica una vista;
+ * - main tiene la ventana del orbe, la coloca y la esconde;
+ * - la página del orbe solo dibuja esa vista y devuelve lo que el dueño hizo.
+ *
+ * La página del orbe no habla con el Engine: lo que el dueño escribe, detiene
+ * o aprueba vuelve al renderer principal, que lo hace con la misma lógica que
+ * el chat. Así hay un solo lugar que decide.
+ *
+ * Todo lo que cruza por IPC se valida aquí, en ejecución, con techos.
+ */
+
+/**
+ * Mismo código que `ValidationError` de `validation.ts` (BAD_REQUEST), pero
+ * sin arrastrar sus dependencias de Node: este archivo lo leen también las
+ * páginas del renderer.
+ */
+class ValidationError extends Error {
+  readonly code = 'BAD_REQUEST'
+}
+
+/** Los estados de los bocetos aprobados; escuchando y hablando llegan con la voz. */
+export const ORB_STATES = [
+  'idle',
+  'thinking',
+  'working',
+  'hands',
+  'message',
+  'approval',
+  'error',
+  'paused',
+  'listening',
+  'speaking',
+] as const
+export type OrbState = (typeof ORB_STATES)[number]
+
+/** Una aprobación de la propia Presencia, con lo justo para decidir desde la burbuja. */
+export interface OrbApproval {
+  id: string
+  title: string
+  target: string | null
+  risk: string
+}
+
+export interface OrbView {
+  /** Presencia está encendida: sin ella no hay orbe. */
+  presence: boolean
+  state: OrbState
+  /** La píldora: la acción en curso, el aviso o el error. */
+  pill: string | null
+  /** El último intercambio, para la burbuja. */
+  ask: string | null
+  reply: string | null
+  /** Hay un turno en curso: la burbuja ofrece «Detener». */
+  busy: boolean
+  approval: OrbApproval | null
+  /** Le hizo una pregunta (`user.ask`): se responde en la app, la burbuja la nombra. */
+  question: string | null
+  /** Un aviso pasajero del renderer principal (no se pudo enviar). */
+  notice: string | null
+  lang: 'es' | 'en'
+  /** «Reducir animaciones» de la app. */
+  calm: boolean
+  /** El dictado está listo (modelo descargado): la burbuja ofrece el micrófono. */
+  dictation: boolean
+}
+
+/** Un archivo arrastrado o pegado en la burbuja. */
+export interface OrbFile {
+  name: string
+  /** Ruta real si vino del equipo; sin ruta (una imagen pegada) viaja como data URL. */
+  path: string | null
+  mime: string | null
+  size: number
+  dataUrl: string | null
+}
+
+export type OrbDecision = 'allow_once' | 'deny'
+
+export type OrbAction =
+  | { kind: 'send'; text: string; files: OrbFile[] }
+  | { kind: 'stop' }
+  | { kind: 'approval'; id: string; decision: OrbDecision }
+  /** Abrir la conversación de Presencia en la ventana principal. */
+  | { kind: 'open' }
+  /** La burbuja se abrió: lo que había por leer ya se vio. */
+  | { kind: 'seen' }
+  /** Dictado: el audio grabado (WAV en base64) para pasarlo a texto. */
+  | { kind: 'transcribe'; id: string; audio: string }
+
+/** La respuesta del dictado, del renderer principal a la burbuja. */
+export interface OrbTranscript {
+  id: string
+  text: string | null
+  error: string | null
+}
+
+/** Dónde queda el orbe dentro de la ventana cuando la burbuja está abierta. */
+export type OrbAnchor = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
+
+export interface OrbLayout {
+  expanded: boolean
+  anchor: OrbAnchor
+}
+
+/** Ajustes → Presencia: mostrar el orbe y el estado del atajo global. */
+export interface OrbSettings {
+  shown: boolean
+  shortcut: string
+  /** `false`: otro programa ya usa el atajo y Windows no lo cedió. */
+  shortcutReady: boolean
+}
+
+export type OrbDrag = 'start' | 'move' | 'end'
+
+/**
+ * Canales de la página del orbe. Son suyos: el renderer principal no los
+ * puede usar, y ella no puede usar los de él (cada uno con su registro).
+ */
+export const ORB_CHANNEL = {
+  ready: 'rinari-orb:ready',
+  /** Clic en el orbe: abre o recoge la burbuja. */
+  toggle: 'rinari-orb:toggle',
+  collapse: 'rinari-orb:collapse',
+  drag: 'rinari-orb:drag',
+  /** Sobre lo transparente el mouse pasa a lo de debajo; sobre el orbe o la burbuja, no. */
+  passthrough: 'rinari-orb:passthrough',
+  action: 'rinari-orb:action',
+} as const
+
+export const ORB_PUSH = {
+  view: 'rinari-orb:push.view',
+  layout: 'rinari-orb:push.layout',
+  /** El atajo global abrió la burbuja: el foco va a la caja de texto. */
+  focus: 'rinari-orb:push.focus',
+  transcript: 'rinari-orb:push.transcript',
+} as const
+
+// -- techos -------------------------------------------------------------------
+
+const MAX_TEXT = 2_000
+const MAX_MESSAGE = 100_000
+const MAX_FILES = 10
+/** Una imagen pegada sin ruta: el mismo límite que el composer (#57). */
+export const MAX_ORB_INLINE_BYTES = 6 * 1024 * 1024
+/** Unos tres minutos de voz a 16 kHz en WAV, en base64. */
+const MAX_AUDIO = 8 * 1024 * 1024
+
+const object = (value: unknown, field: string): Record<string, unknown> => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ValidationError(`${field} must be an object`)
+  return value as Record<string, unknown>
+}
+
+const text = (value: unknown, field: string, max: number): string => {
+  if (typeof value !== 'string') throw new ValidationError(`${field} must be a string`)
+  if (value.length > max) throw new ValidationError(`${field} is too long`)
+  return value
+}
+
+const optionalText = (value: unknown, field: string, max: number): string | null =>
+  value === null || value === undefined ? null : text(value, field, max)
+
+const flag = (value: unknown, field: string): boolean => {
+  if (typeof value !== 'boolean') throw new ValidationError(`${field} must be a boolean`)
+  return value
+}
+
+/** Lo que publica el renderer principal. Sobra o falta algo: se rechaza. */
+export function assertOrbView(value: unknown): OrbView {
+  const raw = object(value, 'orb view')
+  const state = raw.state
+  if (!ORB_STATES.includes(state as OrbState)) throw new ValidationError('orb state is unknown')
+  const lang = raw.lang === 'en' ? 'en' : raw.lang === 'es' ? 'es' : null
+  if (!lang) throw new ValidationError('orb lang must be es or en')
+  let approval: OrbApproval | null = null
+  if (raw.approval !== null && raw.approval !== undefined) {
+    const item = object(raw.approval, 'approval')
+    approval = {
+      id: text(item.id, 'approval.id', 256),
+      title: text(item.title, 'approval.title', MAX_TEXT),
+      target: optionalText(item.target, 'approval.target', MAX_TEXT),
+      risk: text(item.risk, 'approval.risk', 64),
+    }
+  }
+  return {
+    presence: flag(raw.presence, 'presence'),
+    state: state as OrbState,
+    pill: optionalText(raw.pill, 'pill', MAX_TEXT),
+    ask: optionalText(raw.ask, 'ask', MAX_TEXT),
+    reply: optionalText(raw.reply, 'reply', MAX_TEXT),
+    busy: flag(raw.busy, 'busy'),
+    approval,
+    question: optionalText(raw.question, 'question', MAX_TEXT),
+    notice: optionalText(raw.notice, 'notice', MAX_TEXT),
+    lang,
+    calm: flag(raw.calm, 'calm'),
+    dictation: flag(raw.dictation, 'dictation'),
+  }
+}
+
+function assertOrbFile(value: unknown): OrbFile {
+  const raw = object(value, 'file')
+  const size = raw.size
+  if (typeof size !== 'number' || !Number.isFinite(size) || size < 0) throw new ValidationError('file.size must be a number')
+  const file: OrbFile = {
+    name: text(raw.name, 'file.name', 512),
+    path: optionalText(raw.path, 'file.path', 4096),
+    mime: optionalText(raw.mime, 'file.mime', 256),
+    size,
+    dataUrl: optionalText(raw.dataUrl, 'file.dataUrl', Math.ceil((MAX_ORB_INLINE_BYTES * 4) / 3) + 256),
+  }
+  if (!file.path && !file.dataUrl) throw new ValidationError('a file needs a path or its data')
+  if (file.dataUrl && !file.dataUrl.startsWith('data:')) throw new ValidationError('file.dataUrl must be a data URL')
+  return file
+}
+
+/** Lo que hizo el dueño en el orbe. Solo las acciones conocidas, con sus campos. */
+export function assertOrbAction(value: unknown): OrbAction {
+  const raw = object(value, 'orb action')
+  switch (raw.kind) {
+    case 'send': {
+      const files = raw.files ?? []
+      if (!Array.isArray(files) || files.length > MAX_FILES) throw new ValidationError(`files must be a list of at most ${MAX_FILES}`)
+      const action: OrbAction = { kind: 'send', text: text(raw.text, 'text', MAX_MESSAGE), files: files.map(assertOrbFile) }
+      if (action.text.trim() === '' && action.files.length === 0) throw new ValidationError('nothing to send')
+      return action
+    }
+    case 'stop':
+    case 'open':
+    case 'seen':
+      return { kind: raw.kind }
+    case 'approval': {
+      if (raw.decision !== 'allow_once' && raw.decision !== 'deny') throw new ValidationError('decision must be allow_once or deny')
+      return { kind: 'approval', id: text(raw.id, 'id', 256), decision: raw.decision }
+    }
+    case 'transcribe':
+      return { kind: 'transcribe', id: text(raw.id, 'id', 128), audio: text(raw.audio, 'audio', MAX_AUDIO) }
+    default:
+      throw new ValidationError('unknown orb action')
+  }
+}
+
+export function assertOrbTranscript(value: unknown): OrbTranscript {
+  const raw = object(value, 'transcript')
+  return {
+    id: text(raw.id, 'id', 128),
+    text: optionalText(raw.text, 'text', MAX_MESSAGE),
+    error: optionalText(raw.error, 'error', MAX_TEXT),
+  }
+}
+
+export function assertOrbDrag(value: unknown): OrbDrag {
+  if (value !== 'start' && value !== 'move' && value !== 'end') throw new ValidationError('drag must be start, move or end')
+  return value
+}
+
+/** Mismo estado visible: no hace falta repintar ni cruzar IPC. */
+export function sameOrbView(a: OrbView | null, b: OrbView | null): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
+}

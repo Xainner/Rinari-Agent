@@ -868,6 +868,14 @@ export const scenarios = {
     title: '«Permitir que Rinari use esta PC»: encendido por defecto en Ajustes → Permisos, y el Engine guarda el cambio',
     phases: ['exercise'],
   },
+  orb: {
+    title: 'El orbe de Presencia: aparece sin robar el foco, la burbuja se abre hacia el centro, se le habla desde ahí y el ajuste lo esconde',
+    phases: ['exercise'],
+    model: () => startRoutedModel({
+      title: [{ text: 'Saludo' }],
+      main: [{ text: 'AQUÍ ESTOY. Todo en orden.' }],
+    }, laneOf),
+  },
   'conversation-draft': {
     title: 'Conversación nueva: borrador hasta el primer mensaje',
     phases: ['exercise'],

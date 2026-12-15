@@ -11,6 +11,7 @@
  */
 
 import type { AttentionIndicators } from '../../electron/shared/indicators'
+import type { OrbAction, OrbSettings, OrbTranscript, OrbView } from '../../electron/shared/orb'
 import type { FlowResult } from '../types/protocol.generated'
 import type {
   ContextMenuItem,
@@ -174,6 +175,13 @@ interface DesktopHostApi {
     stableReturnApply(name: string): Promise<void>
   }
   menu: { onAction(callback: (action: string) => void): Unsubscribe }
+  orb: {
+    publish(view: OrbView): Promise<void>
+    transcript(reply: OrbTranscript): Promise<void>
+    settings(): Promise<OrbSettings>
+    setShown(shown: boolean): Promise<OrbSettings>
+    onAction(callback: (action: OrbAction) => void): Unsubscribe
+  }
 }
 
 declare global {
@@ -315,6 +323,13 @@ export const electronBridge: DesktopBridge = {
     exportReview: (request) => required().diagnostics.exportReview(request),
   },
 
+  orb: {
+    publish: (view) => required().orb.publish(view),
+    transcript: (reply) => required().orb.transcript(reply),
+    settings: () => required().orb.settings(),
+    setShown: (shown) => required().orb.setShown(shown),
+  },
+
   app: {
     backgroundSettings: () => required().app.background(),
     setBackgroundSettings: (patch) => required().app.setBackground(patch),
@@ -341,6 +356,7 @@ export const electronBridge: DesktopBridge = {
     onEnvironmentStatus: (callback) => ready(required().engine.onStatus(callback)),
     onMenuAction: (callback) => ready(required().menu.onAction(callback)),
     onOpenRequest: (callback) => ready(required().handoff.onOpenRequest(callback)),
+    onOrbAction: (callback) => ready(required().orb.onAction(callback)),
   },
 
   window: {

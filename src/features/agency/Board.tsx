@@ -78,7 +78,9 @@ export function ErrandCard({ errand, names, compact = false, onChanged }: Errand
   const [reason, setReason] = useState('')
   // Names, never raw ids: an agent that is gone says so.
   const to = errand.to_agent_id ? names.get(errand.to_agent_id) ?? t('agency.agent.gone') : t('agency.errand.nobody')
-  const from = errand.from_agent_id ? names.get(errand.from_agent_id) ?? t('agency.agent.gone') : null
+  const from = errand.from_agent_id
+    ? names.get(errand.from_agent_id) ?? t('agency.agent.gone')
+    : errand.requester_session_id ? t('agency.office.rinari') : null
   const open = errand.status === 'pending' || errand.status === 'in_progress' || errand.status === 'returned' || errand.status === 'blocked'
 
   const act = async (work: () => Promise<unknown>) => {

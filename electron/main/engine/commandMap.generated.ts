@@ -188,7 +188,7 @@ export const COMMAND_MAP: Record<string, CommandTranslation> = {
   "presence_adopt": {"method":"presence.adopt","params":[{"key":"session_id","from":"session_id","optional":false},{"key":"language","from":"language","optional":true}]},
   "presence_get": {"method":"presence.get","params":[]},
   "presence_release": {"method":"presence.release","params":[{"key":"language","from":"language","optional":true}]},
-  "presence_set": {"method":"presence.set","params":[{"key":"enabled","from":"enabled","optional":false}]},
+  "presence_set": {"method":"presence.set","params":[{"key":"enabled","from":"enabled","optional":true},{"key":"chat_permissions","from":"chat_permissions","optional":true}]},
   "process_orphan_stop": {"method":"process.orphan.stop","params":[{"key":"id","from":"id","optional":false}]},
   "process_orphans_list": {"method":"process.orphans.list","params":[]},
   "process_persistent_list": {"method":"process.persistent.list","params":[]},

@@ -9,6 +9,7 @@ import { ErrandCard, useTeamEvents } from './Board'
 import { PresentedFiles } from '../activity/PresentedFiles'
 import { FileFromContext } from '../files/FileWorkspace'
 import AgentAvatar from './AgentAvatar'
+import { RinariAvatar } from '../rinari/RinariAvatar'
 import { OfficeApprovals } from './OfficeApprovals'
 import { openErrand } from './OfficePanels'
 import { useAgencyData } from './AgencyData'
@@ -299,12 +300,17 @@ export default function OfficeView({ team, agents }: OfficeViewProps) {
                 if (message.notice?.kind === 'flow') return <FlowNotice key={message.id} message={message} members={members} />
                 const agent = message.author_kind === 'agent' ? byId.get(message.agent_id ?? '') ?? null : null
                 // A name, never a raw id: an agent that left says so.
-                const author = message.author_kind === 'owner' ? t('agency.office.you') : agent?.name ?? t('agency.agent.gone')
+                const author = message.author_kind === 'owner'
+                  ? t('agency.office.you')
+                  : message.author_kind === 'rinari' ? t('agency.office.rinari') : agent?.name ?? t('agency.agent.gone')
                 const errand = message.errand_id && cardAt.has(message.id) ? errandsById.get(message.errand_id) : undefined
                 return (
                   <div key={message.id} className={cn('agency-office-message', message.author_kind === 'owner' && 'is-owner')} data-testid="agency-office-message">
                     {message.author_kind === 'agent' ? (
                       <AgentAvatar agent={agent ?? { id: message.agent_id ?? '', name: author ?? '' }} size={32} className="agency-office-avatar" />
+                    ) : message.author_kind === 'rinari' ? (
+                      // Lo dejó Presencia en nombre del dueño (plan 0.4.6 §9.2).
+                      <RinariAvatar size={32} className="agency-office-avatar" />
                     ) : (
                       <span className="agency-office-avatar is-owner" aria-hidden="true">{t('agency.office.youShort')}</span>
                     )}

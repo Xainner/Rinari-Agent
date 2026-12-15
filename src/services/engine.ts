@@ -15,6 +15,9 @@ import type {
   QueuedPromptEntry,
 } from '../types/protocol.generated'
 import type { Checklist, ContinuedLink, FollowupSuggestion, Goal, GoalBudget, PresenceState, ProjectFolderCheck, ConversationSummary, RepoStatus, SessionResume } from '../types/protocol.generated'
+
+/** `full-access`: los de Presencia (por defecto); `project`: los que recibe un chat nuevo en ese proyecto. */
+export type PresenceChatPermissions = NonNullable<PresenceState['chat_permissions']>
 import type { AttachmentRef, Language } from '../types'
 import { contextEngine, rememberSessionEngine } from '../platform/environments'
 import type {
@@ -1887,6 +1890,9 @@ export const engineApi = {
     platform().command<{ presence: PresenceState }>("presence_get", {}, engine ? { engine } : undefined),
   presenceSet: (enabled: boolean, engine?: string) =>
     platform().command<{ presence: PresenceState }>("presence_set", { enabled }, engine ? { engine } : undefined),
+  /** Con qué permisos trabajan los chats que abre Presencia (`presence_hands_v1`, plan 0.4.6 §9.2). */
+  presenceSetChatPermissions: (chatPermissions: PresenceChatPermissions, engine?: string) =>
+    platform().command<{ presence: PresenceState }>("presence_set", { chat_permissions: chatPermissions }, engine ? { engine } : undefined),
   /** Moverla (E6b, D22): primero la adopta el destino… */
   presenceAdopt: (engine: string, sessionId: string, language: Language) =>
     platform().command<{ presence: PresenceState; previous: SessionSummary | null }>(

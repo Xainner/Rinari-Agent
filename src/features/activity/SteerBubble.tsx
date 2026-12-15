@@ -5,7 +5,7 @@ import { useI18n } from '../../i18n'
 import { cn } from '../../lib/utils'
 import { commandMessage, engineApi, isCommandError } from '../../services/engine'
 import type { SteerTimelineItem } from './types'
-import { ChildReportSeparator, ErrandReportLines } from '../../components/MessageBubble'
+import { ChatReportLines, ChildReportSeparator, ErrandReportLines, MotherMessageLine, PresenceMessageLine } from '../../components/MessageBubble'
 
 /**
  * Lo que escribiste mientras Rinari trabajaba, en el punto donde lo leyó.
@@ -20,6 +20,11 @@ export function SteerBubble({ item, sessionId }: { item: SteerTimelineItem; sess
   if (item.source === 'child_report') return <ChildReportSeparator names={item.content} childIds={item.children} reports={item.reports} />
   // Lo mismo con el informe de un encargo a otro entorno (E6a).
   if (item.source === 'errand_report') return <ErrandReportLines errands={item.errands} reports={item.reports} environments={item.environments} files={item.reportFiles} />
+  // Y con los chats que Presencia vigilaba (plan 0.4.6 §9.2).
+  if (item.source === 'chat_report') return <ChatReportLines chats={item.chats} reports={item.reports} />
+  // Lo que escribió la conversación madre o Presencia no es tuyo: ni se edita ni se borra.
+  if (item.source === 'parent') return <MotherMessageLine motherId={item.parentSessionId ?? null} text={item.content} />
+  if (item.source === 'presence') return <PresenceMessageLine presenceId={item.presenceSessionId ?? null} text={item.content} />
   return <OwnerSteerBubble item={item} sessionId={sessionId} />
 }
 

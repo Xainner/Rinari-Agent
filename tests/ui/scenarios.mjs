@@ -107,6 +107,19 @@ function childLaneOf(body) {
   return 'main'
 }
 
+/**
+ * Carril de una petición con las manos de Presencia (0.4.6 §9.2): el chat que
+ * ella abrió (lee su mensaje), su turno con el informe del chat o su turno normal.
+ */
+function presenceHandsLaneOf(body) {
+  const messages = body.messages ?? []
+  if (contentText(messages[0]?.content).includes('concise conversation title')) return 'title'
+  if (messages.some((m) => m.role === 'user' && contentText(m.content).includes("[A message from Rinari, writing from the owner's Presencia conversation"))) return 'chat'
+  const owner = messages.filter((m) => m.role === 'user' && !/^(<turn-context>|Local time now: )/.test(contentText(m.content)))
+  if (contentText(owner.at(-1)?.content).includes('chats you were watching finished')) return 'report'
+  return 'main'
+}
+
 function laneOf(body) {
   const messages = body.messages ?? []
   if (contentText(messages[0]?.content).includes('concise conversation title')) return 'title'
@@ -836,6 +849,20 @@ export const scenarios = {
       title: [{ text: 'Saludo' }],
       main: [{ text: 'AQUÍ ESTOY. Todo en orden.' }],
     }, laneOf),
+  },
+  'presence-hands': {
+    title: 'Presencia con manos: abre un chat con su mensaje, el informe del chat la despierta y en Ajustes se eligen los permisos de esos chats',
+    phases: ['exercise'],
+    model: () => startRoutedModel({
+      title: Array.from({ length: 4 }, () => ({ text: 'Revisar README' })),
+      main: [
+        { tool: 'chat.open', args: { title: 'Revisar README', message: 'Revisa el README y dime qué secciones faltan. Hecho cuando haya una lista.' }, say: 'Lo abro aparte.' },
+        { text: 'ABIERTO: te aviso cuando acabe.' },
+        { text: 'EXTRA' },
+      ],
+      chat: [{ text: 'README REVISADO: faltan 2 secciones.' }, { text: 'EXTRA CHAT' }],
+      report: [{ text: 'YA ACABÓ: al README le faltan 2 secciones.' }, { text: 'EXTRA INFORME' }],
+    }, presenceHandsLaneOf),
   },
   'conversation-draft': {
     title: 'Conversación nueva: borrador hasta el primer mensaje',

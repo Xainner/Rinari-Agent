@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { LOCAL_ENGINE, rememberSessionEngine } from '../platform/environments'
-import { engineApi, type SessionSummary } from '../services/engine'
+import { engineApi, type PresenceChatPermissions, type SessionSummary } from '../services/engine'
 
 /**
  * Presencia: la conversación continua con Rinari (`presence_v1`).
@@ -28,6 +28,11 @@ interface PresenceStore {
   /** «Entrar del todo»: la conversación a pantalla completa con su panel. */
   full: boolean
   /**
+   * Con qué permisos trabajan los chats que ella abre (plan 0.4.6 §9.2).
+   * `null`: ese Engine todavía no le da manos.
+   */
+  chatPermissions: PresenceChatPermissions | null
+  /**
    * `true`/`false`: solo este equipo (o nada). Una lista: los entornos
    * conectados que conocen el modo.
    */
@@ -36,9 +41,10 @@ interface PresenceStore {
   /** Dónde se encenderá, con el modo apagado (encendida, se mueve). */
   setEngine: (engine: string) => void
   setFull: (full: boolean) => void
+  setChatPermissions: (value: PresenceChatPermissions) => Promise<void>
 }
 
-type PresenceView = { enabled: boolean; session: SessionSummary | null }
+type PresenceView = { enabled: boolean; session: SessionSummary | null; chat_permissions?: PresenceChatPermissions }
 
 const ENGINE_KEY = 'rinari.presence.engine'
 
@@ -66,6 +72,7 @@ const view = (presence: PresenceView, engine: string) => {
     engine,
     session: presence.session ? { ...presence.session, engine } : null,
     sessionId: presence.session?.id ?? null,
+    chatPermissions: presence.chat_permissions ?? null,
   }
 }
 
@@ -77,10 +84,11 @@ export const usePresenceStore = create<PresenceStore>((set, get) => ({
   sessionId: null,
   session: null,
   full: false,
+  chatPermissions: null,
   load: async (engines) => {
     const list = engines === true ? [LOCAL_ENGINE] : engines === false ? [] : engines
     if (list.length === 0) {
-      set({ supported: false, loaded: false, enabled: false, sessionId: null, session: null, full: false })
+      set({ supported: false, loaded: false, enabled: false, sessionId: null, session: null, full: false, chatPermissions: null })
       return
     }
     set({ supported: true })
@@ -117,4 +125,9 @@ export const usePresenceStore = create<PresenceStore>((set, get) => ({
     set({ engine })
   },
   setFull: (full) => set({ full: full && get().enabled }),
+  setChatPermissions: async (value) => {
+    const engine = get().engine
+    const { presence } = await engineApi.presenceSetChatPermissions(value, engine)
+    set({ ...view(presence as PresenceView, engine), full: presence.enabled ? get().full : false })
+  },
 }))

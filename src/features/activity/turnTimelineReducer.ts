@@ -440,6 +440,9 @@ function mergeEventItem(
       ...(Array.isArray(payload.children) ? { children: payload.children.filter((id): id is string => typeof id === 'string') } : {}),
       ...(payload.reports && typeof payload.reports === 'object' ? { reports: payload.reports as Record<string, string> } : {}),
       ...(Array.isArray(payload.errands) ? { errands: payload.errands.filter((id): id is string => typeof id === 'string') } : {}),
+      ...(Array.isArray(payload.chats) ? { chats: payload.chats.filter((id): id is string => typeof id === 'string') } : {}),
+      ...(text(payload.parent_session_id) ? { parentSessionId: text(payload.parent_session_id) } : {}),
+      ...(text(payload.presence_session_id) ? { presenceSessionId: text(payload.presence_session_id) } : {}),
       ...(payload.environments && typeof payload.environments === 'object' ? { environments: payload.environments as Record<string, string> } : {}),
       ...(payload.report_files && typeof payload.report_files === 'object' ? { reportFiles: payload.report_files as Record<string, string[]> } : {}),
     }

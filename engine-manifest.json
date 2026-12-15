@@ -1,6 +1,6 @@
 {
   "engine_repository": "Xainner/Rinari-CLI",
-  "engine_git_sha": "5bd6e86d0811ab03fe356adc2ea2007cfe132741",
+  "engine_git_sha": "3d28a0b8a70305652206d174b0e3047e890c9599",
   "engine_version": "0.4.6",
   "protocol_version": 1,
   "required_capabilities": [

@@ -115,3 +115,22 @@ describe('the last exchange', () => {
     expect(latestTimeline({ old, recent, other }, P)?.turnId).toBe('new')
   })
 })
+
+describe('the reply said from the bubble', () => {
+  it('shows the live final answer before the history is reloaded, and not the previous one while she works', () => {
+    const threads = { [P]: [message('user', 'hola'), message('assistant', 'Respuesta vieja'), message('user', '¿Cómo va todo?')] }
+    const running = timeline({ userMessage: '¿Cómo va todo?', items: [] })
+    expect(buildOrbView(input({ threads, timelines: { [running.turnId]: running }, busySessions: new Set([P]) }))).toMatchObject({ ask: '¿Cómo va todo?', reply: null })
+    const done = timeline({
+      userMessage: '¿Cómo va todo?',
+      status: 'completed',
+      items: [{ id: 'm', type: 'model', activitySeq: 3, occurredAt: 3, modelCallId: 'model_1', status: 'completed', content: 'AQUÍ ESTOY. Todo en orden.', outputKind: 'final' }],
+    })
+    expect(buildOrbView(input({ threads, timelines: { [done.turnId]: done }, unread: 'completed' }))).toMatchObject({
+      ask: '¿Cómo va todo?',
+      reply: 'AQUÍ ESTOY. Todo en orden.',
+      state: 'message',
+      pill: 'AQUÍ ESTOY. Todo en orden.',
+    })
+  })
+})

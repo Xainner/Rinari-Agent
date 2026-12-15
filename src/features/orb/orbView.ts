@@ -71,6 +71,21 @@ export function lastExchange(thread: readonly ChatMessage[] | undefined): { ask:
   }
 }
 
+/**
+ * La respuesta final de ese turno, tal como llegó en vivo. La conversación
+ * guardada (`threads`) solo trae la respuesta cuando se recarga el historial:
+ * sin esto, una respuesta a lo que se dijo en la burbuja no se veía hasta
+ * abrir el chat.
+ */
+export function timelineReply(timeline: TurnTimeline | null): string | null {
+  if (!timeline) return null
+  for (let index = timeline.items.length - 1; index >= 0; index -= 1) {
+    const item = timeline.items[index]
+    if (item.type === 'model' && item.outputKind === 'final' && item.content.trim()) return item.content
+  }
+  return null
+}
+
 function approvalOf(input: OrbViewInput, sessionId: string, timeline: TurnTimeline | null): OrbApproval | null {
   const pending = input.approvals.find((item) => item.session_id === sessionId && item.status !== 'expired')
   if (!pending) return null
@@ -104,7 +119,12 @@ export function buildOrbView(input: OrbViewInput): OrbView {
   const sessionId = presence.sessionId
   const timeline = latestTimeline(input.timelines, sessionId)
   const busy = input.busySessions.has(sessionId)
-  const { ask, reply } = lastExchange(input.threads[sessionId])
+  const exchange = lastExchange(input.threads[sessionId])
+  // El turno más reciente es el de la última pregunta: su respuesta en vivo
+  // manda; si aún no llegó, no se muestra la anterior.
+  const live = timeline ? timelineReply(timeline) : null
+  const ask = exchange.ask ?? (timeline?.userMessage ? clip(timeline.userMessage, MAX_EXCHANGE) : null)
+  const reply = live ? clip(live, MAX_EXCHANGE) : timeline && timeline.status === 'running' ? null : exchange.reply
   const approval = approvalOf(input, sessionId, timeline)
   const question = busy ? questionOf(timeline) : null
 

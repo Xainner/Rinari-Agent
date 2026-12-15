@@ -60,6 +60,8 @@ import { updateInProgress, updateLockPath } from './updates/updateLock'
 import { clampToWorkArea, createMainWindow, hardenAppContents, presentWindow } from './window'
 import { ORB_SHORTCUT, createOrbController, type OrbController } from './orb/orbWindow'
 import { registerOrbIpc } from './orb/ipc'
+import { createHandsFrame, type HandsFrame } from './hands/handsFrame'
+import { registerHandsIpc } from './hands/ipc'
 import type { Rect } from './orb/placement'
 import { installSpellMenu } from './native/spellMenu'
 import { buildReviewZip } from './diagnostics/reviewExport'
@@ -243,6 +245,11 @@ const TRUSTED_ORIGIN = DEV_SERVER ? (originOf(DEV_SERVER) ?? APP_ORIGIN) : APP_O
 const registry = new SenderRegistry(TRUSTED_ORIGIN)
 /** La página del orbe: su propio registro, con canales propios y mucho más estrechos. */
 const orbRegistry = new SenderRegistry(TRUSTED_ORIGIN)
+/** La píldora de las manos: otro registro, que solo puede pedir «Detener». */
+const handsRegistry = new SenderRegistry(TRUSTED_ORIGIN)
+/** «Rinari está usando tu PC» (idea-orbe.md §4.5): el marco de cada pantalla y la píldora. */
+let handsFrame: HandsFrame | null = null
+let unregisterHandsIpc: (() => void) | null = null
 const handoff = new HandoffQueue()
 const migration = new MigrationService(defaultMigrationDirectory())
 
@@ -1111,7 +1118,21 @@ function installOrb(): void {
     onVisibilityChanged: () => tray.refresh(),
   })
   unregisterOrbIpc = registerOrbIpc(orbRegistry, orb)
-  const moved = () => orb?.displaysChanged()
+  handsFrame = createHandsFrame({
+    preloadPath: join(__dirname, 'hands-preload.cjs'),
+    url: DEV_SERVER ? new URL('/hands.html', DEV_SERVER).toString() : `${APP_ORIGIN}/hands.html`,
+    harden: (window) => hardenAppContents(window.webContents, [...new Set([APP_ORIGIN, TRUSTED_ORIGIN])]),
+    trust: (id) => handsRegistry.trust(id),
+    revoke: () => handsRegistry.revoke(),
+  })
+  unregisterHandsIpc = registerHandsIpc(handsRegistry, {
+    ready: () => handsFrame?.ready(),
+    stop: () => send(PUSH.handsStop, null),
+  })
+  const moved = () => {
+    orb?.displaysChanged()
+    handsFrame?.displaysChanged()
+  }
   screen.on('display-added', moved)
   screen.on('display-removed', moved)
   screen.on('display-metrics-changed', moved)
@@ -1338,6 +1359,9 @@ function buildServices(): HostServices {
       settings: () => orb?.settings() ?? { shown: true, shortcut: ORB_SHORTCUT, shortcutReady: false },
       setShown: (shown) => orb?.setShown(shown) ?? { shown, shortcut: ORB_SHORTCUT, shortcutReady: false },
     },
+    hands: {
+      publish: (view) => handsFrame?.update(view),
+    },
     app: {
       background: () => requireBackground().settings(),
       setBackground: (patch) => requireBackground().update(patch),
@@ -1506,6 +1530,10 @@ const quitCoordinator = new QuitCoordinator({
     unregisterIpc = null
     unregisterOrbIpc?.()
     unregisterOrbIpc = null
+    handsFrame?.dispose()
+    handsFrame = null
+    unregisterHandsIpc?.()
+    unregisterHandsIpc = null
     if (reason !== 'update') {
       app.quit()
       return

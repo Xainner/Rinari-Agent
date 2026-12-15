@@ -3909,8 +3909,13 @@
       "args": [
         {
           "name": "allowed",
-          "type": "bool",
-          "optional": false
+          "type": "Option<bool>",
+          "optional": true
+        },
+        {
+          "name": "confirm_irreversible",
+          "type": "Option<bool>",
+          "optional": true
         }
       ],
       "returns": "Result<serde_json::Value, CommandError>",
@@ -3920,7 +3925,12 @@
         {
           "key": "allowed",
           "from": "allowed",
-          "optional": false
+          "optional": true
+        },
+        {
+          "key": "confirm_irreversible",
+          "from": "confirm_irreversible",
+          "optional": true
         }
       ],
       "passthrough": null,

@@ -119,3 +119,20 @@ it('las manos en la PC dicen qué abrió, qué hizo con lo que suena y con qué 
   // Un id de la lista no le dice nada al dueño.
   expect(formatTool(tool('desktop.windows', { action: 'focus', window: '102' }), 'es')).toBe('Trajo una ventana al frente')
 })
+
+it('las manos en las apps dicen lo que de verdad hicieron, del resultado del Engine (fase 3)', () => {
+  const done = (name: string, args: Record<string, unknown>, data: Record<string, unknown>, status: ToolTimelineItem['status'] = 'completed') =>
+    ({ ...tool(name, args, status), presentation: { kind: 'tool', data } }) as ToolTimelineItem
+  expect(formatTool(done('desktop.snapshot', {}, { window: 'OUTLOOK', count: 28 }), 'es')).toBe('Miró OUTLOOK')
+  expect(formatTool(tool('desktop.snapshot', {}, 'running'), 'es')).toBe('Mirando la pantalla…')
+  expect(formatTool(done('desktop.click', { ref: 5 }, { did: 'invoke', control: '«Enviar» (button)' }), 'es')).toBe('Hizo clic en «Enviar»')
+  expect(formatTool(done('desktop.click', { ref: 4 }, { did: 'toggle', control: '«Recordarme» (checkbox)' }), 'en')).toBe('Toggled «Recordarme»')
+  expect(formatTool(done('desktop.click', { x: 1, y: 2 }, { did: 'right click', window: 'Paint' }), 'es')).toBe('Hizo clic derecho en Paint')
+  expect(formatTool(done('desktop.type', { ref: 2, text: 'juan@correo.com', submit: true }, { did: 'typed', control: '«Para» (field)', submitted: true }), 'es'))
+    .toBe('Escribió “juan@correo.com” en «Para» y pulsó Intro')
+  expect(formatTool(done('desktop.key', { keys: 'ctrl+s' }, { did: 'pressed', keys: 'ctrl+s' }), 'es')).toBe('Pulsó ctrl+s')
+  expect(formatTool(done('desktop.scroll', { direction: 'down', ref: 6 }, { via: 'control', control: '«Frutas» (list)' }), 'es')).toBe('Se desplazó hacia abajo en «Frutas»')
+  expect(formatTool(done('desktop.clipboard', { action: 'write', text: 'x' }, {}), 'es')).toBe('Copió al portapapeles')
+  expect(formatTool(done('desktop.click', { x: 1, y: 1 }, { reason: 'paused' }, 'failed'), 'es')).toBe('Se detuvo: tocaste el mouse o el teclado')
+  expect(formatTool(done('desktop.type', { ref: 3, text: 'x' }, { reason: 'password' }, 'failed'), 'es')).toBe('Una contraseña la escribes tú')
+})

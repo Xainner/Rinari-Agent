@@ -6,6 +6,7 @@ import { approvalCopy } from '../activity/approvalCopy'
 import { formatTool } from '../activity/formatActivity'
 import type { ApprovalTimelineItem, TurnTimeline } from '../activity/types'
 import type { TerminalOutcome } from '../../stores/boardAttention'
+import { HANDS_TOOLS, pausedByOwner } from '../hands/handsView'
 
 type Translate = (key: I18nKey, vars?: Record<string, string | number>) => string
 
@@ -92,8 +93,10 @@ function approvalOf(input: OrbViewInput, sessionId: string, timeline: TurnTimeli
   const card = timeline?.items.find(
     (item): item is ApprovalTimelineItem => item.type === 'approval' && item.approvalId === pending.approval_id,
   )
-  const title = card ? approvalCopy(card, input.t).title : pending.description || pending.capability
-  return { id: pending.approval_id, title: clip(title, 300), target: pending.target ? clip(pending.target, 300) : null, risk: pending.risk }
+  const copy = card ? approvalCopy(card, input.t) : null
+  const title = copy ? copy.title : pending.description || pending.capability
+  const target = copy ? copy.target : pending.target
+  return { id: pending.approval_id, title: clip(title, 300), target: target ? clip(target, 300) : null, risk: pending.risk }
 }
 
 function questionOf(timeline: TurnTimeline | null): string | null {
@@ -107,8 +110,8 @@ function questionOf(timeline: TurnTimeline | null): string | null {
  * Lo que muestra el orbe, sacado del estado real de Presencia. Nunca dice
  * más de lo que el Engine informó: trabajando es un turno en curso, «tengo
  * algo que decirte» es un resultado sin leer y error es un turno que falló.
- * «Manos» y «En pausa» llegan con computer use (fase 3); escuchando y
- * hablando, con la voz.
+ * «Manos» es una acción en las apps del dueño (fase 3) y «En pausa», que se
+ * detuvo porque él tocó el mouse; escuchando y hablando llegan con la voz.
  */
 export function buildOrbView(input: OrbViewInput): OrbView {
   const { presence, t } = input
@@ -138,8 +141,12 @@ export function buildOrbView(input: OrbViewInput): OrbView {
     pill = t('orb.pill.question')
   } else if (busy) {
     const activity = timeline ? activityState(timeline) : null
-    if (activity?.kind === 'action' && activity.item.type === 'tool') {
-      state = 'working'
+    const lastHands = timeline ? [...timeline.items].reverse().find((item) => item.type === 'tool' && HANDS_TOOLS.has(item.tool)) : undefined
+    if (lastHands?.type === 'tool' && pausedByOwner(lastHands)) {
+      state = 'paused'
+      pill = formatTool(lastHands, input.lang)
+    } else if (activity?.kind === 'action' && activity.item.type === 'tool') {
+      state = HANDS_TOOLS.has(activity.item.tool) ? 'hands' : 'working'
       pill = formatTool(activity.item, input.lang)
     } else if (activity?.kind === 'action' && activity.item.type === 'context') {
       state = 'working'

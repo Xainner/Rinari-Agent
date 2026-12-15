@@ -1896,8 +1896,9 @@ export const engineApi = {
   /** «Permitir que Rinari use esta PC» (`desktop_v1`, plan 0.4.6 §8): abrir, multimedia y ventanas. */
   desktopGet: () =>
     platform().command<{ desktop: DesktopState }>("desktop_get"),
-  desktopSet: (allowed: boolean) =>
-    platform().command<{ desktop: DesktopState }>("desktop_set", { allowed }),
+  /** El interruptor de la PC, la confirmación de lo que no tiene vuelta atrás, o los dos. */
+  desktopSet: (change: { allowed?: boolean; confirm_irreversible?: boolean }) =>
+    platform().command<{ desktop: DesktopState }>("desktop_set", change),
   /** Moverla (E6b, D22): primero la adopta el destino… */
   presenceAdopt: (engine: string, sessionId: string, language: Language) =>
     platform().command<{ presence: PresenceState; previous: SessionSummary | null }>(

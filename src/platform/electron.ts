@@ -12,6 +12,7 @@
 
 import type { AttentionIndicators } from '../../electron/shared/indicators'
 import type { OrbAction, OrbSettings, OrbTranscript, OrbView } from '../../electron/shared/orb'
+import type { HandsView } from '../../electron/shared/hands'
 import type { FlowResult } from '../types/protocol.generated'
 import type {
   ContextMenuItem,
@@ -182,6 +183,10 @@ interface DesktopHostApi {
     setShown(shown: boolean): Promise<OrbSettings>
     onAction(callback: (action: OrbAction) => void): Unsubscribe
   }
+  hands: {
+    publish(view: HandsView): Promise<void>
+    onStop(callback: () => void): Unsubscribe
+  }
 }
 
 declare global {
@@ -330,6 +335,10 @@ export const electronBridge: DesktopBridge = {
     setShown: (shown) => required().orb.setShown(shown),
   },
 
+  hands: {
+    publish: (view) => required().hands.publish(view),
+  },
+
   app: {
     backgroundSettings: () => required().app.background(),
     setBackgroundSettings: (patch) => required().app.setBackground(patch),
@@ -357,6 +366,7 @@ export const electronBridge: DesktopBridge = {
     onMenuAction: (callback) => ready(required().menu.onAction(callback)),
     onOpenRequest: (callback) => ready(required().handoff.onOpenRequest(callback)),
     onOrbAction: (callback) => ready(required().orb.onAction(callback)),
+    onHandsStop: (callback) => ready(required().hands.onStop(callback)),
   },
 
   window: {

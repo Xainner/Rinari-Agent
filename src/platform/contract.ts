@@ -26,6 +26,7 @@ import type { EngineStatus } from './engineStatus'
 import type { Language } from '../types'
 import type { MigrationStatus } from '../../electron/shared/migration'
 import type { OrbAction, OrbSettings, OrbTranscript, OrbView } from '../../electron/shared/orb'
+import type { HandsView } from '../../electron/shared/hands'
 
 export type {
   DesktopCommand,
@@ -252,6 +253,15 @@ export interface DesktopBridge {
     setShown(shown: boolean): Promise<OrbSettings>
   }
 
+  /**
+   * «Rinari está usando tu PC» (idea-orbe.md §4.5): el renderer publica qué
+   * chats usan las manos; el marco y la píldora los dibuja main. «Detener»
+   * vuelve por `events.onHandsStop`.
+   */
+  hands: {
+    publish(view: HandsView): Promise<void>
+  }
+
   app: {
     /** Seguir en la bandeja al cerrar e iniciar con el sistema. */
     backgroundSettings(): Promise<BackgroundSettings>
@@ -292,6 +302,8 @@ export interface DesktopBridge {
     onOpenRequest(callback: (request: OpenRequest) => void): Promise<Unsubscribe>
     /** Lo que el dueño hizo en el orbe: escribir, detener, aprobar, abrir. */
     onOrbAction(callback: (action: OrbAction) => void): Promise<Unsubscribe>
+    /** «Detener» en la píldora de las manos. */
+    onHandsStop(callback: () => void): Promise<Unsubscribe>
   }
 
   window: {

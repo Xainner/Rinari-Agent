@@ -389,14 +389,14 @@ function ActivityRow({ item, onResolveApproval }: { item: Exclude<TimelineItem, 
         {copy.note && <div className="mt-2 text-[12px] text-[var(--warning)]">{copy.note}</div>}
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-[var(--text-subtle)]">
           <span>{t('approval.riskLabel')} <b className="font-semibold text-[var(--warning)]">{copy.risk}</b></span>
-          {item.target && <span className="min-w-0 break-all font-mono">{item.target}</span>}
+          {copy.target && <span className="min-w-0 break-all font-mono">{copy.target}</span>}
         </div>
         {open && (
           <div className="mt-3.5 flex flex-wrap gap-2">
             <ApprovalActions item={item} disabled={resolving} onResolve={onResolveApproval} />
           </div>
         )}
-        {item.status === 'expired' && <ApprovalRetry item={item} step={approvalStep(copy, item)} />}
+        {item.status === 'expired' && <ApprovalRetry item={item} step={approvalStep(copy)} />}
       </div>
     )
   }
@@ -631,8 +631,8 @@ type AgentItem = Extract<TimelineItem, { type: 'agent' }>
  * el final. Nunca mueve la conversación exterior ni otras tarjetas.
  */
 /** El nombre del paso que pedía permiso, como lo dice su tarjeta. */
-function approvalStep(copy: ReturnType<typeof approvalCopy>, item: ApprovalTimelineItem): string {
-  return `${copy.title}${copy.tool ? ` (${copy.tool})` : ''}${item.target ? `: ${item.target}` : ''}`
+function approvalStep(copy: ReturnType<typeof approvalCopy>): string {
+  return `${copy.title}${copy.tool ? ` (${copy.tool})` : ''}${copy.target ? `: ${copy.target}` : ''}`
 }
 
 /**

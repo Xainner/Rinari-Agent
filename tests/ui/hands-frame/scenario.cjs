@@ -15,7 +15,7 @@ const handsWindows = (part) => BrowserWindow.getAllWindows().filter((win) => !wi
 const pill = () => handsWindows('pill')[0] ?? null
 const inPill = (code) => pill().webContents.executeJavaScript(code)
 const view = (patch) => ({ active: true, label: 'Hizo clic en «Enviar»', chats: 1, paused: false, lang: 'es', calm, ...patch })
-const publish = (value) => evaluate(`window.rinariDesktop.hands.publish(${JSON.stringify(value)})`)
+const publish = (value) => evaluate(`window.rinariDesktop.hands.publish(${JSON.stringify(value)}).then(() => true)`)
 
 async function pillShot(name) {
   await delay(500)
@@ -24,7 +24,8 @@ async function pillShot(name) {
 
 scenario(async () => {
   assert.equal(pill(), null, 'nothing until a chat uses the hands')
-  await evaluate(`window.__handsStops = 0; window.rinariDesktop.hands.onStop(() => { window.__handsStops += 1 })`)
+  // The unsubscribe function cannot cross back: the expression ends in `true`.
+  await evaluate(`window.__handsStops = 0; window.rinariDesktop.hands.onStop(() => { window.__handsStops += 1 }); true`)
 
   await publish(view())
   const displays = screen.getAllDisplays()

@@ -38,6 +38,12 @@ export const HANDS_CHANNEL = {
   ready: 'rinari-hands:ready',
   /** «Detener». */
   stop: 'rinari-hands:stop',
+  /**
+   * La píldora deja pasar el mouse hasta que el cursor se queda un momento
+   * sobre ella: los clics de Rinari (instantáneos) llegan a la app de debajo,
+   * y el dueño, que se acerca y se detiene, puede pulsar «Detener».
+   */
+  passthrough: 'rinari-hands:passthrough',
 } as const
 
 export const HANDS_PUSH = {

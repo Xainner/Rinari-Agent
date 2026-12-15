@@ -31,6 +31,7 @@ const api = {
   },
   ready: () => call(HANDS_CHANNEL.ready),
   stop: () => call(HANDS_CHANNEL.stop),
+  passthrough: (through: boolean) => ipcRenderer.send(HANDS_CHANNEL.passthrough, through === true),
 }
 
 export type HandsBridgeApi = typeof api

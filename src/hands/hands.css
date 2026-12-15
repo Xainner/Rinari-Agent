@@ -182,3 +182,11 @@ body::after {
   border-radius: 2px;
   background: currentColor;
 }
+
+/* El cursor se quedó sobre la píldora: ahora recibe clics, y se nota. */
+.hands-stage[data-solid='true'] .hands-pill {
+  box-shadow:
+    0 0 0 1px rgb(196 181 253 / 0.5),
+    0 0 28px -2px rgb(147 88 255 / 0.75),
+    0 14px 30px -14px rgb(0 0 0 / 0.9);
+}

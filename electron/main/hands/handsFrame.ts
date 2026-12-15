@@ -3,9 +3,10 @@
  *
  * - Un marco por pantalla: transparente, sin marco, encima de todo y con el
  *   mouse pasando a través (no estorba ni recibe clics). Nunca toma el foco.
- * - Una píldora arriba al centro de la pantalla principal con «Detener»: la
- *   única parte que recibe clics. Tampoco toma el foco: el dueño puede seguir
- *   escribiendo donde estaba.
+ * - Una píldora arriba al centro de la pantalla principal con «Detener». Deja
+ *   pasar el mouse hasta que el cursor se queda un momento sobre ella: los
+ *   clics de Rinari, instantáneos, llegan a la app de debajo; el dueño, que
+ *   se acerca y se detiene, puede pulsar. Tampoco toma el foco.
  * - Las dos se excluyen de las capturas de pantalla (`setContentProtection`):
  *   cuando ella mira la pantalla, ve las apps, no su propio marco.
  *
@@ -68,6 +69,7 @@ export function createHandsFrame(deps: HandsFrameDeps) {
   let view: HandsView | null = null
   const frames = new Map<number, BrowserWindow>()
   let pill: BrowserWindow | null = null
+  let pillThrough = true
   let idleTimer: ReturnType<typeof setTimeout> | null = null
 
   const alive = (window: BrowserWindow | null | undefined): window is BrowserWindow =>
@@ -114,6 +116,8 @@ export function createHandsFrame(deps: HandsFrameDeps) {
     deps.harden(window)
     window.setAlwaysOnTop(true, 'screen-saver', 1)
     window.setContentProtection(true)
+    pillThrough = true
+    window.setIgnoreMouseEvents(true, { forward: true })
     deps.trust(window.webContents.id)
     window.on('closed', () => {
       deps.revoke()
@@ -180,6 +184,12 @@ export function createHandsFrame(deps: HandsFrameDeps) {
     /** La píldora montó: le toca la vista de ahora. */
     ready(): void {
       if (alive(pill)) push(pill)
+    },
+    /** La píldora deja pasar el mouse, o lo recibe porque el cursor se quedó sobre ella. */
+    passthrough(through: boolean): void {
+      if (!alive(pill) || through === pillThrough) return
+      pillThrough = through
+      pill.setIgnoreMouseEvents(through, { forward: true })
     },
     displaysChanged(): void {
       if (view?.active) syncFrames()

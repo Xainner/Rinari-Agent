@@ -1128,6 +1128,7 @@ function installOrb(): void {
   unregisterHandsIpc = registerHandsIpc(handsRegistry, {
     ready: () => handsFrame?.ready(),
     stop: () => send(PUSH.handsStop, null),
+    passthrough: (through) => handsFrame?.passthrough(through),
   })
   const moved = () => {
     orb?.displaysChanged()

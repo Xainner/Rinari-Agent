@@ -9,6 +9,8 @@ export interface HandsBridge {
   onView(callback: (view: HandsView) => void): () => void
   ready(): Promise<void>
   stop(): Promise<void>
+  /** Deja pasar el mouse (`true`) o lo recibe (`false`). */
+  passthrough(through: boolean): void
 }
 
 declare global {

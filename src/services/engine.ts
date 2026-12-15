@@ -14,7 +14,7 @@ import type {
   MessageOrigin,
   QueuedPromptEntry,
 } from '../types/protocol.generated'
-import type { Checklist, ContinuedLink, FollowupSuggestion, Goal, GoalBudget, PresenceState, ProjectFolderCheck, ConversationSummary, RepoStatus, SessionResume } from '../types/protocol.generated'
+import type { Checklist, ContinuedLink, DesktopState, FollowupSuggestion, Goal, GoalBudget, PresenceState, ProjectFolderCheck, ConversationSummary, RepoStatus, SessionResume } from '../types/protocol.generated'
 
 /** `full-access`: los de Presencia (por defecto); `project`: los que recibe un chat nuevo en ese proyecto. */
 export type PresenceChatPermissions = NonNullable<PresenceState['chat_permissions']>
@@ -1893,6 +1893,11 @@ export const engineApi = {
   /** Con qué permisos trabajan los chats que abre Presencia (`presence_hands_v1`, plan 0.4.6 §9.2). */
   presenceSetChatPermissions: (chatPermissions: PresenceChatPermissions, engine?: string) =>
     platform().command<{ presence: PresenceState }>("presence_set", { chat_permissions: chatPermissions }, engine ? { engine } : undefined),
+  /** «Permitir que Rinari use esta PC» (`desktop_v1`, plan 0.4.6 §8): abrir, multimedia y ventanas. */
+  desktopGet: () =>
+    platform().command<{ desktop: DesktopState }>("desktop_get"),
+  desktopSet: (allowed: boolean) =>
+    platform().command<{ desktop: DesktopState }>("desktop_set", { allowed }),
   /** Moverla (E6b, D22): primero la adopta el destino… */
   presenceAdopt: (engine: string, sessionId: string, language: Language) =>
     platform().command<{ presence: PresenceState; previous: SessionSummary | null }>(

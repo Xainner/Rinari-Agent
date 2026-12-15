@@ -24,6 +24,12 @@ export interface TrayDeps {
   onQuit(): void
   /** Etiquetas en el idioma actual de la interfaz. */
   text(): HostText
+  /**
+   * El orbe de Presencia (idea-orbe.md §3): si hay uno que mostrar u ocultar
+   * y si ahora se ve. Sin Presencia o con el orbe apagado en Ajustes, no sale.
+   */
+  orb?(): { available: boolean; visible: boolean }
+  onToggleOrb?(): void
 }
 
 export interface TrayEntry {
@@ -39,8 +45,12 @@ export function trayMenuEntries(deps: TrayDeps): TrayEntry[] {
     deps.onOpen()
     deps.onAction(id)
   }
+  const orb = deps.orb?.()
   return [
     { label: text.trayOpen, run: deps.onOpen },
+    ...(orb?.available && deps.onToggleOrb
+      ? [{ label: orb.visible ? text.trayOrbHide : text.trayOrbShow, run: deps.onToggleOrb }]
+      : []),
     { label: text.trayMarkAllRead, run: () => deps.onAction('mark-all-read') },
     { label: '', separator: true },
     { label: text.menuSettings, run: action('settings') },

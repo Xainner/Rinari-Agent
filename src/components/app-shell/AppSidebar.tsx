@@ -34,6 +34,7 @@ import {
   Workflow,
   X,
   PackageOpen,
+  Orbit,
 } from 'lucide-react'
 import type { ProjectSummary, SessionSummary } from '../../services/engine'
 import type { PendingApproval } from '../../types'
@@ -66,6 +67,7 @@ import {
 import { Switch } from '../ui/switch'
 import ApplicationMenu, { SidebarFooter } from './ApplicationMenu'
 import SidebarIdentity from './SidebarIdentity'
+import { PresenceOrbMini } from '../../features/presence/PresenceOrb'
 import { RinariAvatar } from '../../features/rinari/RinariAvatar'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ease, useCalmMotion } from '../../lib/motion'
@@ -601,7 +603,8 @@ export function AppSidebar({
           aria-current={presence.active ? 'page' : undefined}
           data-testid="sidebar-presence"
         >
-          <RinariAvatar size={18} />
+          {/* Desde otro chat, su orbe dice cómo está ella; dentro de Presencia ya está en grande. */}
+          {presence.active ? <Orbit size={16} className="sidebar-presence-icon" aria-hidden="true" /> : <PresenceOrbMini />}
           <span className="truncate">{t('presence.sidebar')}</span>
         </button>
       )}

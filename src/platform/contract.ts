@@ -25,6 +25,7 @@ import type { FlowResult } from '../types/protocol.generated'
 import type { EngineStatus } from './engineStatus'
 import type { Language } from '../types'
 import type { MigrationStatus } from '../../electron/shared/migration'
+import type { OrbAction, OrbSettings, OrbTranscript, OrbView } from '../../electron/shared/orb'
 
 export type {
   DesktopCommand,
@@ -237,6 +238,20 @@ export interface DesktopBridge {
     exportReview(request: ReviewExportRequest): Promise<DiagnosticsExportResult>
   }
 
+  /**
+   * El orbe de Presencia en el escritorio (idea-orbe.md §3). El renderer
+   * publica en qué anda ella; lo que el dueño hace en el orbe vuelve por
+   * `events.onOrbAction` y se hace aquí, con la misma lógica que el chat.
+   */
+  orb: {
+    publish(view: OrbView): Promise<void>
+    /** La respuesta del dictado de la burbuja. */
+    transcript(reply: OrbTranscript): Promise<void>
+    /** Ajustes → Presencia: mostrar el orbe y el estado del atajo global. */
+    settings(): Promise<OrbSettings>
+    setShown(shown: boolean): Promise<OrbSettings>
+  }
+
   app: {
     /** Seguir en la bandeja al cerrar e iniciar con el sistema. */
     backgroundSettings(): Promise<BackgroundSettings>
@@ -275,6 +290,8 @@ export interface DesktopBridge {
     onMenuAction(callback: (action: string) => void): Promise<Unsubscribe>
     /** Una segunda instancia entregó un proyecto/sesión. */
     onOpenRequest(callback: (request: OpenRequest) => void): Promise<Unsubscribe>
+    /** Lo que el dueño hizo en el orbe: escribir, detener, aprobar, abrir. */
+    onOrbAction(callback: (action: OrbAction) => void): Promise<Unsubscribe>
   }
 
   window: {

@@ -21,7 +21,7 @@ export interface HomePersona {
 }
 
 /** Un solo shell conserva el composer al pasar de sesión vacía a conversación. */
-export default function HomeWelcome({ sessionId, draftKey: explicitDraftKey, context, engineReady, children, conversationActive = false, transcript, variant = 'home', persona }: {
+export default function HomeWelcome({ sessionId, draftKey: explicitDraftKey, context, engineReady, children, conversationActive = false, transcript, variant = 'home', persona, hero }: {
   sessionId: string
   /**
    * Borrador del composer de una conversación nueva: el de un proyecto o un
@@ -35,6 +35,8 @@ export default function HomeWelcome({ sessionId, draftKey: explicitDraftKey, con
   transcript?: ReactNode
   variant?: HomeWelcomeVariant
   persona?: HomePersona
+  /** Otra presentación de la conversación vacía (Presencia: su orbe), sin sugerencias. */
+  hero?: ReactNode
 }) {
   const { t } = useI18n()
   const draftKey = sessionId || explicitDraftKey || 'draft'
@@ -64,7 +66,7 @@ export default function HomeWelcome({ sessionId, draftKey: explicitDraftKey, con
       className={`conversation-shell ${conversationActive ? 'is-conversation' : 'is-empty'}${pane ? ' variant-pane' : ''}`}
       ref={container}
       data-presentation={conversationActive ? 'conversation' : 'empty'}
-      data-persona={persona ? 'agency' : undefined}
+      data-persona={persona ? 'agency' : hero ? 'presence' : undefined}
     >
       <div className="conversation-content">
         <div className="conversation-visual-slot">
@@ -88,8 +90,10 @@ export default function HomeWelcome({ sessionId, draftKey: explicitDraftKey, con
             exit={{ opacity: 0 }}
             transition={{ duration: reducedMotion ? 0 : 0.18 }}
           >
+            {hero ?? <>
             <div className="home-art" aria-hidden="true"><img src={persona?.art ?? '/brand/home.webp'} alt="" draggable={false} /></div>
             <div className="home-greeting" data-testid={persona ? 'agency-chat-greeting' : undefined}><h1>{persona?.title ?? t('home.title')}</h1><p>{persona?.subtitle ?? t('home.subtitle')}</p></div>
+            </>}
           </motion.div>
         )}
         </AnimatePresence>
@@ -97,7 +101,7 @@ export default function HomeWelcome({ sessionId, draftKey: explicitDraftKey, con
 
         <div key="composer" className="conversation-composer-slot">{children}</div>
 
-        {!conversationActive && showSuggestions && !persona && (
+        {!conversationActive && showSuggestions && !persona && !hero && (
           <motion.section
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -131,7 +135,7 @@ export default function HomeWelcome({ sessionId, draftKey: explicitDraftKey, con
       {!conversationActive && !pane && (
         <footer className="home-footer">
           {!engineReady && <p className="home-unavailable" role="status">{t('home.unavailable')}</p>}
-          {!persona && <p>“Better tools for brighter minds.”</p>}
+          {!persona && !hero && <p>“Better tools for brighter minds.”</p>}
         </footer>
       )}
     </div>

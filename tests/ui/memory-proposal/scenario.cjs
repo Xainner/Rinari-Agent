@@ -26,7 +26,9 @@ async function records() {
 scenario(async () => {
   await useLocalModel()
   const session = (await command('session_create', { chat: true, title: 'Memoria' })).session.id
-  assert.equal((await command('memory_settings_get')).learned_facts, 'ask')
+  // Desde 0.4.6 la memoria arranca en «Automático»: el escenario pasa a «Preguntar» para ver la tarjeta.
+  assert.equal((await command('memory_settings_get')).learned_facts, 'auto')
+  await command('memory_settings_set', { learned_facts: 'ask' })
   await reload()
   await click('.view-switcher button[aria-label="Normal"]')
   await clickText('Memoria', 'aside button', { includes: true })
@@ -58,10 +60,12 @@ scenario(async () => {
   await wait(`Boolean(document.querySelector('[data-testid="memory-remembered"]'))`)
   await wait(text('LISTO DOS'))
   await until(async () => (await records()).includes(SECOND), 'auto mode saves the fact')
+  // Al terminar el turno el aviso queda en una línea, con «Deshacer» a mano.
+  await wait(`Boolean(document.querySelector('[data-testid="memory-remembered"][data-compact]'))`)
   await screenshot('remembered')
   await clickText('Deshacer', '[data-testid="memory-remembered"] button')
   await until(async () => !(await records()).includes(SECOND), 'undo forgets it')
   assert((await records()).includes(FIRST), 'the approved fact stays')
   assert.equal(await evaluate(`document.querySelectorAll('[data-testid="memory-candidate"]').length`), 1)
-  report({ session, passed: ['proposal card waits for approval', 'approved fact is listed in Settings', 'automatic mode saves and undo forgets'] })
+  report({ session, passed: ['proposal card waits for approval', 'approved fact is listed in Settings', 'automatic mode saves, folds to one line and undo forgets'] })
 }, { width: 1400, height: 900 })

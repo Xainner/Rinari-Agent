@@ -170,7 +170,11 @@ describe('Presencia: the bar and the panel say only what is happening', () => {
       <PresencePanel
         waiting={[{ id: 's1', title: 'Login del panel', project: 'gateway' }]}
         working={[]}
+        today={[]}
+        schedules={false}
         onOpen={open}
+        onOpenTarget={() => undefined}
+        onOpenSchedules={() => undefined}
       />,
     )
     expect(screen.getByText('Ningún chat trabaja ahora.')).toBeTruthy()

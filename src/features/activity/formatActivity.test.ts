@@ -102,3 +102,20 @@ it('cada categoría de herramienta tiene el nombre de su grupo en los dos idioma
     expect(en).toHaveProperty([`activity.group.${category}`])
   }
 })
+
+it('las manos en la PC dicen qué abrió, qué hizo con lo que suena y con qué ventana', () => {
+  // Antes salía «Usó desktop.open», también en la píldora del orbe.
+  expect(toolCategory('desktop.open')).toBe('desktop')
+  const url = 'https://www.youtube.com/watch?v=Mmw-PpWhKFg'
+  expect(formatTool(tool('desktop.open', { target: url }, 'running'), 'es')).toBe('Abriendo www.youtube.com…')
+  expect(formatTool(tool('desktop.open', { target: url, app: 'Chrome' }), 'es')).toBe('Abrió www.youtube.com en Chrome')
+  expect(formatTool(tool('desktop.open', { target: 'Spotify' }), 'en')).toBe('Opened Spotify')
+  expect(formatTool(tool('desktop.open', { target: 'C:\\docs\\plan.pdf' }, 'failed'), 'es')).toBe('No pudo abrir plan.pdf')
+  expect(formatTool(tool('desktop.media', { action: 'status' }), 'es')).toBe('Miró qué está sonando')
+  expect(formatTool(tool('desktop.media', { action: 'pause' }), 'en')).toBe('Paused')
+  expect(formatTool(tool('desktop.media', { action: 'volume_up', steps: 5 }), 'es')).toBe('Subió el volumen')
+  expect(formatTool(tool('desktop.windows', { action: 'list' }), 'es')).toBe('Miró tus ventanas')
+  expect(formatTool(tool('desktop.windows', { action: 'close', window: 'Outlook' }), 'es')).toBe('Cerró «Outlook»')
+  // Un id de la lista no le dice nada al dueño.
+  expect(formatTool(tool('desktop.windows', { action: 'focus', window: '102' }), 'es')).toBe('Trajo una ventana al frente')
+})

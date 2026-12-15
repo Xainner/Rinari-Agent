@@ -42,12 +42,15 @@ export default function SingleSessionView({
   onOpenProviders,
   processesOpenSignal,
   persona,
+  presence = false,
 }: {
   onOpenProviders: () => void
   /** Contador que abre el inspector de procesos de la sesión (acción "processes"). */
   processesOpenSignal?: number
   /** El agente de la Agency dueño de esta conversación (su saludo en el chat vacío). */
   persona?: AgencyPersona
+  /** La conversación de Presencia, con su escena (orbe, subtítulos). */
+  presence?: boolean
 }) {
   const { t } = useI18n()
   const commands = useEngineCommands()
@@ -111,6 +114,7 @@ export default function SingleSessionView({
         assistantName={agent?.agentName}
         processesInPanel={data.status?.capabilities.desktop_terminal_v1 === true}
         homePersona={agent}
+        presence={presence}
         homeContext={{
           projectName: project?.name ?? projectRoot ?? project?.root ?? null,
           changedFiles: gitStatus?.status.available ? gitStatus.status.files.length : null,

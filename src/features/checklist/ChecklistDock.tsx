@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { CheckCheck, ChevronUp, X } from 'lucide-react'
 import { useI18n } from '../../i18n'
 import { cn } from '../../lib/utils'
+import { useCalmMotion } from '../../lib/motion'
 import { engineApi } from '../../services/engine'
 import type { Checklist, ChecklistItem } from '../../types/protocol.generated'
 import type { TurnTimeline } from '../activity/types'
@@ -49,6 +50,10 @@ export function ChecklistDock({ sessionId, live = null }: { sessionId: string; l
   const seen = useSeenStatuses(checklist)
   const finishedLive = useFinishedLive(checklist?.state ?? null)
   const settled = useSettledOpen(expanded && Boolean(checklist))
+  // Abierta, la lista va al paso en curso y lo sigue mientras avanza.
+  const inner = useRef<HTMLDivElement>(null)
+  const calm = useCalmMotion()
+  useFollowStep(inner, expanded && Boolean(checklist), checklist ? followedStep(checklist) : null, calm)
   const mode = live ? 'live' : 'list'
   const swapped = useSwapped(checklist || live ? mode : null)
   if (!checklist && !live) return null
@@ -108,7 +113,7 @@ export function ChecklistDock({ sessionId, live = null }: { sessionId: string; l
       {/* The list opens above its bar: the composer stays where it is. */}
       {checklist && (
         <div id={bodyId} className="checklist-body" data-open={expanded || undefined} data-settled={settled || undefined} inert={!expanded || undefined}>
-          <div className="checklist-body-inner">
+          <div ref={inner} className="checklist-body-inner">
             {checklist.explanation && <p className="checklist-note">{checklist.explanation}</p>}
             <ol className="checklist-items">
               {checklist.items.map((item) => (
@@ -151,7 +156,7 @@ export function ChecklistDock({ sessionId, live = null }: { sessionId: string; l
 function ChecklistRow({ item, working, arrived, justDone }: { item: ChecklistItem; working: boolean; arrived: boolean; justDone: boolean }) {
   const { t } = useI18n()
   return (
-    <li className={cn('checklist-item', arrived && 'is-new', justDone && 'just-done')} data-status={item.status}>
+    <li className={cn('checklist-item', arrived && 'is-new', justDone && 'just-done')} data-status={item.status} data-item-id={item.id}>
       <StatusMark status={item.status} working={working} />
       <span className="checklist-item-text">
         <span className="sr-only">{t(`checklist.status.${item.status}`)}: </span>
@@ -266,4 +271,85 @@ function useSettledOpen(expanded: boolean): boolean {
     return () => window.clearTimeout(timer)
   }, [expanded])
   return settled
+}
+
+/**
+ * El paso al que mira la lista: el que está en curso, uno bloqueado, el
+ * siguiente pendiente o, con todo hecho, el último.
+ */
+export function followedStep(checklist: Checklist): string | null {
+  const items = checklist.items
+  return (items.find((item) => item.status === 'in_progress')
+    ?? items.find((item) => item.status === 'blocked')
+    ?? items.find((item) => item.status === 'pending')
+    ?? items.at(-1))?.id ?? null
+}
+
+/**
+ * Dónde dejar el scroll para que se vea el paso: con el anterior encima como
+ * contexto. Si ya se ve entero (y no es la primera vez), no se mueve.
+ */
+export function stepScrollTop({ rowTop, rowHeight, scrollTop, viewHeight, first }: {
+  /** Arriba de la fila dentro del contenido que se desplaza. */
+  rowTop: number
+  rowHeight: number
+  scrollTop: number
+  viewHeight: number
+  first: boolean
+}): number | null {
+  const visible = rowTop >= scrollTop && rowTop + rowHeight <= scrollTop + viewHeight
+  if (visible && !first) return null
+  return Math.max(0, Math.round(rowTop - rowHeight * 1.25))
+}
+
+/**
+ * Con muchos pasos (0.4.6): al abrirla, la lista va al paso en curso en vez
+ * de quedarse en los primeros, ya hechos, y mientras está abierta lo sigue
+ * cuando cambia. Si el dueño la mueve para leer, deja de seguirlo hasta que
+ * la cierre y la vuelva a abrir.
+ */
+function useFollowStep(inner: RefObject<HTMLDivElement | null>, open: boolean, stepId: string | null, calm: boolean) {
+  const moved = useRef(false)
+  const placed = useRef(false)
+
+  useEffect(() => {
+    const element = inner.current
+    if (!open || !element) {
+      moved.current = false
+      placed.current = false
+      return
+    }
+    const mark = () => { moved.current = true }
+    const keys = (event: KeyboardEvent) => { if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) moved.current = true }
+    element.addEventListener('wheel', mark, { passive: true })
+    element.addEventListener('touchmove', mark, { passive: true })
+    element.addEventListener('keydown', keys)
+    return () => {
+      element.removeEventListener('wheel', mark)
+      element.removeEventListener('touchmove', mark)
+      element.removeEventListener('keydown', keys)
+    }
+  }, [inner, open])
+
+  // Antes de pintar: al abrirse ya está en su sitio, sin un salto desde arriba.
+  useLayoutEffect(() => {
+    const element = inner.current
+    if (!open || !element || !stepId || moved.current) return
+    const row = [...element.querySelectorAll<HTMLElement>('[data-item-id]')].find((node) => node.dataset.itemId === stepId)
+    if (!row) return
+    const view = element.getBoundingClientRect()
+    const box = row.getBoundingClientRect()
+    const first = !placed.current
+    const top = stepScrollTop({
+      rowTop: box.top - view.top + element.scrollTop,
+      rowHeight: box.height,
+      scrollTop: element.scrollTop,
+      viewHeight: element.clientHeight,
+      first,
+    })
+    placed.current = true
+    if (top === null || top === element.scrollTop) return
+    if (first || calm || typeof element.scrollTo !== 'function') element.scrollTop = top
+    else element.scrollTo({ top, behavior: 'smooth' })
+  }, [inner, open, stepId, calm])
 }

@@ -1,6 +1,6 @@
 import { Check, ChevronRight, CircleAlert, CircleDashed, Copy, CornerDownLeft, Stethoscope, StickyNote, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
-import { memo, useEffect, useState, type ReactNode } from 'react'
+import { memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { hasTranslation, useI18n, type I18nKey } from '../../i18n'
 import { commandMessage, engineApi, errorText } from '../../services/engine'
 import { copyText } from '../../lib/clipboard'
@@ -17,6 +17,8 @@ import { useOptionalEngineCommands } from '../engine/EngineContext'
 import { useCalmMotion } from '../../lib/motion'
 import { ReturnPill, useReturnMark } from './ReturnMark'
 import { useFollowupStore } from '../followups/followupStore'
+import { PresenceRowContext } from '../presence/presenceRow'
+import { isSpokenText } from '../presence/SpokenText'
 
 export interface TurnResultProps {
   timeline: TurnTimeline
@@ -158,9 +160,14 @@ function TurnResult({ timeline, planActions, provisional }: TurnResultProps) {
   const failed = timeline.status === 'failed'
   const cut = terminal && timeline.cut === true
   const commands = useOptionalEngineCommands()
+  // Presencia: lo que dice ella en el intercambio de ahora sale como subtítulo,
+  // palabra a palabra solo si llegó mientras mirabas (no al volver al chat).
+  const place = useContext(PresenceRowContext)
+  const liveAtMount = useRef(!terminal)
+  const spoken = place === 'now' && final?.type === 'model' && timeline.mode !== 'plan' && !provisional && isSpokenText(final.content)
   if (!final && changeSets.length === 0 && !failed && !cut) return null
   return (
-    <div ref={ref} data-testid="turn-result" data-turn-id={timeline.turnId} data-status={timeline.status} data-return={back.state ?? undefined} className="turn-result space-y-3">
+    <div ref={ref} data-testid="turn-result" data-turn-id={timeline.turnId} data-status={timeline.status} data-return={back.state ?? undefined} data-spoken={spoken ? '' : undefined} className="turn-result space-y-3">
       {back.state && <ReturnPill outcome={back.outcome} completedAt={back.completedAt} />}
       {provisional && terminal && <p className="text-xs text-[var(--warning)]">{t('activity.partialText')}</p>}
       {final?.type === 'model' && (timeline.mode === 'plan' && !provisional
@@ -175,6 +182,7 @@ function TurnResult({ timeline, planActions, provisional }: TurnResultProps) {
             onFork={!provisional && terminal && commands?.forkSession && timeline.sessionId
               ? () => commands.forkSession(timeline.sessionId!, timeline.turnId)
               : undefined}
+            spoken={spoken ? { animate: liveAtMount.current } : undefined}
           />
           {!provisional && final.left && final.left.length > 0 && <LeftList items={final.left} sessionId={timeline.sessionId} turnId={timeline.turnId} />}
         </>)}

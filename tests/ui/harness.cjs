@@ -15,13 +15,20 @@
 // real) salvo donde una prueba pide expresamente un `click()` del DOM.
 const { app, BrowserWindow, Menu, screen } = require('electron')
 const { join } = require('node:path')
-const { writeFileSync } = require('node:fs')
+const { existsSync, mkdirSync, writeFileSync } = require('node:fs')
 
 const name = process.env.RINARI_UI_NAME
 const data = process.env.RINARI_UI_DATA
 const output = process.env.RINARI_UI_OUTPUT
 if (!name || !data || !output) throw new Error('Arranca las pruebas con `npm run ui:e2e -- <escenario>`.')
 app.setPath('userData', join(data, 'profile'))
+// El orbe de Presencia es una ventana siempre encima: en los escenarios que no
+// lo prueban taparía clics y capturas, y su atajo global quedaría tomado.
+const orbSettings = join(data, 'profile', 'orb.json')
+if (!name.startsWith('orb') && !existsSync(orbSettings)) {
+  mkdirSync(join(data, 'profile'), { recursive: true })
+  writeFileSync(orbSettings, JSON.stringify({ shown: false, spots: {}, display: null }))
+}
 // `RINARI_UI_REDUCED_MOTION=1` reproduce un runner con las animaciones del
 // sistema apagadas (prefers-reduced-motion), como el de la CI.
 if (process.env.RINARI_UI_REDUCED_MOTION === '1') app.commandLine.appendSwitch('force-prefers-reduced-motion')

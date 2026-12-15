@@ -8,6 +8,7 @@ import { Switch } from '../../components/ui/switch'
 import type { PresenceChatPermissions } from '../../services/engine'
 import { usePresenceStore } from '../../stores/presence'
 import { environmentLabel, useEnvironments } from '../../stores/environments'
+import OrbSettingRow from '../orb/OrbSettingRow'
 
 /**
  * Ajustes → Presencia: encender o apagar la conversación continua con Rinari.
@@ -82,6 +83,7 @@ export default function PresenceSettings() {
             />
           }
         />
+        <OrbSettingRow presenceOn={enabled} />
         {several && <p className="text-xs text-[var(--text-muted)]" data-testid="presence-lives-in">{t('presence.settings.livesIn', { name: home })}</p>}
         <p className="text-xs text-[var(--text-subtle)]">{t('presence.settings.access')}</p>
       </Section>

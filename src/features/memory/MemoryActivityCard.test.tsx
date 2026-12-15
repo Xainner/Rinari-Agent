@@ -157,3 +157,51 @@ describe('«Recordado» dice dónde quedó y deja moverlo (#75)', () => {
     expect(screen.getByTestId('memory-remembered-place').textContent).toBe('Chat')
   })
 })
+
+describe('al terminar el turno, «Recordé» queda en una línea (15-dic)', () => {
+  const card = (live: boolean) => <I18nProvider lang="es"><MemoryActivityCard item={rememberedItem} live={live} /></I18nProvider>
+
+  it('una conversación reabierta lo muestra en una línea, con Deshacer, y se despliega con un clic', async () => {
+    render(card(false))
+    const line = screen.getByTestId('memory-remembered')
+    expect(line.hasAttribute('data-compact')).toBe(true)
+    // Al reabrir no se anima nada.
+    expect(line.hasAttribute('data-settling')).toBe(false)
+    expect(line.textContent).toContain('Recordé')
+    expect(line.textContent).toContain('Responde en español')
+    expect(line.textContent).toContain('Guardado')
+    expect(line.textContent).not.toContain('Recordé esto')
+    expect(within(line).getByRole('button', { name: 'Deshacer' })).toBeTruthy()
+    expect(screen.queryByTestId('memory-remembered-move')).toBeNull()
+    await userEvent.click(within(line).getByRole('button', { name: /Recordé/ }))
+    const open = screen.getByTestId('memory-remembered')
+    expect(open.hasAttribute('data-compact')).toBe(false)
+    expect(open.textContent).toContain('Recordé esto')
+    await userEvent.click(screen.getByRole('button', { name: 'Plegar' }))
+    expect(screen.getByTestId('memory-remembered').hasAttribute('data-compact')).toBe(true)
+  })
+
+  it('entero mientras Rinari trabaja; se pliega al terminar el turno', () => {
+    const { rerender } = render(card(true))
+    expect(screen.getByTestId('memory-remembered').hasAttribute('data-compact')).toBe(false)
+    expect(screen.queryByRole('button', { name: 'Plegar' })).toBeNull()
+    rerender(card(false))
+    const line = screen.getByTestId('memory-remembered')
+    expect(line.hasAttribute('data-compact')).toBe(true)
+    // Se vio pasar: entra con su fundido.
+    expect(line.hasAttribute('data-settling')).toBe(true)
+  })
+
+  it('olvidado desde la línea, lo dice tachado y sin Deshacer', async () => {
+    bridge.mockCommand('memory_get', (args) => ({ scope: 'user', record: { id: args.id, topic: 'Idioma', text: 'Responde en español', kind: 'preference', scope: 'user', revision: 2 } }))
+    bridge.mockCommand('memory_forget', (args) => ({ scope: 'user', id: args.id, forgotten: true }))
+    render(card(false))
+    await userEvent.click(screen.getByRole('button', { name: 'Deshacer' }))
+    await waitFor(() => expect(screen.getByTestId('memory-remembered').getAttribute('data-status')).toBe('forgotten'))
+    const line = screen.getByTestId('memory-remembered')
+    expect(line.hasAttribute('data-compact')).toBe(true)
+    expect(line.textContent).toContain('Olvidé')
+    expect(line.textContent).toContain('Olvidado')
+    expect(screen.queryByRole('button', { name: 'Deshacer' })).toBeNull()
+  })
+})

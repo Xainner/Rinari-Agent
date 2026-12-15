@@ -21,6 +21,7 @@ export type ToolCategory =
   | 'command'
   | 'verify'
   | 'browser'
+  | 'desktop'
   | 'web'
   | 'skill'
   | 'memory'
@@ -69,6 +70,8 @@ const FAMILY: Record<string, ToolCategory> = {
   pty: 'command',
   verify: 'verify',
   browser: 'browser',
+  // Las manos de Rinari en la PC del dueño (plan 0.4.6 §8, nivel 1).
+  desktop: 'desktop',
   web: 'web',
   http: 'web',
   skills: 'skill',
@@ -134,6 +137,65 @@ function waitLabel(args: Record<string, unknown>, status: ToolTimelineItem['stat
   return es ? `Esperó ${what}` : `Waited for ${what}`
 }
 
+type Pair = [es: string, en: string]
+
+/** `desktop.media`: lo que pidió, con el verbo de cada acción. */
+const MEDIA: Record<string, Pair> = {
+  status: ['Miró qué está sonando', 'Checked what is playing'],
+  play: ['Le dio play', 'Pressed play'],
+  pause: ['Pausó', 'Paused'],
+  play_pause: ['Apretó play/pausa', 'Pressed play/pause'],
+  next: ['Pasó a la siguiente', 'Skipped to the next one'],
+  previous: ['Volvió a la anterior', 'Went back to the previous one'],
+  volume_up: ['Subió el volumen', 'Turned the volume up'],
+  volume_down: ['Bajó el volumen', 'Turned the volume down'],
+  mute: ['Silenció o devolvió el sonido', 'Muted or unmuted'],
+}
+
+/** `desktop.windows`: [con ventana, sin ella]. */
+const WINDOW_ACTION: Record<string, [Pair, Pair]> = {
+  focus: [['Trajo al frente', 'Brought to the front'], ['Trajo una ventana al frente', 'Brought a window to the front']],
+  minimize: [['Minimizó', 'Minimized'], ['Minimizó una ventana', 'Minimized a window']],
+  maximize: [['Maximizó', 'Maximized'], ['Maximizó una ventana', 'Maximized a window']],
+  restore: [['Restauró', 'Restored'], ['Restauró una ventana', 'Restored a window']],
+  close: [['Cerró', 'Closed'], ['Cerró una ventana', 'Closed a window']],
+}
+
+/**
+ * Lo que Rinari hizo en la PC: qué abrió (la app, la página o el archivo, y
+ * con qué app), qué hizo con lo que suena y con qué ventana. Antes salía
+ * «Usó desktop.open», también en la píldora del orbe.
+ */
+function desktopLabel(item: ToolTimelineItem, args: Record<string, unknown>, es: boolean): string {
+  const pick = ([spanish, english]: Pair) => (es ? spanish : english)
+  const failed = item.status === 'failed' || item.status === 'cancelled'
+  if (item.tool === 'desktop.open') {
+    const raw = typeof args.target === 'string' ? args.target.trim() : ''
+    const what = host(raw) || basename(raw) || raw
+    const app = typeof args.app === 'string' && args.app.trim() ? args.app.trim() : ''
+    if (failed) return what ? (es ? `No pudo abrir ${what}` : `Could not open ${what}`) : pick(['No pudo abrir lo que pidió', 'Could not open it'])
+    const running = item.status !== 'completed'
+    if (!what) return running ? pick(['Abriendo en tu PC…', 'Opening on your PC…']) : pick(['Abrió algo en tu PC', 'Opened something on your PC'])
+    if (app) return running ? (es ? `Abriendo ${what} en ${app}…` : `Opening ${what} in ${app}…`) : (es ? `Abrió ${what} en ${app}` : `Opened ${what} in ${app}`)
+    return running ? (es ? `Abriendo ${what}…` : `Opening ${what}…`) : (es ? `Abrió ${what}` : `Opened ${what}`)
+  }
+  if (item.tool === 'desktop.media') {
+    const label = MEDIA[typeof args.action === 'string' ? args.action : '']
+    if (failed) return pick(['No pudo manejar lo que suena', 'Could not control the media'])
+    return label ? pick(label) : pick(['Manejó lo que suena', 'Controlled the media'])
+  }
+  if (item.tool === 'desktop.windows') {
+    const action = typeof args.action === 'string' ? args.action : 'list'
+    if (action === 'list') return pick(['Miró tus ventanas', 'Looked at your windows'])
+    const pair = WINDOW_ACTION[action]
+    const window = typeof args.window === 'string' && !/^\d+$/.test(args.window.trim()) ? args.window.trim() : ''
+    if (failed) return pick(['No pudo manejar la ventana', 'Could not handle the window'])
+    if (!pair) return pick(['Manejó una ventana', 'Handled a window'])
+    return window ? `${pick(pair[0])} «${window}»` : pick(pair[1])
+  }
+  return pick(['Usó tu PC', 'Used your PC'])
+}
+
 function basename(value: unknown): string {
   const text = typeof value === 'string' ? value : ''
   return text.split(/[\\/]/).filter(Boolean).at(-1) ?? text
@@ -148,7 +210,6 @@ function host(value: unknown): string {
   }
 }
 
-type Pair = [es: string, en: string]
 
 const AGENT: Record<string, Pair> = {
   spawn: ['Lanzó un subagente', 'Started a subagent'],
@@ -243,6 +304,8 @@ export function formatTool(item: ToolTimelineItem, lang: Language): string {
       if (BROWSER_LOOK.has(item.tool)) return pick(['Miró la página', 'Looked at the page'])
       if (BROWSER_ACT.has(item.tool)) return pick(['Interactuó con la página', 'Interacted with the page'])
       return pick(['Usó el navegador', 'Used the browser'])
+    case 'desktop':
+      return desktopLabel(item, args, es)
     case 'web':
       if (item.tool === 'web.search') return query ? (es ? `Buscó en la web “${query}”` : `Searched the web for “${query}”`) : pick(['Buscó en la web', 'Searched the web'])
       return site ? (es ? `Leyó ${site}` : `Read ${site}`) : pick(['Consultó la web', 'Used the web'])

@@ -66,6 +66,12 @@ export const CHANNEL = {
   appRelaunch: 'rinari:app.relaunch',
   appStableReturnPreview: 'rinari:app.stableReturn.preview',
   appStableReturnApply: 'rinari:app.stableReturn.apply',
+  /** El orbe (idea-orbe.md §3): el renderer publica en qué anda Presencia y responde al dictado. */
+  orbPublish: 'rinari:orb.publish',
+  orbTranscript: 'rinari:orb.transcript',
+  /** Ajustes → Presencia → «Mostrar el orbe en el escritorio» y el atajo global. */
+  orbSettingsGet: 'rinari:orb.settings.get',
+  orbSettingsSetShown: 'rinari:orb.settings.setShown',
   contextMenuShow: 'rinari:contextMenu.show',
   notificationsSupport: 'rinari:notifications.support',
   notificationsSend: 'rinari:notifications.send',
@@ -136,6 +142,8 @@ export const PUSH = {
   updateState: 'rinari:push.updateState',
   /** «Usar este equipo desde fuera»: estado de la conexión, ventanas y registro (E3). */
   outsideChanged: 'rinari:push.outside',
+  /** Lo que el dueño hizo en el orbe (escribir, detener, aprobar): lo hace el renderer. */
+  orbAction: 'rinari:push.orbAction',
 } as const
 
 export type RequestChannel = (typeof CHANNEL)[keyof typeof CHANNEL]

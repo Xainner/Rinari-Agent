@@ -9,6 +9,7 @@ import { useI18n } from '../../i18n'
 import { Section } from '../../components/settings/parts'
 import SavedGrants from './SavedGrants'
 import NewDestinationsSwitch from './NewDestinationsSwitch'
+import DesktopSwitch from './DesktopSwitch'
 import { SearchField } from '../../components/ui/SearchField'
 
 /**
@@ -63,6 +64,8 @@ export default function ToolsView() {
           <p className="text-xs text-[var(--text-subtle)]">{note}</p>
         )}
       </Section>
+
+      <DesktopSwitch />
 
       <NewDestinationsSwitch />
 

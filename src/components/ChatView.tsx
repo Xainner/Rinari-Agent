@@ -33,6 +33,8 @@ import { useGoalStore } from '../features/goal/goalStore'
 import { ChildDecisions, OpenedSessions, childrenByTurn, useSessionChildren } from '../features/children/ChildrenDock'
 import { StickyNote } from '../features/followups/StickyNote'
 import { useStableCallback } from '../lib/stableCallback'
+import { PresenceHero, PresenceOrb } from '../features/presence/PresenceOrb'
+import { PresenceRowContext, type PresenceRowPlace } from '../features/presence/presenceRow'
 
 const NO_CHILDREN: never[] = []
 
@@ -113,6 +115,11 @@ interface ChatViewProps {
   /** Una conversación vacía de un agente de la Agency: su arte y su saludo en vez de los de Rinari. */
   homePersona?: HomePersona
   /**
+   * La conversación de Presencia: su orbe va justo antes del intercambio de
+   * ahora, lo que dice ella sale como subtítulo y lo anterior se aleja.
+   */
+  presence?: boolean
+  /**
    * Abre la superficie de cambios de la sesión para un turno con changeset
    * (acción de la fila de metadatos). El contenido del turno nunca se
    * duplica: Normal y Boards comparten `TurnResult`/`TurnMeta`.
@@ -169,6 +176,7 @@ function ChatView({
   composerAcceptsGlobalFocus = true,
   homeVariant = 'home',
   homePersona,
+  presence = false,
   onReviewChanges: onReviewChangesProp,
   composerDraftKey,
   draftProject: draftProjectProp,
@@ -218,6 +226,15 @@ function ChatView({
     () => buildChatStream(messages, timelines, sessionId, reports),
     [messages, timelines, sessionId, reports],
   )
+  // Presencia: desde el último turno (o el último mensaje tuyo) es «ahora».
+  const presenceNow = useMemo(() => {
+    if (!presence) return -1
+    for (let index = stream.length - 1; index >= 0; index -= 1) {
+      const row = stream[index]
+      if (row.kind === 'timeline' || (row.kind === 'message' && row.message.role === 'user')) return index
+    }
+    return -1
+  }, [presence, stream])
   const sessionChildren = useSessionChildren(sessionId)
   const openedByTurn = useMemo(
     () => childrenByTurn(
@@ -703,20 +720,25 @@ function ChatView({
 
   return (
     <ActivityImageProvider key={sessionId}><ChatFileDropZone draftKey={sessionId || composerDraftKey || 'draft'} enabled={presentation === 'empty' || presentation === 'conversation'}>
-    <HomeWelcome key={sessionId} sessionId={sessionId} draftKey={composerDraftKey} context={homeContext} engineReady={engineReady} conversationActive={presentation !== 'empty'} variant={homeVariant} persona={homePersona} transcript={presentation === 'conversation' ? (
+    <HomeWelcome key={sessionId} sessionId={sessionId} draftKey={composerDraftKey} context={homeContext} engineReady={engineReady} conversationActive={presentation !== 'empty'} variant={homeVariant} persona={homePersona} hero={presence ? <PresenceHero /> : undefined} transcript={presentation === 'conversation' ? (
         <div key={sessionId + ':ready'} className="conversation-enter flex min-h-full flex-col">
-          <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto" onScroll={handleScroll} onWheel={userScrolls} onTouchStart={userScrolls} onPointerDown={pointerDown} onKeyDown={userScrolls}>
+          <div ref={scrollRef} className={`min-h-0 flex-1 overflow-y-auto${presence ? ' presence-scroll' : ''}`} onScroll={handleScroll} onWheel={userScrolls} onTouchStart={userScrolls} onPointerDown={pointerDown} onKeyDown={userScrolls}>
             {historyNote?.hasMore && (
               <div ref={earlierRef}><LoadEarlier total={historyNote.total} onLoad={onLoadEarlier} /></div>
             )}
             <div ref={contentRef}>
             <ActivityLayoutContext.Provider value={activityLayout}>
             <Virtualizer ref={virtRef} scrollRef={scrollRef} data={stream} bufferSize={800} startMargin={startMargin}>
-              {(row, index) => (
+              {(row, index) => {
+                const place: PresenceRowPlace = presenceNow < 0 ? null : index >= presenceNow ? 'now' : 'past'
+                return (
                 <div
                   key={row.id}
+                  data-presence-row={place ?? undefined}
                   className={`mx-auto max-w-3xl px-4 ${index === 0 ? 'pt-6' : 'pt-3'} pb-3`}
                 >
+                  {place && index === presenceNow && <PresenceOrb first={index === 0} />}
+                  <PresenceRowContext.Provider value={place}>
                   <FileTurnContext.Provider value={row.kind === 'timeline' ? row.timeline.turnId : row.kind === 'message' ? row.message.turnId : undefined}>
                   {row.kind === 'report' ? (
                     <UsageReportCard report={row.report} sessionId={sessionId} />
@@ -731,8 +753,10 @@ function ChatView({
                     />
                   ) : <MessageBubble message={row.message} />}
                   </FileTurnContext.Provider>
+                  </PresenceRowContext.Provider>
                 </div>
-              )}
+                )
+              }}
             </Virtualizer>
             </ActivityLayoutContext.Provider>
             </div>

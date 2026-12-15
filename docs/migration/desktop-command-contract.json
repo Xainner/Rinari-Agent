@@ -3893,6 +3893,40 @@
       "host_effects": []
     },
     {
+      "command": "desktop_get",
+      "module": "desktop",
+      "args": [],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "desktop.get",
+      "engine_params": [],
+      "passthrough": null,
+      "host_effects": []
+    },
+    {
+      "command": "desktop_set",
+      "module": "desktop",
+      "args": [
+        {
+          "name": "allowed",
+          "type": "bool",
+          "optional": false
+        }
+      ],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "desktop.set",
+      "engine_params": [
+        {
+          "key": "allowed",
+          "from": "allowed",
+          "optional": false
+        }
+      ],
+      "passthrough": null,
+      "host_effects": []
+    },
+    {
       "command": "mcp_list",
       "module": "ecosystem",
       "args": [],

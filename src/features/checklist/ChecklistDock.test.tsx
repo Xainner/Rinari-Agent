@@ -7,6 +7,7 @@ import { engineApi } from '../../services/engine'
 import type { Checklist, ChecklistItem } from '../../types/protocol.generated'
 import { ComposerStatus } from '../activity/ComposerStatus'
 import { applyChecklistEvent, useChecklistStore } from './checklistStore'
+import { followedStep, stepScrollTop } from './ChecklistDock'
 
 function list(state: Checklist['state'], items: ChecklistItem[], revision = 1): Checklist {
   const counts = { pending: 0, in_progress: 0, completed: 0, blocked: 0, total: items.length }
@@ -64,6 +65,58 @@ describe('ChecklistDock', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('a long list opens at the step in progress and follows it, until the owner scrolls (0.4.6)', () => {
+    // jsdom has no layout: 28 px rows inside a 100 px view.
+    const ROW = 28
+    const rect = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 0, width: 0, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
+    const box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const inner = this.closest('.checklist-body-inner') as HTMLElement | null
+      if (this.classList.contains('checklist-body-inner')) return rect(0, 100)
+      const id = this.dataset.itemId
+      if (inner && id) return rect(Number(id.slice(1)) * ROW - inner.scrollTop, ROW)
+      return rect(0, 0)
+    })
+    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(100)
+    try {
+      const many = (current: number, revision: number) => list('active', Array.from({ length: 20 }, (_, i) => ({
+        id: `s${i}`, content: `Paso ${i + 1}`, status: i < current ? 'completed' : i === current ? 'in_progress' : 'pending',
+      }) as ChecklistItem), revision)
+      useChecklistStore.getState().apply('s1', many(12, 1), false)
+      mount()
+      const inner = document.querySelector('.checklist-body-inner') as HTMLElement
+      expect(inner.scrollTop).toBe(0)
+      act(() => useChecklistStore.getState().setExpanded('s1', true))
+      // Step 13 in view, with the one before it above as context.
+      expect(inner.scrollTop).toBe(12 * ROW - 35)
+      act(() => applyChecklistEvent({ session_id: 's1', checklist: many(16, 2) }))
+      expect(inner.scrollTop).toBe(16 * ROW - 35)
+      // The owner scrolls up to read: the list stays where he left it.
+      act(() => { inner.scrollTop = 40; inner.dispatchEvent(new WheelEvent('wheel', { deltaY: -120 })) })
+      act(() => applyChecklistEvent({ session_id: 's1', checklist: many(18, 3) }))
+      expect(inner.scrollTop).toBe(40)
+      // Closed and opened again, it goes back to the step in progress.
+      act(() => useChecklistStore.getState().setExpanded('s1', false))
+      act(() => useChecklistStore.getState().setExpanded('s1', true))
+      expect(inner.scrollTop).toBe(18 * ROW - 35)
+    } finally {
+      box.mockRestore()
+      height.mockRestore()
+    }
+  })
+
+  it('the followed step: in progress, then blocked, then pending, else the last', () => {
+    expect(followedStep(list('active', steps('completed', 'in_progress', 'blocked')))).toBe('s2')
+    expect(followedStep(list('open', steps('completed', 'blocked', 'pending')))).toBe('s2')
+    expect(followedStep(list('open', steps('completed', 'pending', 'pending')))).toBe('s2')
+    expect(followedStep(list('completed', steps('completed', 'completed')))).toBe('s2')
+    expect(followedStep(list('active', []))).toBeNull()
+    // Already in full view: no move, except the first time it opens.
+    expect(stepScrollTop({ rowTop: 56, rowHeight: 28, scrollTop: 0, viewHeight: 100, first: false })).toBeNull()
+    expect(stepScrollTop({ rowTop: 56, rowHeight: 28, scrollTop: 0, viewHeight: 100, first: true })).toBe(21)
+    expect(stepScrollTop({ rowTop: 10, rowHeight: 28, scrollTop: 0, viewHeight: 100, first: true })).toBe(0)
+    expect(stepScrollTop({ rowTop: 300, rowHeight: 28, scrollTop: 0, viewHeight: 100, first: false })).toBe(265)
   })
 
   it('#6: one step left is singular, two are plural, also when interrupted', async () => {

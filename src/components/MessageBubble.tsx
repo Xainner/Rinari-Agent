@@ -16,6 +16,7 @@ import { RinariAvatar } from '../features/rinari/RinariAvatar'
 import { useOptionalEngineCommands, useOptionalEngineData } from '../features/engine/EngineContext'
 import { useChildrenStore } from '../features/children/childrenStore'
 import { scheduleTaskName } from '../features/schedules/scheduleModel'
+import { SpokenText } from '../features/presence/SpokenText'
 
 /** An audio or a video the owner sent (#57): a chip that opens its player in the bubble. */
 function PlayableAttachment({ attachment }: { attachment: NonNullable<ChatMessage['attachments']>[number] }) {
@@ -113,9 +114,11 @@ interface MessageBubbleProps {
   copyContent?: string
   /** «Bifurcar»: sigue en una copia de la conversación hasta esta respuesta (0.4.6). */
   onFork?: () => void
+  /** En la escena de Presencia, una respuesta corta se dice como subtítulo. */
+  spoken?: { animate: boolean }
 }
 
-function MessageBubble({ message, copyContent, onFork }: MessageBubbleProps) {
+function MessageBubble({ message, copyContent, onFork, spoken }: MessageBubbleProps) {
   const { t } = useI18n()
   const [copied, setCopied] = useState(false)
   const [forking, setForking] = useState(false)
@@ -243,7 +246,7 @@ function MessageBubble({ message, copyContent, onFork }: MessageBubbleProps) {
 
   return (
     <div className="group relative">
-      <Markdown>{message.content || '…'}</Markdown>
+      {spoken ? <SpokenText text={message.content} animate={spoken.animate} /> : <Markdown>{message.content || '…'}</Markdown>}
       <button
         type="button"
         onClick={copy}

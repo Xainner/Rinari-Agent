@@ -40,11 +40,20 @@ scenario(async () => {
   await wait(has('[data-testid="presence-stage"]'))
   await wait(`document.querySelector('[data-testid="sidebar-presence"]')?.getAttribute('aria-current') === 'page'`)
   assert.equal(await evaluate(`document.querySelector('[data-testid="presence-status"]').textContent`), 'Todo en calma')
+  // Ella al centro (§3.5): su orbe y qué se le puede pedir, sin las sugerencias de un chat.
+  await wait(has('[data-testid="presence-hero"] [data-testid="presence-orb"]'))
+  assert.equal(await evaluate(`document.querySelector('[data-testid="presence-line"]').textContent`), 'Aquí estoy')
+  assert.equal(await evaluate(has('.home-suggestions')), false, 'no chat suggestions in her scene')
+  // Dentro de Presencia su entrada no repite el orbe; desde otro chat, sí.
+  assert.equal(await evaluate(has('[data-testid="sidebar-presence-orb"]')), false)
   await screenshot('home-empty')
 
   // Se le habla ahí mismo, y sigue sin ser un chat.
   await send('¿Cómo va todo?')
   await wait(`document.querySelector('.conversation-enter')?.innerText.includes('AQUÍ ESTOY')`)
+  // El orbe va justo antes del intercambio de ahora.
+  await wait(has('[data-presence-row="now"] [data-testid="presence-orb"]'))
+  assert.equal(await evaluate(`document.querySelectorAll('[data-testid="presence-orb"]').length`), 1)
   await until(async () => !(await chatIds()).includes(session.id), 'still absent from the chats after a turn')
   assert.equal((await presence()).session.id, session.id, 'the same conversation')
   assert.equal(await evaluate(`[...document.querySelectorAll('.concept-sidebar *')].some((node) => node.children.length === 0 && node.textContent.trim() === '¿Cómo va todo?')`), false, 'no row for it among the chats')
@@ -55,6 +64,8 @@ scenario(async () => {
   await wait(has('[data-testid="presence-panel"]'))
   await wait(`!document.querySelector('.app-sidebar')`)
   assert.equal(await evaluate(`document.querySelector('[data-testid="presence-waiting"]').innerText.includes('Nada espera tu respuesta.')`), true)
+  // «Su día»: lo que le dijiste hoy está en su línea.
+  await wait(`document.querySelector('[data-testid="presence-today"]')?.innerText.includes('Tú: «¿Cómo va todo?»')`)
   assert.equal(await evaluate(`document.querySelector('.conversation-enter')?.innerText.includes('AQUÍ ESTOY')`), true, 'the conversation stays')
   await delay(400)
   await screenshot('full')
@@ -72,6 +83,7 @@ scenario(async () => {
   // «Nueva conversación» es un chat normal; su entrada la trae de vuelta, con lo dicho.
   await menuShortcut('new-chat', 'CmdOrCtrl+N')
   await wait(`!document.querySelector('[data-testid="presence-stage"]')`)
+  await wait(has('[data-testid="sidebar-presence"] [data-testid="sidebar-presence-orb"]'))
   await screenshot('new-chat')
   await click('[data-testid="sidebar-presence"]')
   await wait(has('[data-testid="presence-stage"]'))

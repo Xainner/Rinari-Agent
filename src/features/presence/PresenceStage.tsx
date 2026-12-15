@@ -1,0 +1,112 @@
+import { useMemo, type ReactNode } from 'react'
+import { hasTranslation, useI18n } from '../../i18n'
+import { useBoardAttentionStore } from '../../stores/boardAttention'
+import { useNotificationCenter, type CenterNotification, type NotificationTarget } from '../../stores/notificationCenter'
+import { useRuntimeStore } from '../engine/EngineContext'
+import { useSessionTimelines } from '../engine/sessionSelectors'
+import { useSessionPendingStore } from '../notifications/attentionIndicators'
+import { useProfileStore } from '../profiles/profileStore'
+import { buildBriefing, buildDay, type BriefItem } from './briefing'
+import PresenceBar from './PresenceBar'
+import PresenceBrief from './PresenceBrief'
+import PresencePanel, { type PresenceChat } from './PresencePanel'
+import { usePresenceAway } from './usePresenceAway'
+
+/**
+ * La vista de Presencia (idea-presencia.md §3.5): su conversación con la
+ * escena (el orbe y lo que dice), «Mientras no estabas» al volver y, al
+ * entrar del todo, «Su día».
+ */
+export default function PresenceStage({ presenceId, full, onToggleFull, waiting, working, labelFor, schedules, onOpen, onOpenTarget, onOpenSchedules, children }: {
+  presenceId: string
+  full: boolean
+  onToggleFull: () => void
+  waiting: PresenceChat[]
+  working: PresenceChat[]
+  labelFor: (sessionId: string) => string
+  schedules: boolean
+  onOpen: (sessionId: string, turnId?: string) => void
+  onOpenTarget: (target: NotificationTarget) => void
+  onOpenSchedules: () => void
+  /** La conversación de Presencia (con su escena). */
+  children: ReactNode
+}) {
+  const { t } = useI18n()
+  const since = usePresenceAway(true)
+  const attention = useBoardAttentionStore((state) => state.sessions)
+  const pending = useSessionPendingStore((state) => state.bySession)
+  const notifications = useNotificationCenter((state) => state.items)
+  const profileId = useProfileStore((state) => state.activeId)
+  const noticeTitle = (item: CenterNotification) => (item.titleKey && hasTranslation(item.titleKey) ? t(item.titleKey, item.titleParams) : item.title)
+
+  const brief = useMemo(
+    () => since === null ? [] : buildBriefing({ since, presenceId, attention, pending, notifications, profileId, titleOf: labelFor, noticeTitle }),
+    // labelFor/noticeTitle change identity each render; what they read moves with these.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [since, presenceId, attention, pending, notifications, profileId, t],
+  )
+  const openBrief = (item: BriefItem) => {
+    if (item.kind === 'notice') {
+      if (item.target) onOpenTarget(item.target)
+    } else onOpen(item.sessionId, item.kind === 'waiting' ? undefined : item.turnId)
+  }
+
+  return (
+    <div className="presence-stage" data-full={full ? '' : undefined} data-testid="presence-stage">
+      <div className="presence-main">
+        <PresenceBar working={working.length} waiting={waiting.length} full={full} onToggleFull={onToggleFull} />
+        {since !== null && <PresenceBrief items={brief} since={since} onOpen={openBrief} />}
+        <div className="presence-chat">{children}</div>
+      </div>
+      {full && (
+        <PresenceDay
+          presenceId={presenceId}
+          waiting={waiting}
+          working={working}
+          labelFor={labelFor}
+          noticeTitle={noticeTitle}
+          schedules={schedules}
+          onOpen={onOpen}
+          onOpenTarget={onOpenTarget}
+          onOpenSchedules={onOpenSchedules}
+        />
+      )}
+    </div>
+  )
+}
+
+/** «Su día» con sus datos: solo se calcula mientras está abierto. */
+function PresenceDay({ presenceId, waiting, working, labelFor, noticeTitle, schedules, onOpen, onOpenTarget, onOpenSchedules }: {
+  presenceId: string
+  waiting: PresenceChat[]
+  working: PresenceChat[]
+  labelFor: (sessionId: string) => string
+  noticeTitle: (item: CenterNotification) => string
+  schedules: boolean
+  onOpen: (sessionId: string, turnId?: string) => void
+  onOpenTarget: (target: NotificationTarget) => void
+  onOpenSchedules: () => void
+}) {
+  const { t } = useI18n()
+  const runtime = useRuntimeStore()
+  const turns = useSessionTimelines(runtime, presenceId)
+  const attention = useBoardAttentionStore((state) => state.sessions)
+  const notifications = useNotificationCenter((state) => state.items)
+  const profileId = useProfileStore((state) => state.activeId)
+  const today = useMemo(
+    () => buildDay({ now: Date.now(), presenceId, presenceTurns: Object.values(turns), attention, notifications, profileId, titleOf: labelFor, noticeTitle }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [presenceId, turns, attention, notifications, profileId, t],
+  )
+  return (
+    <PresencePanel
+      waiting={waiting}
+      working={working}
+      today={today}
+      schedules={schedules}
+      onOpen={onOpen}
+      onOpenTarget={onOpenTarget}
+      onOpenSchedules={onOpenSchedules}
+    />
+  )
+}

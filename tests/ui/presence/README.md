@@ -16,10 +16,13 @@ Qué comprueba:
 - El interruptor guarda el modo en el Engine, y la conversación nace con
   linaje `presence` y acceso total, fuera de la lista de chats.
 - Al salir de Ajustes la app está en ella: cabecera con el estado real
-  («Todo en calma») y su entrada marcada.
-- Un mensaje se responde ahí mismo y sigue sin aparecer entre los chats.
-- «Entrar» quita la barra lateral y muestra el panel; «Salir» la devuelve.
+  («Todo en calma»), su entrada marcada y su escena vacía (el orbe, «Aquí
+  estoy» y qué se le puede pedir, sin las sugerencias de un chat).
+- Un mensaje se responde ahí mismo, con un solo orbe justo antes del
+  intercambio de ahora, y sigue sin aparecer entre los chats.
+- «Entrar» quita la barra lateral y muestra «Su día», con lo que le dijiste
+  hoy; «Salir» la devuelve.
 - No se cierra: Ctrl+W no hace nada y el Engine rechaza `session.close`.
-- «Nueva conversación» abre un chat normal, y la entrada vuelve a ella con lo
-  dicho.
+- «Nueva conversación» abre un chat normal (su entrada lleva ahora el orbe
+  pequeño), y la entrada vuelve a ella con lo dicho.
 - Apagar el modo la quita de la vista sin borrarla: al encenderlo es la misma.

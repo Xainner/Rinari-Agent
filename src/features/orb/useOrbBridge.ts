@@ -53,7 +53,8 @@ function fromBase64(text: string): Uint8Array {
   return bytes
 }
 
-function latestUnread(sessionId: string): TerminalOutcome | null {
+/** Cómo terminó el último turno de esa sesión que el dueño todavía no vio. */
+export function latestUnread(sessionId: string): TerminalOutcome | null {
   const attention = useBoardAttentionStore.getState().sessions[sessionId]
   if (!attention) return null
   let latest: { outcome: TerminalOutcome; at: number } | null = null

@@ -5,9 +5,9 @@ import type { OrbState } from '../../electron/shared/orb'
  * además del color, una señal que se lee sin él: chispas, arco, «!», «×»,
  * barras de pausa o un punto. El estado lo dice en palabras quien la usa.
  */
-export function OrbSphere({ state, size }: { state: OrbState; size?: 'md' | 'xs' }) {
+export function OrbSphere({ state, size }: { state: OrbState; size?: 'md' | 'xs' | 'sm' | 'lg' }) {
   return (
-    <div className={size === 'xs' ? 'orb xs' : 'orb'} data-state={state} aria-hidden="true">
+    <div className={size && size !== 'md' ? `orb ${size}` : 'orb'} data-state={state} aria-hidden="true">
       <div className="orb-halo" />
       <div className="orb-edge" />
       <div className="orb-core">

@@ -9,7 +9,7 @@ import { warnUntrusted } from './features/projects/trustWarning'
 import { ProjectOffersPrompt } from './features/connectors/ProjectOffersPrompt'
 import { listenConnectorEvents } from './features/connectors/connectorStore'
 import { IdCard, X } from 'lucide-react'
-import { useNotificationCenter } from './stores/notificationCenter'
+import { useNotificationCenter, type NotificationTarget } from './stores/notificationCenter'
 import { I18nProvider, translate, type I18nKey } from './i18n'
 import { commandMessage, engineApi, onEngineEvent, type TrustState } from './services/engine'
 import { useConfirm } from './components/ui/useConfirm'
@@ -21,8 +21,7 @@ import { useEngineSession } from './features/engine/useEngineSession'
 import { EngineProvider } from './features/engine/EngineContext'
 import { useSessionHasContent } from './features/engine/sessionSelectors'
 import SingleSessionView from './features/engine/SingleSessionView'
-import PresenceBar from './features/presence/PresenceBar'
-import PresencePanel from './features/presence/PresencePanel'
+import PresenceStage from './features/presence/PresenceStage'
 import { usePresenceStore } from './stores/presence'
 import BoardActivityController from './features/board/BoardActivityController'
 import SkillLearnedNotifier from './features/skills/SkillLearnedNotifier'
@@ -100,6 +99,7 @@ import agencyHero from './assets/agency/agency-hero.webp'
 import { useProfileStore } from './features/profiles/profileStore'
 import ReconnectNotifier from './features/connectors/ReconnectNotifier'
 import { useOrbBridge } from './features/orb/useOrbBridge'
+import { latestTimeline } from './features/orb/orbView'
 
 const BoardView = lazy(() => import('./features/board/BoardView'))
 const SchedulesView = lazy(() => import('./features/schedules/SchedulesView'))
@@ -647,6 +647,34 @@ function App() {
         halted: agency.halted,
       }
     : undefined
+  /** Abre lo que señala un aviso (la campana, «Mientras no estabas», «Su día»). */
+  const openNotificationTarget = (target: NotificationTarget) => {
+    if (target.kind === 'session') {
+      // De otro perfil: primero ese perfil (#34).
+      void switchToProfileOf(session.sessionsById[target.sessionId]?.rinari_profile_id).then(() => {
+        // Una conversación de la Agency se abre dentro de la Agency.
+        if (enterAgencySession(target.sessionId, session.activeSession || null)) {
+          void session.selectSession(target.sessionId)
+          goChat()
+        } else chooseSession(target.sessionId)
+        if (target.turnId) requestTurnReveal({ sessionId: target.sessionId, turnId: target.turnId })
+      }).catch((error) => toast.error(commandMessage(error)))
+    }
+    else if (target.kind === 'agency-rules') {
+      window.dispatchEvent(new CustomEvent(AGENCY_REVIEW_RULES_EVENT, { detail: { agentId: target.agentId } }))
+    }
+    else if (target.kind === 'agency-office') {
+      if (useAgencyStore.getState().space !== 'agency') useAgencyStore.getState().rememberRinari(session.activeSession || null)
+      useAgencyStore.getState().openOffice(target.teamId)
+      goChat()
+    }
+    else if (target.kind === 'schedules') goSchedules()
+    else if (target.kind === 'providers') goSettings('providers')
+    else if (target.kind === 'update') goSettings('about')
+    else if (target.kind === 'connector') useUIStore.getState().openConnector(target.name)
+    else if (target.skill) useUIStore.getState().openSkill(target.skill)
+    else goSettings('skills')
+  }
   // -- Presencia: la conversación continua con Rinari -------------------------------
   const presenceSupported = session.status?.capabilities.presence_v1 === true
   const presenceEnabled = usePresenceStore((state) => state.enabled)
@@ -690,7 +718,8 @@ function App() {
   }, [presenceFullActive])
   const presenceChat = (id: string) => {
     const root = session.sessionsById[id]?.project_root
-    return { id, title: boardLabelFor(id), project: root ? projectDisplayName(root) : null }
+    const since = latestTimeline(session.runtime.getState().timelines, id)?.startedAt ?? null
+    return { id, title: boardLabelFor(id), project: root ? projectDisplayName(root) : null, since }
   }
   const presenceWorking = [...(session.busySessionIds ?? [])].filter((id) => id !== presenceId).map(presenceChat)
   const presenceWaiting = Object.keys(signalBySession)
@@ -1158,33 +1187,7 @@ function App() {
                 }}
                 goBoard={goBoard}
                 disabled={!session.ready}
-                onOpenTarget={(target) => {
-                  if (target.kind === 'session') {
-                    // De otro perfil: primero ese perfil (#34).
-                    void switchToProfileOf(session.sessionsById[target.sessionId]?.rinari_profile_id).then(() => {
-                      // Una conversación de la Agency se abre dentro de la Agency.
-                      if (enterAgencySession(target.sessionId, session.activeSession || null)) {
-                        void session.selectSession(target.sessionId)
-                        goChat()
-                      } else chooseSession(target.sessionId)
-                      if (target.turnId) requestTurnReveal({ sessionId: target.sessionId, turnId: target.turnId })
-                    }).catch((error) => toast.error(commandMessage(error)))
-                  }
-                  else if (target.kind === 'agency-rules') {
-                    window.dispatchEvent(new CustomEvent(AGENCY_REVIEW_RULES_EVENT, { detail: { agentId: target.agentId } }))
-                  }
-                  else if (target.kind === 'agency-office') {
-                    if (useAgencyStore.getState().space !== 'agency') useAgencyStore.getState().rememberRinari(session.activeSession || null)
-                    useAgencyStore.getState().openOffice(target.teamId)
-                    goChat()
-                  }
-                  else if (target.kind === 'schedules') goSchedules()
-                  else if (target.kind === 'providers') goSettings('providers')
-                  else if (target.kind === 'update') goSettings('about')
-                  else if (target.kind === 'connector') useUIStore.getState().openConnector(target.name)
-                  else if (target.skill) useUIStore.getState().openSkill(target.skill)
-                  else goSettings('skills')
-                }}
+                onOpenTarget={openNotificationTarget}
               />
             }
             onOpenMobileSidebar={() => setSidebarOpen(true)}
@@ -1209,21 +1212,21 @@ function App() {
         <AgencyDataContext.Provider value={agencyData}>
         <div key={view} className="view-stage">
         {view === 'chat' && !agencyMain && !presenceActive && <SingleSessionView onOpenProviders={() => goSettings('providers')} processesOpenSignal={processesSignal} persona={agencyPersona} />}
-        {presenceActive && (
-          <div className="presence-stage" data-full={presenceFullActive ? '' : undefined} data-testid="presence-stage">
-            <div className="presence-main">
-              <PresenceBar
-                working={presenceWorking.length}
-                waiting={presenceWaiting.length}
-                full={presenceFullActive}
-                onToggleFull={() => usePresenceStore.getState().setFull(!presenceFull)}
-              />
-              <div className="presence-chat">
-                <SingleSessionView onOpenProviders={() => goSettings('providers')} processesOpenSignal={processesSignal} />
-              </div>
-            </div>
-            {presenceFullActive && <PresencePanel waiting={presenceWaiting} working={presenceWorking} onOpen={chooseSession} />}
-          </div>
+        {presenceActive && presenceId && (
+          <PresenceStage
+            presenceId={presenceId}
+            full={presenceFullActive}
+            onToggleFull={() => usePresenceStore.getState().setFull(!presenceFull)}
+            waiting={presenceWaiting}
+            working={presenceWorking}
+            labelFor={boardLabelFor}
+            schedules={schedulesEnabled}
+            onOpen={(sessionId, turnId) => openNotificationTarget({ kind: 'session', sessionId, turnId })}
+            onOpenTarget={openNotificationTarget}
+            onOpenSchedules={goSchedules}
+          >
+            <SingleSessionView onOpenProviders={() => goSettings('providers')} processesOpenSignal={processesSignal} presence />
+          </PresenceStage>
         )}
         {agencyMain && agencyPage.kind === 'home' && (
           <AgencyHome

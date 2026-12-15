@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ChevronDown, Eye, EyeOff, LoaderCircle, Pencil, RefreshCw } from 'lucide-react'
+import { Brain, ChevronDown, Eye, EyeOff, FlaskConical, LoaderCircle, Pencil, RefreshCw, Search, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   commandMessage,
@@ -25,17 +25,25 @@ import { ModelOutputCap } from './ProviderConnectionSettings'
  * (hallazgo del primer uso): el modelo que se vuelve a mostrar o que pasa la
  * prueba, el único del proveedor, y el nuevo alias si se renombra el elegido.
  * Con uno elegido, la lista queda plegada tras «Ver los N modelos».
+ *
+ * Filas de una línea (15-dic): nombre, ID real si difiere, contexto y lo que
+ * sabe hacer; «Usar», «Probar», «Editar» y «Quitar» al pasar el ratón o con
+ * el foco (en el asistente, siempre). `query` filtra desde Ajustes > Modelos;
+ * sin él, un proveedor con muchos modelos trae su propio buscador.
  */
 export default function ModelCatalog({
   providerAlias,
   onChanged,
   choice,
+  query,
 }: {
   providerAlias: string
   onChanged: () => void
   choice?: { chosen: string | null; onChoose: (alias: string | null) => void }
+  query?: string
 }) {
   const { t, lang } = useI18n()
+  const [ownQuery, setOwnQuery] = useState('')
   const [saved, setSaved] = useState<ModelSummary[] | null>(null)
   const [hidden, setHidden] = useState<string[]>([])
   const [showHidden, setShowHidden] = useState(false)
@@ -154,14 +162,27 @@ export default function ModelCatalog({
   if (saved === null) return <div className="h-20 rounded-[var(--r-md)] bg-[var(--bg-active)] motion-safe:animate-pulse" aria-busy="true" />
   // En el asistente, el elegido va primero; con él a la vista, el resto se pliega.
   const chosenRow = choice && chosen ? saved.find((model) => model.alias === chosen) : undefined
-  const ordered = chosenRow ? [chosenRow, ...saved.filter((model) => model !== chosenRow)] : saved
+  // En Ajustes, el modelo en uso va primero.
+  const activeRow = !choice ? saved.find((model) => model.active) : undefined
+  const first = chosenRow ?? activeRow
+  const ordered = first ? [first, ...saved.filter((model) => model !== first)] : saved
   const folds = Boolean(chosenRow) && saved.length > 1
-  const rows = folds && !showAll ? [chosenRow!] : ordered
+  const ownSearch = query === undefined && !folds && saved.length > SEARCH_FROM
+  const needle = (query ?? (ownSearch ? ownQuery : '')).trim()
+  const filtered = needle ? ordered.filter((model) => modelMatches(model, needle)) : ordered
+  // En Ajustes > Modelos, un proveedor abierto enseña los primeros; el resto, tras «Ver los N modelos».
+  const previews = query !== undefined && !needle && !choice && saved.length > PREVIEW_ROWS
+  const rows = folds && !showAll ? [chosenRow!] : previews && !showAll ? filtered.slice(0, PREVIEW_ROWS) : filtered
   return (
-    <div className="space-y-3" data-testid="model-catalog">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-xs text-[var(--text-subtle)]">{t('providers.modelRefreshNote')}</p>
-        <button type="button" onClick={() => void refresh()} disabled={refreshing} className="btn btn-secondary btn-sm">
+    <div className="space-y-2" data-testid="model-catalog" data-choice={choice ? '' : undefined}>
+      <div className="model-catalog-bar">
+        {ownSearch ? (
+          <label className="models-search is-small">
+            <Search size={13} aria-hidden="true" />
+            <input type="search" spellCheck={false} value={ownQuery} onChange={(event) => setOwnQuery(event.target.value)} placeholder={t('models.searchPlaceholder')} aria-label={t('models.search')} />
+          </label>
+        ) : query === undefined ? <span className="model-catalog-count">{t(saved.length === 1 ? 'providers.savedModelOne' : 'providers.savedModelCount', { n: saved.length })}</span> : <span />}
+        <button type="button" onClick={() => void refresh()} disabled={refreshing} className="btn btn-quiet btn-sm" title={t('providers.modelRefreshNote')}>
           {refreshing ? <LoaderCircle size={13} className="motion-safe:animate-spin" aria-hidden="true" /> : <RefreshCw size={13} aria-hidden="true" />}
           {refreshing ? t('providers.refreshing') : t('providers.refresh')}
         </button>
@@ -170,32 +191,40 @@ export default function ModelCatalog({
       {saved.length === 0 && (
         <p className="text-sm text-[var(--text-subtle)]" role="status">{refreshing ? t('models.saving') : t('providers.noDiscovered')}</p>
       )}
+      {needle && saved.length > 0 && filtered.length === 0 && (
+        <p className="models-none" role="status">{t('models.noMatch', { q: needle })}</p>
+      )}
 
       {rows.map((model) => {
         const active = choice ? choice.chosen === model.alias : model.active
+        const context = model.capabilities?.max_context_tokens
+        const unavailable = model.availability === 'unavailable'
         return (
-          <div key={model.id} className="model-row" data-testid="model-row" data-editing={editing === model.id || undefined}>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="min-w-0 flex-1 basis-44">
-                <span className="block truncate text-sm font-semibold text-[var(--text)]">
-                  {model.alias}
-                  {active && <span className="r-chip ml-2" data-tone="accent">{t('providers.active')}</span>}
-                </span>
-                <span className="block truncate font-mono text-[11px] text-[var(--text-subtle)]">{model.provider_model_id}</span>
-                <span className="mt-1 flex flex-wrap gap-2 text-[11px] text-[var(--text-muted)]">
-                  {typeof model.capabilities?.max_context_tokens === 'number' && <span>{t('providers.contextTokens', { n: model.capabilities.max_context_tokens.toLocaleString(lang) })}</span>}
-                  {model.capabilities?.vision === true && <span>{t('providers.visionCapability')}</span>}
-                  {model.capabilities?.reasoning_effort === true && <span>{t('providers.reasoningCapability')}</span>}
-                </span>
+          <div key={model.id} className="model-row" data-testid="model-row" data-active={active || undefined} data-unavailable={unavailable || undefined} data-editing={editing === model.id || undefined}>
+            <div className="model-row-line">
+              <span className="model-row-main">
+                <span className="model-row-name">{model.alias}</span>
+                {model.provider_model_id !== model.alias && <span className="model-row-id">{model.provider_model_id}</span>}
               </span>
-              <button type="button" className="btn btn-quiet btn-sm" aria-expanded={editing === model.id} onClick={() => setEditing(editing === model.id ? null : model.id)}>
-                <Pencil size={12} aria-hidden="true" /> {t('models.edit')}
-              </button>
-              {!active && <button type="button" onClick={() => useModel(model.alias)} disabled={busy !== null} className="btn btn-secondary btn-sm">{t('providers.modelUse')}</button>}
-              <button type="button" onClick={() => void testModel(model.alias)} disabled={busy !== null} className="btn btn-ghost btn-sm">
-                {busy === `test:${model.alias}` && <LoaderCircle size={12} className="motion-safe:animate-spin" aria-hidden="true" />} {t('providers.modelTest')}
-              </button>
-              <button type="button" onClick={() => void removeModel(model)} disabled={busy !== null} className="btn btn-ghost btn-sm model-row-remove">{t('providers.modelRemove')}</button>
+              <span className="model-row-caps">
+                {active && <span className="r-chip" data-tone="accent">{t('providers.active')}</span>}
+                {unavailable && <span className="r-chip" data-tone="warning">{t('models.unavailable')}</span>}
+                {typeof context === 'number' && <span className="model-row-context" title={t('providers.contextTokens', { n: context.toLocaleString(lang) })}>{shortTokens(context)}</span>}
+                {model.capabilities?.vision === true && <span className="model-row-cap" title={t('providers.visionCapability')}><Eye size={13} aria-label={t('providers.visionCapability')} /></span>}
+                {model.capabilities?.reasoning_effort === true && <span className="model-row-cap" title={t('providers.reasoningCapability')}><Brain size={13} aria-label={t('providers.reasoningCapability')} /></span>}
+              </span>
+              <span className="model-row-actions">
+                {!active && <button type="button" onClick={() => useModel(model.alias)} disabled={busy !== null} className="btn btn-secondary btn-xs">{t('providers.modelUse')}</button>}
+                <button type="button" onClick={() => void testModel(model.alias)} disabled={busy !== null} className="btn btn-quiet btn-icon btn-xs" aria-label={t('providers.modelTest')} title={t('providers.modelTest')}>
+                  {busy === `test:${model.alias}` ? <LoaderCircle size={13} className="motion-safe:animate-spin" aria-hidden="true" /> : <FlaskConical size={13} aria-hidden="true" />}
+                </button>
+                <button type="button" className="btn btn-quiet btn-icon btn-xs" aria-expanded={editing === model.id} aria-label={t('models.edit')} title={t('models.edit')} onClick={() => setEditing(editing === model.id ? null : model.id)}>
+                  <Pencil size={13} aria-hidden="true" />
+                </button>
+                <button type="button" onClick={() => void removeModel(model)} disabled={busy !== null} className="btn btn-quiet btn-icon btn-xs model-row-remove" aria-label={t('providers.modelRemove')} title={t('providers.modelRemove')}>
+                  <Trash2 size={13} aria-hidden="true" />
+                </button>
+              </span>
             </div>
             {editing === model.id && (
               <ModelEditor
@@ -214,10 +243,10 @@ export default function ModelCatalog({
         )
       })}
 
-      {folds && (
+      {(folds || previews) && (
         <button type="button" className="btn btn-quiet btn-sm model-catalog-more" aria-expanded={showAll} onClick={() => setShowAll((value) => !value)} data-testid="model-catalog-more">
           <ChevronDown size={13} aria-hidden="true" className={showAll ? 'rotate-180' : undefined} />
-          {showAll ? t('models.onlyChosen') : t('models.showAll', { n: saved.length })}
+          {showAll ? t(folds ? 'models.onlyChosen' : 'models.showFewer') : t('models.showAll', { n: saved.length })}
         </button>
       )}
 
@@ -243,6 +272,26 @@ export default function ModelCatalog({
       {confirm.dialog}
     </div>
   )
+}
+
+/** Desde cuántos modelos un proveedor trae su propio buscador. */
+const SEARCH_FROM = 10
+/** Cuántos enseña un proveedor abierto en Ajustes > Modelos antes de «Ver los N modelos». */
+const PREVIEW_ROWS = 8
+
+/** El modelo coincide con lo buscado: por alias o por ID real, sin mayúsculas ni tildes. */
+export function modelMatches(model: Pick<ModelSummary, 'alias' | 'provider_model_id'>, query: string): boolean {
+  const fold = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+  const words = fold(query).split(/\s+/).filter(Boolean)
+  const haystack = fold(`${model.alias} ${model.provider_model_id}`)
+  return words.every((word) => haystack.includes(word))
+}
+
+/** 200000 → «200k», 1048576 → «1M»: el detalle va en el título. */
+function shortTokens(n: number): string {
+  if (n >= 1_000_000) return `${Number((n / 1_000_000).toFixed(n % 1_000_000 >= 100_000 ? 1 : 0))}M`
+  if (n >= 1_000) return `${Math.round(n / 1_000)}k`
+  return String(n)
 }
 
 /** «Editar»: el alias (Enter guarda, Esc cancela) y el máximo de salida (#92, #96). */

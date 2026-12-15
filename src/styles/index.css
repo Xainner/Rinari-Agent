@@ -2001,6 +2001,21 @@ html[data-motion='reduced'] .turn-rail[data-live='true']::after { display: none;
 .memory-saved-more { margin-left: 40px; width: fit-content; font-size: 11.5px; color: var(--accent-2); }
 .memory-saved-actions { display: flex; flex-wrap: wrap; gap: 4px; padding-left: 36px; }
 .memory-saved[data-status='forgotten'] .memory-saved-text { text-decoration: line-through; text-decoration-color: rgb(255 255 255 / 0.25); opacity: 0.6; }
+/* «Recordé: …» en una línea al terminar el turno (15-dic): el aviso entero solo mientras Rinari trabaja. */
+.memory-line { display: flex; min-width: 0; height: 32px; align-items: center; gap: 8px; padding: 0 6px 0 4px; border: 1px solid var(--line-1); border-radius: var(--r-md); background: rgb(16 12 27 / 0.35); transition: border-color var(--dur-fast), background-color var(--dur-fast); }
+.memory-line:hover, .memory-line:focus-within { border-color: var(--line-2); background: rgb(20 15 34 / 0.5); }
+.memory-line[data-settling] { animation: rinari-fade-in var(--dur-base) var(--ease-out); }
+.memory-line-open { display: flex; min-width: 0; flex: 1; height: 100%; align-items: center; gap: 7px; padding: 0 4px; border-radius: var(--r-sm); text-align: left; color: var(--text-muted); }
+.memory-line-icon { flex-shrink: 0; color: var(--accent-2); }
+.memory-line-label { flex-shrink: 0; font-size: 12px; font-weight: 650; color: var(--text); }
+.memory-line-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.memory-line[data-status='forgotten'] .memory-line-text { text-decoration: line-through; text-decoration-color: rgb(255 255 255 / 0.25); opacity: 0.6; }
+.memory-line[data-status='forgotten'] .memory-line-icon { color: var(--text-subtle); }
+.memory-line-actions { display: flex; flex-shrink: 0; opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
+.memory-line:hover .memory-line-actions, .memory-line:focus-within .memory-line-actions { opacity: 1; }
+.memory-line .memory-saved-state { height: 20px; }
+.memory-saved-fold { flex-shrink: 0; }
+@media (hover: none) { .memory-line-actions { opacity: 1; } }
 .proposal-card-outcome { padding-left: 44px; font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; animation: rinari-fade-in var(--dur-base) var(--ease-out) both; }
 .disclosure-button.is-turn-card.is-static:hover { border-color: rgb(167 139 250 / 0.22); background: linear-gradient(160deg, rgb(147 88 255 / 0.07), transparent 60%), rgb(16 12 27 / 0.55); }
 .turn-done { display: flex; min-width: 0; align-items: center; gap: 12px; }
@@ -3438,7 +3453,34 @@ html[data-motion='reduced'] .question-ghost { display: none; }
 @media (max-width: 720px) { .adv-card-body { padding-left: 16px; } }
 
 /* Modelos de un proveedor (plan 0.4.0 #92, #93): fila de solo lectura con «Editar». */
-.model-row { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; border: 1px solid var(--line-1); border-radius: var(--r-md); background: rgb(16 12 27 / 0.45); }
+.model-row { display: flex; flex-direction: column; gap: 10px; padding: 0 6px 0 12px; border: 1px solid transparent; border-radius: var(--r-md); }
+.model-row-line { display: flex; min-width: 0; min-height: 38px; align-items: center; gap: 10px; }
+.model-row-main { display: flex; min-width: 0; flex: 1; align-items: baseline; gap: 8px; }
+.model-row-name { flex-shrink: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; color: var(--text); }
+.model-row-id { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 11px; color: var(--text-subtle); }
+.model-row-caps { display: flex; flex-shrink: 0; align-items: center; gap: 8px; color: var(--text-muted); }
+.model-row-caps .r-chip { height: 18px; padding: 0 7px; font-size: 10.5px; }
+.model-row-context { min-width: 34px; font-family: var(--font-mono); font-size: 11px; text-align: right; font-variant-numeric: tabular-nums; }
+.model-row-cap { display: inline-flex; color: var(--text-subtle); }
+.model-row-actions { display: flex; flex-shrink: 0; align-items: center; gap: 2px; opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
+.model-row:hover .model-row-actions, .model-row:focus-within .model-row-actions, .model-row[data-editing] .model-row-actions, [data-choice] > .model-row .model-row-actions { opacity: 1; }
+@media (hover: none) { .model-row-actions { opacity: 1; } }
+.model-row[data-active] { border-color: color-mix(in srgb, var(--accent-2) 26%, transparent); background: rgb(147 88 255 / 0.06); }
+.model-row[data-unavailable] .model-row-name { color: var(--text-muted); }
+.model-row[data-editing] { padding-bottom: 10px; }
+.model-catalog-bar { display: flex; min-height: 32px; align-items: center; justify-content: space-between; gap: 8px; }
+.model-catalog-count { font-size: 12px; color: var(--text-subtle); }
+[data-choice] > .model-row { border-color: var(--line-1); background: rgb(16 12 27 / 0.45); }
+.models-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.models-search { display: flex; min-width: 0; flex: 1 1 260px; height: 36px; align-items: center; gap: 8px; padding: 0 6px 0 12px; border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--bg-inset); color: var(--text-subtle); transition: border-color var(--dur-fast); }
+.models-search:focus-within { border-color: var(--line-3); }
+.models-search input { min-width: 0; flex: 1; height: 100%; border: 0; background: none; font-size: 13px; color: var(--text); outline: none; }
+.models-search input::-webkit-search-cancel-button { display: none; }
+.models-search.is-small { flex: 0 1 260px; height: 30px; }
+.models-total { font-size: 12px; color: var(--text-subtle); font-variant-numeric: tabular-nums; }
+.models-none { padding: 6px 2px; font-size: 13px; color: var(--text-muted); }
+.model-group .provider-card-body { padding-top: 8px; }
+.model-group .provider-card-open:disabled { cursor: default; opacity: 1; }
 .model-row[data-editing] { border-color: color-mix(in srgb, var(--accent-2) 40%, transparent); }
 .model-row-remove:hover:not(:disabled) { color: var(--danger); }
 /* Agentes (#92): cada tarjeta con el icono de su tipo, el tipo traducido y el nombre técnico en mono. */
@@ -3448,7 +3490,7 @@ html[data-motion='reduced'] .question-ghost { display: none; }
 .agent-card-name { display: block; margin-top: 1px; font-family: var(--font-mono); font-size: 11px; font-weight: 500; color: var(--text-subtle); }
 /* Pulido (#92/#93): la fila se aviva al pasar y el editor entra suave. */
 .model-row { transition: border-color var(--dur-fast), background-color var(--dur-fast); }
-.model-row:hover { border-color: var(--line-2); background: rgb(20 15 34 / 0.55); }
+.model-row:hover { border-color: var(--line-1); background: rgb(20 15 34 / 0.55); }
 .model-editor { animation: rinari-fade-in var(--dur-base) var(--ease-out) both; }
 .model-editor { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); padding-top: 10px; border-top: 1px solid var(--line-1); }
 .model-editor > :last-child { grid-column: 1 / -1; }

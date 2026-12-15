@@ -972,7 +972,7 @@ function TurnTimelineBody({ timeline, user, now, onResolveApproval, planActions,
         <ActivityRow item={item} onResolveApproval={onResolveApproval} />
       </div>)}
       {projection.notices.map(item => item.type !== 'model' && <ActivityRow key={item.id} item={item} onResolveApproval={onResolveApproval} />)}
-      {projection.memories.map(item => <MemoryActivityCard key={item.id} item={item} />)}
+      {projection.memories.map(item => <MemoryActivityCard key={item.id} item={item} live={active} />)}
       {projection.skills.map(item => <SkillProposalCard key={item.id} item={item} />)}
       {projection.instructions.map(item => <InstructionsProposalCard key={item.id} item={item} sessionId={timeline.sessionId} />)}
       {projection.presented.map(item => <PresentedFiles key={item.id} item={item} />)}

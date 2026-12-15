@@ -729,6 +729,24 @@
       ]
     },
     {
+      "command": "desktop_get",
+      "kind": "engine",
+      "method": "desktop.get",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
+    },
+    {
+      "command": "desktop_set",
+      "kind": "engine",
+      "method": "desktop.set",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
+    },
+    {
       "command": "documents_capabilities_get",
       "kind": "engine",
       "method": "documents.capabilities.get",
@@ -3074,8 +3092,8 @@
     }
   ],
   "summary": {
-    "commands": 367,
-    "engine_backed": 361,
+    "commands": 369,
+    "engine_backed": 363,
     "host_only": 6,
     "manual_adapters": 8,
     "without_callers": 120

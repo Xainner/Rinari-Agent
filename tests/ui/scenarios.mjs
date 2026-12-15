@@ -864,6 +864,10 @@ export const scenarios = {
       report: [{ text: 'YA ACABÓ: al README le faltan 2 secciones.' }, { text: 'EXTRA INFORME' }],
     }, presenceHandsLaneOf),
   },
+  'desktop-switch': {
+    title: '«Permitir que Rinari use esta PC»: encendido por defecto en Ajustes → Permisos, y el Engine guarda el cambio',
+    phases: ['exercise'],
+  },
   'conversation-draft': {
     title: 'Conversación nueva: borrador hasta el primer mensaje',
     phases: ['exercise'],

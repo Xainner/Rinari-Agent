@@ -88,6 +88,8 @@ export type DesktopCommand =
   | "context_settings_get"
   | "context_settings_set"
   | "context_status"
+  | "desktop_get"
+  | "desktop_set"
   | "documents_capabilities_get"
   | "documents_import"
   | "documents_inspect"
@@ -457,6 +459,8 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   "context_settings_get",
   "context_settings_set",
   "context_status",
+  "desktop_get",
+  "desktop_set",
   "documents_capabilities_get",
   "documents_import",
   "documents_inspect",
@@ -846,6 +850,8 @@ export const ENGINE_BACKED_COMMANDS: readonly EngineBackedCommand[] = [
   "context_settings_get",
   "context_settings_set",
   "context_status",
+  "desktop_get",
+  "desktop_set",
   "documents_capabilities_get",
   "documents_import",
   "documents_inspect",

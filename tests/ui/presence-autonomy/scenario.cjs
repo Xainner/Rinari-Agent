@@ -36,6 +36,8 @@ scenario(async () => {
   await click('[data-testid="presence-autonomy-quiet"]')
   await until(async () => (await presence()).autonomy.quiet_hours?.start === '22:00', 'the Engine stores the quiet hours')
   await wait(has('[data-testid="presence-autonomy-quiet-hours"]'))
+  // Como quien hace clic en el campo, escribe y sale: sin foco, blur() no avisa a React.
+  await evaluate(`document.querySelector('[data-testid="presence-autonomy-budget-day"]').focus()`)
   await input('[data-testid="presence-autonomy-budget-day"]', '5')
   await evaluate(`document.querySelector('[data-testid="presence-autonomy-budget-day"]').blur()`)
   await until(async () => (await presence()).autonomy.budget_day_usd === 5, 'the Engine stores the day cap')

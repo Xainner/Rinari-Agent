@@ -202,6 +202,9 @@ function handsLabel(item: ToolTimelineItem, args: Record<string, unknown>, es: b
   const quoted = name ? `«${name}»` : ''
   const window = typeof data.window === 'string' && data.window.trim() ? data.window.trim() : ''
   if (failed && data.reason === 'paused') return pick(['Se detuvo: tocaste el mouse o el teclado', 'Stopped: you touched the mouse or keyboard'])
+  // Moviste el mouse: esperó a que lo soltaras y vuelve a mirar antes de seguir (CU-2).
+  if (running && item.presentation?.live) return pick(['Esperando a que sueltes el mouse…', 'Waiting for you to let go of the mouse…'])
+  if (failed && data.reason === 'moved') return pick(['Esperó a que soltaras el mouse; vuelve a mirar', 'Waited for you to let go of the mouse; looking again'])
   if (failed && data.reason === 'password') return pick(['Una contraseña la escribes tú', 'You type passwords yourself'])
   switch (item.tool) {
     case 'desktop.snapshot':

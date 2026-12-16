@@ -13,6 +13,22 @@ it('does not reopen completed commands when an old output fragment is replayed',
   expect(state.timelines.turn.items[0]).toMatchObject({ status: 'completed', presentation: { stdout: '😀ñ\n' } })
 })
 
+it('keeps a status line apart from the output and lets the end replace it', () => {
+  let state = createInitialTimelineState()
+  const status = engineEventAction({ type: 'event', event: 'tool.output.delta', payload: { ...identifiers, tool: 'desktop.click', stream: 'status', stream_seq: 1, delta: 'Waiting for the owner to let go of the mouse…\n' } }, 1000)!
+  state = turnTimelineReducer(state, status)
+  state = turnTimelineReducer(state, status)
+  expect(state.timelines.turn.items[0]).toMatchObject({ status: 'running', presentation: { kind: 'tool', live: 'Waiting for the owner to let go of the mouse…' } })
+  const item = state.timelines.turn.items[0]
+  if (item.type !== 'tool') throw new Error('Missing tool')
+  expect(item.presentation?.stdout).toBeUndefined()
+  state = turnTimelineReducer(state, engineEventAction({ type: 'event', event: 'tool.failed', payload: { ...identifiers, tool: 'desktop.click', presentation: { kind: 'tool', data: { reason: 'moved' } } } }, 1000)!)
+  expect(state.timelines.turn.items[0]).toMatchObject({ status: 'failed', presentation: { data: { reason: 'moved' } } })
+  const ended = state.timelines.turn.items[0]
+  if (ended.type !== 'tool') throw new Error('Missing tool')
+  expect(ended.presentation?.live).toBeUndefined()
+})
+
 it('bounds the live output window before completion', () => {
   let state = createInitialTimelineState()
   for (let index = 0; index < 10; index++) {

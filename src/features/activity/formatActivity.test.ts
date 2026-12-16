@@ -135,4 +135,9 @@ it('las manos en las apps dicen lo que de verdad hicieron, del resultado del Eng
   expect(formatTool(done('desktop.clipboard', { action: 'write', text: 'x' }, {}), 'es')).toBe('Copió al portapapeles')
   expect(formatTool(done('desktop.click', { x: 1, y: 1 }, { reason: 'paused' }, 'failed'), 'es')).toBe('Se detuvo: tocaste el mouse o el teclado')
   expect(formatTool(done('desktop.type', { ref: 3, text: 'x' }, { reason: 'password' }, 'failed'), 'es')).toBe('Una contraseña la escribes tú')
+  // Moviste el mouse: espera a que lo sueltes y vuelve a mirar, sin detenerse.
+  const waiting = { ...tool('desktop.click', { x: 1, y: 1 }, 'running'), presentation: { kind: 'tool', live: 'Waiting for the owner to let go of the mouse…' } } as ToolTimelineItem
+  expect(formatTool(waiting, 'es')).toBe('Esperando a que sueltes el mouse…')
+  expect(formatTool(waiting, 'en')).toBe('Waiting for you to let go of the mouse…')
+  expect(formatTool(done('desktop.click', { x: 1, y: 1 }, { reason: 'moved' }, 'failed'), 'es')).toBe('Esperó a que soltaras el mouse; vuelve a mirar')
 })

@@ -29,7 +29,9 @@ describe('versión de Rinari Agent', () => {
     const changed = before.split('\n').filter((line, index) => line !== lock.split('\n')[index])
     expect(changed).toHaveLength(2)
     expect(() => bumpVersion('latest', copy)).toThrow('invalid version')
-  })
+    // Copia y reescribe el package-lock entero: con la suite completa en paralelo
+    // pasaba de los 5 s por defecto en una PC cargada.
+  }, 30_000)
 
   it('el renderer no fija la versión en el código', () => {
     // `const APP_VERSION = '0.2.0'` se quedó atrás al publicar la 0.2.1: la

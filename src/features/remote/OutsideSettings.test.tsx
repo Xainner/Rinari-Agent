@@ -106,7 +106,14 @@ it('shows who uses this computer from outside and cuts it off', async () => {
       status: { state: 'online', remote: SERVER.id, windows: [{ id: 'w1', label: 'Portátil', window: 'desktop' }], detail: null },
     }),
   )
-  expect(screen.getByTestId('outside-indicator').textContent).toMatch('Desde fuera: Portátil (escritorio)')
+  // Un icono en la barra: quién lo usa va en su nombre y en su panel, no en un chip.
+  const indicator = screen.getByTestId('outside-indicator')
+  expect(indicator.getAttribute('aria-label')).toBe('Desde fuera: Portátil (escritorio)')
+  expect(screen.getByRole('status').textContent).toBe('Desde fuera: Portátil (escritorio)')
+  expect(screen.queryByTestId('outside-cut')).toBeNull()
+  fireEvent.click(indicator)
+  expect((await screen.findByTestId('outside-pop-names')).textContent).toBe('Ahora lo usan: Portátil (escritorio)')
+  expect(screen.getByText(/Cortar deja de ofrecer este equipo/)).toBeTruthy()
   fireEvent.click(screen.getByTestId('outside-cut'))
   await waitFor(() => expect(bridge.outsidePatches).toEqual([{ remote: null }]))
   await waitFor(() => expect(screen.queryByTestId('outside-indicator')).toBeNull())

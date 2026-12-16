@@ -150,6 +150,11 @@ function OrbStage({ view, layout, bridge, focusTick }: { view: OrbView | null; l
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
+          onContextMenu={(event) => {
+            // Clic derecho o la tecla de menú: el menú nativo, no el del navegador.
+            event.preventDefault()
+            void bridge.menu()
+          }}
           onClick={() => {
             if (suppressClick.current) {
               suppressClick.current = false

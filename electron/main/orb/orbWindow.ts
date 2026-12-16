@@ -13,7 +13,7 @@
  * - Sigue ahí aunque se cierre la ventana principal: la app vive en la bandeja.
  */
 
-import { BrowserWindow, globalShortcut, screen, type Display } from 'electron'
+import { BrowserWindow, Menu, globalShortcut, screen, type Display } from 'electron'
 
 import {
   ORB_PUSH,
@@ -67,6 +67,10 @@ export interface OrbControllerDeps {
   fullscreen(): Promise<Rect | null>
   /** Cambió algo que la bandeja muestra (visible u oculto). */
   onVisibilityChanged(): void
+  /** Las dos entradas del clic derecho, en el idioma de la interfaz. */
+  menuText(): { hide: string; settings: string }
+  /** «Ajustes del orbe»: la ventana principal en Ajustes → Presencia. */
+  openSettings(): void
 }
 
 export function createOrbController(deps: OrbControllerDeps) {
@@ -294,6 +298,32 @@ export function createOrbController(deps: OrbControllerDeps) {
     if (covered) sync()
   }
 
+  /** «Ocultar por ahora»: como en la bandeja, hasta que se vuelva a mostrar, el atajo o un reinicio. */
+  function hideForNow() {
+    if (sessionHidden) return
+    sessionHidden = true
+    sync()
+    deps.onVisibilityChanged()
+  }
+
+  /** Clic derecho sobre el orbe: ocultarlo por ahora o ir a sus ajustes. */
+  function showMenu() {
+    const target = alive()
+    if (!target) return
+    const text = deps.menuText()
+    Menu.buildFromTemplate([
+      { label: text.hide, click: hideForNow },
+      { type: 'separator' },
+      {
+        label: text.settings,
+        click: () => {
+          collapse()
+          deps.openSettings()
+        },
+      },
+    ]).popup({ window: target })
+  }
+
   /** El atajo global: abre la burbuja con el foco en la caja, o la recoge. */
   function summon() {
     const target = alive()
@@ -359,6 +389,11 @@ export function createOrbController(deps: OrbControllerDeps) {
       sessionHidden = !sessionHidden
       sync()
       deps.onVisibilityChanged()
+    },
+
+    /** La página pidió su menú (clic derecho o la tecla de menú sobre el orbe). */
+    menu(): void {
+      showMenu()
     },
 
     // -- lo que pide la página del orbe ------------------------------------

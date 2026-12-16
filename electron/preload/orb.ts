@@ -50,6 +50,8 @@ const api = {
   ready: () => call<void>(ORB_CHANNEL.ready),
   toggle: () => call<void>(ORB_CHANNEL.toggle),
   collapse: () => call<void>(ORB_CHANNEL.collapse),
+  /** Clic derecho sobre el orbe: main abre su menú. */
+  menu: () => call<void>(ORB_CHANNEL.menu),
   drag: (kind: OrbDrag) => ipcRenderer.send(ORB_CHANNEL.drag, kind),
   passthrough: (through: boolean) => ipcRenderer.send(ORB_CHANNEL.passthrough, through === true),
   act: (action: OrbAction) => call<void>(ORB_CHANNEL.action, action),

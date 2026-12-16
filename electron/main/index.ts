@@ -1124,6 +1124,14 @@ function installOrb(): void {
     revoke: () => orbRegistry.revoke(),
     onAction: (action) => send(PUSH.orbAction, action),
     openMain: showMainWindow,
+    menuText: () => {
+      const text = currentHostText()
+      return { hide: text.orbHideForNow, settings: text.orbSettings }
+    },
+    openSettings: () => {
+      showMainWindow()
+      send(PUSH.menuAction, 'presence-settings')
+    },
     fullscreen: async () => {
       const status = engine.status()
       if (status.state !== 'ready' || status.capabilities.desktop_v1 !== true) return null

@@ -11750,8 +11750,8 @@
         },
         {
           "name": "sdp",
-          "type": "String",
-          "optional": false
+          "type": "Option<String>",
+          "optional": true
         },
         {
           "name": "language",
@@ -11776,7 +11776,7 @@
         {
           "key": "sdp",
           "from": "sdp",
-          "optional": false
+          "optional": true
         },
         {
           "key": "language",
@@ -12046,6 +12046,194 @@
       "manual": false,
       "engine_method": "voice.usage.get",
       "engine_params": [],
+      "passthrough": null,
+      "host_effects": []
+    },
+    {
+      "command": "voice_voice_suggest",
+      "module": "voice",
+      "args": [
+        {
+          "name": "session_id",
+          "type": "Option<String>",
+          "optional": true
+        },
+        {
+          "name": "language",
+          "type": "Option<String>",
+          "optional": true
+        }
+      ],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "voice.voice.suggest",
+      "engine_params": [
+        {
+          "key": "session_id",
+          "from": "session_id",
+          "optional": true
+        },
+        {
+          "key": "language",
+          "from": "language",
+          "optional": true
+        }
+      ],
+      "passthrough": null,
+      "host_effects": []
+    },
+    {
+      "command": "voice_call_relay",
+      "module": "voice",
+      "args": [
+        {
+          "name": "call_id",
+          "type": "String",
+          "optional": false
+        },
+        {
+          "name": "request_id",
+          "type": "String",
+          "optional": false
+        },
+        {
+          "name": "events",
+          "type": "Vec<serde_json::Value>",
+          "optional": false
+        }
+      ],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "voice.call.relay",
+      "engine_params": [
+        {
+          "key": "call_id",
+          "from": "call_id",
+          "optional": false
+        },
+        {
+          "key": "request_id",
+          "from": "request_id",
+          "optional": false
+        },
+        {
+          "key": "events",
+          "from": "events",
+          "optional": false
+        }
+      ],
+      "passthrough": null,
+      "host_effects": []
+    },
+    {
+      "command": "voice_key_set",
+      "module": "voice",
+      "args": [
+        {
+          "name": "layer",
+          "type": "String",
+          "optional": false
+        },
+        {
+          "name": "api_key",
+          "type": "String",
+          "optional": false
+        }
+      ],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "voice.key.set",
+      "engine_params": [
+        {
+          "key": "layer",
+          "from": "layer",
+          "optional": false
+        },
+        {
+          "key": "api_key",
+          "from": "api_key",
+          "optional": false
+        }
+      ],
+      "passthrough": null,
+      "host_effects": []
+    },
+    {
+      "command": "voice_key_clear",
+      "module": "voice",
+      "args": [
+        {
+          "name": "layer",
+          "type": "String",
+          "optional": false
+        }
+      ],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "voice.key.clear",
+      "engine_params": [
+        {
+          "key": "layer",
+          "from": "layer",
+          "optional": false
+        }
+      ],
+      "passthrough": null,
+      "host_effects": []
+    },
+    {
+      "command": "voice_voices_list",
+      "module": "voice",
+      "args": [
+        {
+          "name": "layer",
+          "type": "Option<String>",
+          "optional": true
+        }
+      ],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "voice.voices.list",
+      "engine_params": [
+        {
+          "key": "layer",
+          "from": "layer",
+          "optional": true
+        }
+      ],
+      "passthrough": null,
+      "host_effects": []
+    },
+    {
+      "command": "voice_voices_preview",
+      "module": "voice",
+      "args": [
+        {
+          "name": "layer",
+          "type": "Option<String>",
+          "optional": true
+        },
+        {
+          "name": "voice_id",
+          "type": "String",
+          "optional": false
+        }
+      ],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "voice.voices.preview",
+      "engine_params": [
+        {
+          "key": "layer",
+          "from": "layer",
+          "optional": true
+        },
+        {
+          "key": "voice_id",
+          "from": "voice_id",
+          "optional": false
+        }
+      ],
       "passthrough": null,
       "host_effects": []
     }

@@ -1,8 +1,11 @@
 import { platform } from '../../platform'
 import type { VoiceCall, VoiceFragment, VoiceLayer, VoiceSettings } from '../../types/protocol.generated'
 
-/** Una voz integrada por nombre, o una diseñada por el usuario (`{ id: "voice_…" }`). */
-export type VoiceChoice = string | { id: string }
+/**
+ * Una voz integrada por nombre, una diseñada por el usuario (`{ id: "voice_…" }`)
+ * o una de su biblioteca en la capa (`{ id, name }`; "" deja la de la capa).
+ */
+export type VoiceChoice = string | { id: string; name?: string }
 
 export interface VoiceConnection {
   id: string
@@ -27,6 +30,18 @@ export interface VoiceTarget {
 export interface VoiceSignaling {
   call: VoiceCall
   sdp: string | null
+  /** Capa con su propio WebSocket: la URL firmada (sirve para esta llamada) y el primer mensaje. */
+  url?: string | null
+  initiation?: Record<string, unknown> | null
+}
+
+/** Una voz de la biblioteca del usuario en la capa (ElevenLabs). */
+export interface AccountVoice {
+  id: string
+  name: string
+  category: string
+  labels: Record<string, string>
+  has_preview: boolean
 }
 
 export interface VoiceTranscriptPage {
@@ -45,9 +60,19 @@ export const voiceApi = {
   usage: () => platform().command<VoiceUsage>('voice_usage_get'),
   design: (name: string, description: string) =>
     platform().command<VoiceDesigned>('voice_voice_design', { name, description }),
+  /** Una descripción de voz escrita desde el Soul, para editarla antes de diseñar. */
+  suggest: (language: string, sessionId?: string) =>
+    platform().command<{ description: string }>('voice_voice_suggest', { language, ...(sessionId ? { session_id: sessionId } : {}) }),
+  setKey: (layer: string, apiKey: string) => platform().command<{ layer: string; has_key: boolean }>('voice_key_set', { layer, api_key: apiKey }),
+  clearKey: (layer: string) => platform().command<{ layer: string; has_key: boolean }>('voice_key_clear', { layer }),
+  voices: (layer: string) => platform().command<{ voices: AccountVoice[] }>('voice_voices_list', { layer }),
+  preview: (layer: string, voiceId: string) =>
+    platform().command<{ mime: string; data: string }>('voice_voices_preview', { layer, voice_id: voiceId }),
+  relay: (callId: string, requestId: string, events: Record<string, unknown>[]) =>
+    platform().command<{ taken: number }>('voice_call_relay', { call_id: callId, request_id: requestId, events }),
   target: (focusedSessionId?: string) =>
     platform().command<VoiceTarget>('voice_target_resolve', focusedSessionId ? { focused_session_id: focusedSessionId } : {}),
-  start: (args: { request_id: string; session_id: string; sdp: string; language?: string }) =>
+  start: (args: { request_id: string; session_id: string; sdp?: string; language?: string }) =>
     platform().command<VoiceCall>('voice_call_start', args),
   get: (callId: string) => platform().command<VoiceCall>('voice_call_get', { call_id: callId }),
   signaling: (callId: string, requestId: string) =>

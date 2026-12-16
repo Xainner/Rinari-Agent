@@ -25,7 +25,12 @@ const SETTINGS: VoiceSettings = {
 const LAYER: VoiceLayer = {
   id: 'gpt-live', name: 'GPT-Live', product: 'openai', models: ['gpt-live-1.1'], default_voice: 'marin',
   voices: { es: ['luciernaga', 'compas'], en: ['marin'] }, price_per_minute: { active: 0.05, standby: 0.02 },
-  designed_voices: true, full_duplex: true, connections: [],
+  designed_voices: true, full_duplex: true, media: 'webrtc', own_key: false, account_voices: false, connections: [],
+}
+const ELEVEN: VoiceLayer = {
+  id: 'elevenlabs', name: 'ElevenLabs', product: 'elevenlabs', models: ['eleven_flash_v2_5', 'eleven_multilingual_v2'], default_voice: '',
+  voices: {}, price_per_minute: { active: 0.08, standby: 0.08 }, designed_voices: false, full_duplex: true,
+  media: 'websocket', own_key: true, account_voices: true, connections: [],
 }
 const MODEL = { provider_id: 'p', capabilities: null, availability: 'ok', settings: {}, active: false }
 const MODELS = [
@@ -142,6 +147,55 @@ describe('Ajustes › Conversación', () => {
     await userEvent.click(screen.getByRole('button', { name: /Crear y usar/ }))
     await waitFor(() => expect(updates()).toContainEqual({ voice: { id: 'voice_abc' } }))
     await waitFor(() => expect(screen.getByTestId('conversation-voice').textContent).toContain('Voz diseñada (voice_abc)'))
+  })
+  it('propone la descripción desde el Soul y se puede editar antes de crear', async () => {
+    settings = { ...SETTINGS, provider_id: 'prv_1' }
+    layer = { ...LAYER, connections: [{ id: 'prv_1', name: 'openai' }] }
+    engine()
+    bridge.mockCommand('voice_voice_suggest', (args) => {
+      expect(args).toEqual({ language: 'es' })
+      return { description: 'Una voz joven y cálida, con calma.' }
+    })
+    render(<I18nProvider lang="es"><ConversationSettings models={MODELS} /></I18nProvider>)
+    await userEvent.click(await screen.findByText('Diseñar una voz'))
+    await userEvent.click(screen.getByRole('button', { name: /Proponer desde el Soul/ }))
+    await waitFor(() => expect((screen.getByLabelText('Descripción') as HTMLTextAreaElement).value).toBe('Una voz joven y cálida, con calma.'))
+  })
+
+  it('ElevenLabs: la llave se guarda aquí, no se vuelve a mostrar y abre las voces de la cuenta', async () => {
+    settings = { ...SETTINGS, layer: 'elevenlabs', model: 'eleven_flash_v2_5', voice: '' }
+    layer = { ...ELEVEN }
+    engine()
+    bridge.mockCommand('voice_key_set', (args) => {
+      expect(args).toEqual({ layer: 'elevenlabs', api_key: 'sk_test_123' })
+      layer = { ...ELEVEN, connections: [{ id: 'key:elevenlabs', name: 'ElevenLabs' }] }
+      settings = { ...settings, provider_id: 'key:elevenlabs' }
+      return { layer: 'elevenlabs', has_key: true }
+    })
+    bridge.mockCommand('voice_voices_list', () => ({
+      voices: [
+        { id: 'aB3dE5fG7hJ9kL1mN2pQ', name: 'Lucía', category: 'premade', labels: { accent: 'latino', gender: 'female' }, has_preview: true },
+        { id: 'zZ9yY8xX7wW6vV5uU4tT', name: 'Mi voz', category: 'cloned', labels: {}, has_preview: false },
+      ],
+    }))
+    bridge.mockCommand('voice_voices_preview', () => ({ mime: 'audio/mpeg', data: 'AAAA' }))
+    const play = vi.fn(async () => {})
+    vi.stubGlobal('Audio', class { onended: unknown = null; play = play; pause = vi.fn(); constructor(readonly src: string) {} })
+    render(<I18nProvider lang="es"><ConversationSettings models={MODELS} /></I18nProvider>)
+    // Sin llave no hay conexión que elegir en Proveedores ni voces que mostrar.
+    expect(await screen.findByTestId('conversation-voices-need-key')).toBeTruthy()
+    expect(screen.queryByTestId('conversation-no-connection')).toBeNull()
+    expect(screen.getByTestId('conversation-price').textContent).toContain('US$0.08 por minuto de llamada')
+    await userEvent.type(screen.getByTestId('conversation-key-input'), 'sk_test_123')
+    await userEvent.click(screen.getByTestId('conversation-key-save'))
+    await screen.findByTestId('conversation-key-saved')
+    expect(document.body.textContent).not.toContain('sk_test_123')
+    await userEvent.click(await screen.findByTestId('conversation-voice'))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /Lucía/ }))
+    await waitFor(() => expect(updates()).toContainEqual({ voice: { id: 'aB3dE5fG7hJ9kL1mN2pQ', name: 'Lucía' } }))
+    await userEvent.click(await screen.findByTestId('conversation-voice-preview'))
+    await waitFor(() => expect(play).toHaveBeenCalled())
+    expect(bridge.calls.find((item) => item.name === 'voice_voices_preview')?.args).toEqual({ layer: 'elevenlabs', voice_id: 'aB3dE5fG7hJ9kL1mN2pQ' })
   })
 })
 
@@ -286,6 +340,154 @@ describe('Una llamada de punta a punta (audio falso)', () => {
     expect(bridge.calls.map((item) => item.name)).toContain('voice_call_hang_up')
   })
 
+  it('ElevenLabs: abre el socket firmado, pasa al Engine lo que no es audio y obedece lo que contesta', async () => {
+    settings = { ...SETTINGS, layer: 'elevenlabs', provider_id: 'key:elevenlabs', voice: '' }
+    layer = { ...ELEVEN, connections: [{ id: 'key:elevenlabs', name: 'ElevenLabs' }] }
+    engine()
+    const track = { enabled: true, onended: null as null | (() => void), stop: vi.fn() }
+    const stream = { getAudioTracks: () => [track], getTracks: () => [track] }
+    const node = () => ({ connect: vi.fn(), disconnect: vi.fn() })
+    const started: number[] = []
+    let processor: { onaudioprocess: null | ((event: unknown) => void) } | null = null
+    class Context {
+      currentTime = 0
+      destination = {}
+      resume = vi.fn(async () => {})
+      close = vi.fn(async () => {})
+      createAnalyser() {
+        return { ...node(), fftSize: 32, getFloatTimeDomainData: (samples: Float32Array) => samples.fill(0) }
+      }
+      createMediaStreamSource() {
+        return node()
+      }
+      createGain() {
+        return { ...node(), gain: { value: 1 } }
+      }
+      createScriptProcessor() {
+        processor = { ...node(), onaudioprocess: null }
+        return processor
+      }
+      createBuffer(_channels: number, length: number, rate: number) {
+        return { duration: length / rate, copyToChannel: vi.fn() }
+      }
+      createBufferSource() {
+        return { ...node(), buffer: null, onended: null, start: (at: number) => started.push(at), stop: vi.fn() }
+      }
+    }
+    class FakeSocket {
+      static OPEN = 1
+      static CONNECTING = 0
+      static last: FakeSocket | null = null
+      readyState = 0
+      sent: Record<string, unknown>[] = []
+      onopen: null | (() => void) = null
+      onmessage: null | ((event: { data: string }) => void) = null
+      onerror: null | (() => void) = null
+      onclose: null | ((event: { code: number }) => void) = null
+      constructor(readonly url: string) {
+        FakeSocket.last = this
+      }
+      send(text: string) {
+        this.sent.push(JSON.parse(text))
+      }
+      close(code: number) {
+        this.readyState = 3
+        queueMicrotask(() => this.onclose?.({ code }))
+      }
+      open() {
+        this.readyState = 1
+        this.onopen?.()
+      }
+      server(data: Record<string, unknown>) {
+        this.onmessage?.({ data: JSON.stringify(data) })
+      }
+    }
+    vi.stubGlobal('AudioContext', Context)
+    vi.stubGlobal('WebSocket', FakeSocket)
+    vi.stubGlobal('navigator', { ...navigator, mediaDevices: { getUserMedia: vi.fn(async () => stream) } })
+    const url = 'wss://api.elevenlabs.io/v1/convai/conversation?agent_id=a&conversation_signature=s'
+    const initiation = { type: 'conversation_initiation_client_data', conversation_config_override: { agent: { language: 'es' } } }
+    bridge.mockCommand('voice_call_start', (args) => {
+      expect(args).toEqual({ request_id: expect.any(String), session_id: 'ses_a', language: 'es' })
+      return call('connecting', { layer: 'elevenlabs' })
+    })
+    bridge.mockCommand('voice_call_signaling_get', () => ({ call: call('connecting'), sdp: null, url, initiation }))
+    bridge.mockCommand('voice_call_client_ready', () => call('active'))
+    bridge.mockCommand('voice_call_relay', (args) => ({ taken: (args.events as unknown[]).length }))
+    bridge.mockCommand('voice_call_hang_up', () => call('closing'))
+    bridge.mockCommand('voice_call_control', () => call('active'))
+    const relayed = () => bridge.calls.filter((item) => item.name === 'voice_call_relay').flatMap((item) => item.args.events as Array<Record<string, unknown>>)
+
+    const starting = callController.start('ses_a')
+    await waitFor(() => expect(FakeSocket.last?.url).toBe(url))
+    const ws = FakeSocket.last!
+    ws.open()
+    expect(ws.sent[0]).toEqual(initiation)
+    ws.server({ type: 'conversation_initiation_metadata', conversation_initiation_metadata_event: { conversation_id: 'conv_1', agent_output_audio_format: 'pcm_16000' } })
+    await starting
+    expect(useCallStore.getState().phase).toBe('active')
+    // El inicio llega al Engine antes de que la app diga que está lista.
+    const names = bridge.calls.map((item) => item.name)
+    expect(names.indexOf('voice_call_relay')).toBeLessThan(names.indexOf('voice_call_client_ready'))
+    expect(relayed()[0]).toMatchObject({ type: 'conversation_initiation_metadata' })
+
+    // El micrófono sale como PCM; el audio de la voz se encola y no va al Engine.
+    processor!.onaudioprocess!({ inputBuffer: { getChannelData: () => new Float32Array(4) } })
+    expect(ws.sent.some((message) => typeof message.user_audio_chunk === 'string')).toBe(true)
+    ws.server({ type: 'audio', audio_event: { audio_base_64: 'AAAAAAAAAAA=', event_id: 1 } })
+    ws.server({ type: 'audio', audio_event: { audio_base_64: 'AAAAAAAAAAA=', event_id: 2 } })
+    expect(started.length).toBe(2)
+    expect(started[1]).toBeGreaterThan(started[0])
+    ws.server({ type: 'ping', ping_event: { event_id: 7 } })
+    expect(ws.sent).toContainEqual({ type: 'pong', event_id: 7 })
+    ws.server({ type: 'client_tool_call', client_tool_call: { tool_name: 'delegate', tool_call_id: 't1', parameters: { request: 'revisa el PR' } } })
+    await waitFor(() => expect(relayed().map((event) => event.type)).toContain('client_tool_call'))
+    expect(relayed().some((event) => event.type === 'audio' || event.type === 'ping')).toBe(false)
+
+    // Lo que el Engine contesta va al socket; lo de la app (silencio, colgar) se hace aquí.
+    act(() => bridge.emitEngineEvent({ type: 'event', event: 'voice.call.relay', payload: { call_id: 'voice_1', messages: [{ type: 'client_tool_result', tool_call_id: 't1', result: 'Listo.', is_error: false }] } } as never))
+    expect(ws.sent).toContainEqual({ type: 'client_tool_result', tool_call_id: 't1', result: 'Listo.', is_error: false })
+    act(() => bridge.emitEngineEvent({ type: 'event', event: 'voice.call.relay', payload: { call_id: 'voice_1', messages: [{ type: 'rinari.mute' }] } } as never))
+    const before = ws.sent.length
+    processor!.onaudioprocess!({ inputBuffer: { getChannelData: () => new Float32Array(4) } })
+    expect(ws.sent.length).toBe(before)
+    act(() => bridge.emitEngineEvent({ type: 'event', event: 'voice.call.relay', payload: { call_id: 'voice_other', messages: [{ type: 'rinari.close' }] } } as never))
+    expect(ws.readyState).toBe(1)
+    act(() => bridge.emitEngineEvent({ type: 'event', event: 'voice.call.relay', payload: { call_id: 'voice_1', messages: [{ type: 'rinari.close' }] } } as never))
+    expect(ws.readyState).toBe(3)
+    await waitFor(() => expect(relayed()).toContainEqual({ type: 'session.closed', reason: 'closed' }))
+    // Un cierre normal no es un error: el Engine cuenta cómo terminó.
+    expect(useCallStore.getState().phase).toBe('active')
+    act(() => bridge.emitEngineEvent({ type: 'event', event: 'voice.call.updated', payload: call('closed') as unknown as Record<string, unknown> } as never))
+    await waitFor(() => expect(useCallStore.getState().phase).toBe('idle'))
+    expect(track.stop).toHaveBeenCalled()
+  })
+
+  it('ElevenLabs: una URL que no es de la capa no se abre', async () => {
+    settings = { ...SETTINGS, layer: 'elevenlabs', provider_id: 'key:elevenlabs', voice: '' }
+    layer = { ...ELEVEN, connections: [{ id: 'key:elevenlabs', name: 'ElevenLabs' }] }
+    engine()
+    const track = { enabled: true, onended: null, stop: vi.fn() }
+    const node = () => ({ connect: vi.fn(), disconnect: vi.fn() })
+    vi.stubGlobal('AudioContext', class {
+      resume = vi.fn(async () => {})
+      close = vi.fn(async () => {})
+      destination = {}
+      createAnalyser = () => ({ ...node(), fftSize: 32, getFloatTimeDomainData: vi.fn() })
+      createMediaStreamSource = () => node()
+    })
+    const opened = vi.fn()
+    vi.stubGlobal('WebSocket', class { static OPEN = 1; constructor() { opened() } })
+    vi.stubGlobal('navigator', { ...navigator, mediaDevices: { getUserMedia: vi.fn(async () => ({ getAudioTracks: () => [track], getTracks: () => [track] })) } })
+    bridge.mockCommand('voice_call_start', () => call('connecting'))
+    bridge.mockCommand('voice_call_signaling_get', () => ({ call: call('connecting'), sdp: null, url: 'wss://evil.example/socket', initiation: {} }))
+    bridge.mockCommand('voice_call_hang_up', () => call('closing'))
+    await callController.start('ses_a')
+    expect(opened).not.toHaveBeenCalled()
+    expect(useCallStore.getState()).toMatchObject({ phase: 'error', error: { key: 'conversation.error.connection' } })
+    expect(bridge.calls.map((item) => item.name)).toContain('voice_call_hang_up')
+  })
+
   it('sin micrófono se dice, y no se abre nada en el Engine', async () => {
     vi.stubGlobal('RTCPeerConnection', class {})
     vi.stubGlobal('navigator', { ...navigator, mediaDevices: { getUserMedia: vi.fn(async () => { throw new Error('denied') }) } })
@@ -312,6 +514,7 @@ describe('Por qué se cortó', () => {
     )
     useUIStore.setState({ lang: 'en' })
     expect(failureText({ reason: 'rejected', detail: 'The voice service rejected the request (HTTP 401).' })).toContain('refused the call')
+    expect(failureText({ reason: 'layer_key', detail: 'The voice layer refused its key or has no credits (HTTP 401).' })).toContain('Settings › Conversation')
     expect(failureText({ reason: 'brand-new', detail: 'Something new.' })).toBe('Something new.')
     expect(failureText({ reason: null, detail: null })).toBeUndefined()
   })

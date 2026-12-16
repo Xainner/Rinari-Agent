@@ -103,6 +103,9 @@ describe('CSP de producción', () => {
     expect(csp).not.toMatch(/frame-src[^;]*https:/)
     expect(csp).toContain("frame-ancestors 'none'")
     expect(csp).toContain("object-src 'none'")
+    // Only the voice layer's own WebSocket hosts, never any remote origin.
+    expect(csp).toContain('connect-src app://rinari wss://api.elevenlabs.io')
+    expect(csp).not.toMatch(/connect-src[^;]*https:/)
   })
 
   it('no reutiliza la CSP de Tauri', () => {

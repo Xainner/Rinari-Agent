@@ -3070,6 +3070,15 @@
       ]
     },
     {
+      "command": "voice_call_relay",
+      "kind": "engine",
+      "method": "voice.call.relay",
+      "manual": false,
+      "callers": [
+        "src/features/conversation/api.ts"
+      ]
+    },
+    {
       "command": "voice_call_signaling_get",
       "kind": "engine",
       "method": "voice.call.signaling.get",
@@ -3095,6 +3104,20 @@
       "callers": [
         "src/features/conversation/api.ts"
       ]
+    },
+    {
+      "command": "voice_key_clear",
+      "kind": "engine",
+      "method": "voice.key.clear",
+      "manual": false,
+      "callers": []
+    },
+    {
+      "command": "voice_key_set",
+      "kind": "engine",
+      "method": "voice.key.set",
+      "manual": false,
+      "callers": []
     },
     {
       "command": "voice_settings_get",
@@ -3149,6 +3172,31 @@
       "callers": [
         "src/features/conversation/api.ts"
       ]
+    },
+    {
+      "command": "voice_voice_suggest",
+      "kind": "engine",
+      "method": "voice.voice.suggest",
+      "manual": false,
+      "callers": [
+        "src/features/conversation/api.ts"
+      ]
+    },
+    {
+      "command": "voice_voices_list",
+      "kind": "engine",
+      "method": "voice.voices.list",
+      "manual": false,
+      "callers": [
+        "src/features/conversation/api.ts"
+      ]
+    },
+    {
+      "command": "voice_voices_preview",
+      "kind": "engine",
+      "method": "voice.voices.preview",
+      "manual": false,
+      "callers": []
     },
     {
       "command": "workspace_dir_list",
@@ -3270,10 +3318,10 @@
     }
   ],
   "summary": {
-    "commands": 389,
-    "engine_backed": 383,
+    "commands": 395,
+    "engine_backed": 389,
     "host_only": 6,
     "manual_adapters": 8,
-    "without_callers": 121
+    "without_callers": 124
   }
 }

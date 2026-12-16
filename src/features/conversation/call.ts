@@ -5,11 +5,13 @@ import { commandMessage } from '../../services/engine'
 import { useUIStore } from '../../stores/ui'
 import type { VoiceCall, VoiceFragment } from '../../types/protocol.generated'
 import { ENDED_STATES, voiceApi } from './api'
+import { LayerSocket } from './layerSocket'
 
 /**
  * Una llamada de voz con un chat (idea-conversacion.md §4). La app solo lleva
- * el audio (WebRTC); la llave, la conexión de control, lo que se dijo y el
- * costo son del Engine. Una llamada a la vez.
+ * el audio: WebRTC con GPT-Live, o el WebSocket firmado de la capa con
+ * ElevenLabs (layerSocket.ts). La llave, el control de la llamada, lo que se
+ * dijo y el costo son del Engine. Una llamada a la vez.
  */
 export type CallPhase = 'idle' | 'connecting' | 'active' | 'ending' | 'error'
 
@@ -59,10 +61,25 @@ class CallError extends Error {
   }
 }
 
+/** El Engine terminó la llamada antes de conectar; el texto ya va en el idioma de la app. */
+class CallEnded extends Error {}
+
+/** Cómo lleva el audio la capa elegida; sin poder leerlo, WebRTC. */
+async function layerMedia(): Promise<'webrtc' | 'websocket'> {
+  try {
+    const [settings, catalog] = await Promise.all([voiceApi.settings(), voiceApi.catalog()])
+    const layer = catalog.layers.find((item) => item.id === settings.layer) as { media?: string } | undefined
+    return layer?.media === 'websocket' ? 'websocket' : 'webrtc'
+  } catch {
+    return 'webrtc'
+  }
+}
+
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 export class CallController {
   private peer: RTCPeerConnection | null = null
+  private socket: LayerSocket | null = null
   private stream: MediaStream | null = null
   private output: HTMLAudioElement | null = null
   private context: AudioContext | null = null
@@ -99,7 +116,11 @@ export class CallController {
     const request = (this.request = crypto.randomUUID())
     useCallStore.setState({ ...INITIAL, phase: 'connecting', sessionId, presence: options.presence === true })
     try {
-      if (typeof RTCPeerConnection === 'undefined' || !navigator.mediaDevices?.getUserMedia) throw new CallError('conversation.error.unsupported')
+      const media = await layerMedia()
+      check()
+      if (!navigator.mediaDevices?.getUserMedia) throw new CallError('conversation.error.unsupported')
+      if (media === 'webrtc' && typeof RTCPeerConnection === 'undefined') throw new CallError('conversation.error.unsupported')
+      if (media === 'websocket' && typeof WebSocket === 'undefined') throw new CallError('conversation.error.unsupported')
       let stream: MediaStream
       try {
         stream = await navigator.mediaDevices.getUserMedia({
@@ -114,6 +135,10 @@ export class CallController {
         check()
       }
       this.stream = stream
+      if (media === 'websocket') {
+        await this.startSocket(sessionId, request, stream, check, generation)
+        return
+      }
       this.context = new AudioContext()
       await this.context.resume().catch(() => {})
       this.inputMeter = this.context.createAnalyser()
@@ -164,7 +189,7 @@ export class CallController {
           await peer.setRemoteDescription({ type: 'answer', sdp: signal.sdp })
           break
         }
-        if (ENDED_STATES.has(signal.call.state)) throw Object.assign(new Error(signal.call.detail ?? ''), { engine: true })
+        if (ENDED_STATES.has(signal.call.state)) throw new CallEnded(failureText(signal.call) ?? '')
         if (Date.now() > deadline) throw new CallError('conversation.error.timeout')
         await wait(150)
       }
@@ -183,8 +208,73 @@ export class CallController {
     } catch (error) {
       if (generation !== this.generation) return
       if (error instanceof CallError) await this.stop({ key: error.key })
+      else if (error instanceof CallEnded) await this.stop({ text: error.message || undefined, key: error.message ? undefined : 'conversation.error.connection' })
       else await this.stop({ text: commandMessage(error) || undefined, key: commandMessage(error) ? undefined : 'conversation.error.connection' })
     }
+  }
+
+  /**
+   * Una capa con su propio WebSocket (ElevenLabs): el Engine prepara el agente y
+   * firma la URL; la app abre el socket con el primer mensaje que el Engine
+   * armó, y el micrófono se abre cuando la llamada ya está lista.
+   */
+  private async startSocket(sessionId: string, request: string, stream: MediaStream, check: () => void, generation: number): Promise<void> {
+    // La capa habla PCM de 16 kHz: el contexto va a esa frecuencia para el micrófono y la voz.
+    const context = (this.context = new AudioContext({ sampleRate: 16000 }))
+    await context.resume().catch(() => {})
+    this.inputMeter = context.createAnalyser()
+    context.createMediaStreamSource(stream).connect(this.inputMeter)
+    stream.getAudioTracks().forEach((track) => {
+      track.onended = () => this.fail({ key: 'conversation.error.microphone' })
+    })
+    this.unsubs.push(await platform().events.onEngineEvent(({ event, payload }) => this.onEvent(event, payload)))
+    check()
+    const call = await voiceApi.start({ request_id: request, session_id: sessionId, language: useUIStore.getState().lang })
+    if (generation !== this.generation) {
+      await voiceApi.hangUp(call.id, request).catch(() => {})
+      return
+    }
+    useCallStore.setState({ call })
+    const deadline = Date.now() + CONNECT_MS
+    let url = ''
+    let initiation: Record<string, unknown> | null = null
+    for (;;) {
+      check()
+      const signal = await voiceApi.signaling(call.id, request)
+      check()
+      if (signal.url && signal.initiation) {
+        url = signal.url
+        initiation = signal.initiation
+        break
+      }
+      if (ENDED_STATES.has(signal.call.state)) throw new CallEnded(failureText(signal.call) ?? '')
+      if (Date.now() > deadline) throw new CallError('conversation.error.timeout')
+      await wait(150)
+    }
+    const socket = (this.socket = new LayerSocket({
+      url,
+      initiation,
+      context,
+      stream,
+      relay: (events) => voiceApi.relay(call.id, request, events),
+      closed: (clean) => {
+        // Un cierre normal lo cuenta el Engine (voice.call.updated); uno brusco se corta aquí.
+        if (!clean) this.fail({ key: 'conversation.error.connection' })
+      },
+    }))
+    this.outputMeter = socket.outputMeter
+    try {
+      await socket.open(Math.max(1000, deadline - Date.now()))
+    } catch {
+      check()
+      throw new CallError(Date.now() > deadline ? 'conversation.error.timeout' : 'conversation.error.connection')
+    }
+    check()
+    useCallStore.setState({ call: await voiceApi.ready(call.id, request) })
+    check()
+    socket.setMuted(false)
+    useCallStore.setState({ phase: 'active' })
+    this.timer = setInterval(() => this.tick(), 100)
   }
 
   private onEvent(event: string, payload: Record<string, unknown>) {
@@ -209,6 +299,8 @@ export class CallController {
       }
     } else if (event === 'voice.usage.updated' && payload.call_id === callId && typeof payload.cost_usd === 'number') {
       useCallStore.setState({ costUsd: payload.cost_usd })
+    } else if (event === 'voice.call.relay' && payload.call_id === callId) {
+      this.socket?.deliver(payload.messages)
     }
   }
 
@@ -239,6 +331,7 @@ export class CallController {
     this.stream?.getAudioTracks().forEach((track) => {
       track.enabled = !muted
     })
+    this.socket?.setMuted(muted)
     useCallStore.setState({ muted, hearing: false })
     await voiceApi.control(state.call.id, this.request, muted ? 'mute' : 'unmute').catch(() => {})
   }
@@ -282,6 +375,9 @@ export class CallController {
       peer.close()
     }
     this.peer = null
+    const socket = this.socket
+    this.socket = null
+    socket?.close()
     if (this.context) void this.context.close().catch(() => {})
     this.context = null
     this.inputMeter = null

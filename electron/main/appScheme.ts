@@ -11,6 +11,7 @@
  */
 
 import { join, normalize, resolve, sep } from 'node:path'
+import { VOICE_SOCKET_ORIGINS } from '../shared/voiceHosts'
 
 export const APP_SCHEME = 'app'
 export const APP_HOST = 'rinari'
@@ -124,7 +125,9 @@ export function contentSecurityPolicy(devOrigin?: string): string {
     `img-src ${self}${dev} data: blob:`,
     `font-src ${self}${dev} data:`,
     `media-src ${self}${dev} data: blob:`,
-    `connect-src ${self}${dev}${socket}`,
+    // El WebSocket de la capa de voz que lleva su propio audio (ElevenLabs),
+    // con la URL que firma el Engine; nada más sale del renderer.
+    `connect-src ${self}${dev}${socket} ${VOICE_SOCKET_ORIGINS.join(' ')}`,
     "object-src 'none'",
     // Solo las vistas previas HTML locales y aisladas (HtmlPreview: loopback
     // o `<id>.localhost`), nunca un sitio remoto (plan 0.4.0 #58). CSP no

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Plus, RotateCcw, Wand2 } from 'lucide-react'
+import { Plus, RotateCcw, Sparkles, Wand2 } from 'lucide-react'
 import { toast } from 'sonner'
 import EffortPicker from '../../components/composer/EffortPicker'
 import ModelPicker from '../../components/composer/ModelPicker'
@@ -8,13 +8,17 @@ import { Row, Section, labelClass } from '../../components/settings/parts'
 import { Select, type SelectOption } from '../../components/ui/select'
 import { Switch } from '../../components/ui/switch'
 import { useI18n } from '../../i18n'
+import { brandForProduct } from '../../lib/providerBrand'
+import { connectorLogoSource } from '../connectors/ConnectorLogo'
 import type { ReasoningEffort } from '../../lib/reasoning'
 import { platform } from '../../platform'
 import { commandMessage, type ModelSummary, type ProviderSummary } from '../../services/engine'
 import { useUIStore } from '../../stores/ui'
 import type { VoiceLayer, VoiceSettings } from '../../types/protocol.generated'
+import AccountVoices from './AccountVoices'
 import { voiceApi, voiceKey, type VoiceChoice, type VoiceUsage } from './api'
 import { useConversationAvailability } from './availability'
+import LayerKey from './LayerKey'
 import { useWakeStore } from './wake'
 
 /**
@@ -37,12 +41,23 @@ export function wakeLevel(threshold: number): (typeof WAKE_LEVELS)[number]['valu
 const IDLE_CHOICES = [60, 120, 300, 600]
 
 const usd = (value: number) => `US$${value.toFixed(2)}`
+
+/**
+ * La marca de una capa: la de su proveedor (GPT-Live → OpenAI) o, si no es un
+ * proveedor de modelos, su logo oficial de conector (ElevenLabs).
+ */
+function LayerLogo({ product }: { product: string }) {
+  const connector = brandForProduct(product) ? undefined : connectorLogoSource(product, 'remote')
+  if (!connector) return <ProviderLogo productId={product} size={15} />
+  return <img src={connector.src} alt="" aria-hidden="true" draggable={false} width={15} height={15} className="shrink-0 rounded-[4px]" />
+}
 const DESIGNED = 'designed:'
 
 /**
  * Ajustes › Conversación (idea-conversacion.md §6). Todo lo define el
  * usuario: la capa de voz y su conexión, la voz, el cerebro, las aprobaciones
- * habladas, cuándo cuelga y el tope de gasto. Las llaves viven en Proveedores.
+ * habladas, cuándo cuelga y el tope de gasto. Las llaves de GPT-Live viven en
+ * Proveedores; la de una capa que no es proveedor de modelos (ElevenLabs), aquí.
  */
 export default function ConversationSettings({ models, providers = [] }: { models: ModelSummary[]; providers?: ProviderSummary[] }) {
   const { t } = useI18n()
@@ -54,6 +69,8 @@ export default function ConversationSettings({ models, providers = [] }: { model
   const [cap, setCap] = useState('')
   const [designing, setDesigning] = useState(false)
   const [design, setDesign] = useState({ name: '', description: '' })
+  const [suggesting, setSuggesting] = useState(false)
+  const lang = useUIStore((s) => s.lang)
   const wakeError = useWakeStore((s) => s.error)
 
   const load = useCallback(async () => {
@@ -106,6 +123,19 @@ export default function ConversationSettings({ models, providers = [] }: { model
     }
   }
 
+  /** V4: la descripción sale del Soul de quien habla en las llamadas; el usuario la edita. */
+  async function suggestVoice() {
+    setSuggesting(true)
+    try {
+      const { description } = await voiceApi.suggest(lang)
+      setDesign((current) => ({ ...current, description }))
+    } catch (err) {
+      toast.error(commandMessage(err))
+    } finally {
+      setSuggesting(false)
+    }
+  }
+
   function saveCap() {
     if (!settings) return
     const text = cap.trim().replace(',', '.')
@@ -137,7 +167,7 @@ export default function ConversationSettings({ models, providers = [] }: { model
   const layerOptions: SelectOption[] = layers.map((item) => ({
     value: item.id,
     label: item.name,
-    icon: <ProviderLogo productId={item.product} size={15} />,
+    icon: <LayerLogo product={item.product} />,
   }))
   const connectionOptions: SelectOption[] = connections.map((connection) => {
     const record = providerOf(connection.id)
@@ -187,10 +217,23 @@ export default function ConversationSettings({ models, providers = [] }: { model
           <Select id="conversation-layer" value={settings.layer} options={layerOptions} onChange={(value) => void save({ layer: value })} label={t('conversation.layer')} />
           {price?.active !== undefined && (
             <p className="mt-1.5 text-xs text-[var(--text-subtle)]" data-testid="conversation-price">
-              {t('conversation.price', { active: usd(price.active), standby: usd(price.standby ?? 0) })}
+              {price.active === price.standby
+                ? t('conversation.priceFlat', { active: usd(price.active) })
+                : t('conversation.price', { active: usd(price.active), standby: usd(price.standby ?? 0) })}
             </p>
           )}
         </div>
+        {layer?.own_key ? (
+          <LayerKey
+            layer={layer.id}
+            product={layer.name}
+            saved={connections.length > 0}
+            onChanged={() => {
+              void load()
+              void useConversationAvailability.getState().refresh()
+            }}
+          />
+        ) : (
         <div>
           <label className={labelClass} htmlFor="conversation-connection">{t('conversation.connection')}</label>
           {connections.length === 0 ? (
@@ -212,6 +255,7 @@ export default function ConversationSettings({ models, providers = [] }: { model
           )}
           <p className="mt-1.5 text-xs text-[var(--text-subtle)]">{t('conversation.connectionDesc')}</p>
         </div>
+        )}
         {(layer?.models.length ?? 0) > 1 && (
           <div>
             <label className={labelClass} htmlFor="conversation-model">{t('conversation.model')}</label>
@@ -221,6 +265,9 @@ export default function ConversationSettings({ models, providers = [] }: { model
       </Section>
 
       <Section title={t('conversation.voice')} desc={t('conversation.voiceDesc')}>
+        {layer?.account_voices ? (
+          <AccountVoices layer={layer.id} product={layer.name} value={settings.voice} enabled={connections.length > 0} onChange={(voice) => void save({ voice })} />
+        ) : (
         <Select
           id="conversation-voice"
           value={designed ? `${DESIGNED}${currentVoice}` : currentVoice}
@@ -232,6 +279,7 @@ export default function ConversationSettings({ models, providers = [] }: { model
           }}
           testId="conversation-voice"
         />
+        )}
         {layer?.designed_voices && (
           <details className="conversation-design" data-testid="conversation-design">
             <summary className="conversation-design-summary">
@@ -244,7 +292,12 @@ export default function ConversationSettings({ models, providers = [] }: { model
                 <input id="conversation-design-name" className="field-input" value={design.name} maxLength={80} onChange={(event) => setDesign((current) => ({ ...current, name: event.target.value }))} />
               </div>
               <div>
-                <label className={labelClass} htmlFor="conversation-design-description">{t('conversation.designDescription')}</label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className={labelClass} htmlFor="conversation-design-description">{t('conversation.designDescription')}</label>
+                  <button type="button" className="btn btn-quiet btn-sm" disabled={suggesting} onClick={() => void suggestVoice()} data-testid="conversation-design-suggest">
+                    <Sparkles size={13} aria-hidden="true" /> {suggesting ? t('conversation.designSuggesting') : t('conversation.designSuggest')}
+                  </button>
+                </div>
                 <textarea
                   id="conversation-design-description"
                   className="field-input conversation-design-text"

@@ -48,8 +48,21 @@ const RISK: Record<string, I18nKey> = {
   critical: 'approval.risk.critical',
 }
 
+/**
+ * Lo que no tiene vuelta atrás en las apps del dueño (RC-2): el Engine manda
+ * `efecto|qué hace` («send|click «Enviar» (button) — OUTLOOK»).
+ */
+const DESKTOP_EFFECT: Record<string, I18nKey> = {
+  send: 'approval.desktop.send',
+  buy: 'approval.desktop.buy',
+  publish: 'approval.desktop.publish',
+  delete: 'approval.desktop.delete',
+}
+
 export interface ApprovalCopy {
   title: string
+  /** El destino como se muestra (sin la marca de efecto de las manos). */
+  target: string | null
   /** Herramienta que lo pidió (`http.request`), cuando el Engine la nombra. */
   tool: string | null
   /** Aviso extra para las reglas que lo merecen (contenido externo). */
@@ -62,6 +75,19 @@ export interface ApprovalCopy {
  * no conocemos (un Engine más nuevo) conserva el texto del Engine.
  */
 export function approvalCopy(item: ApprovalTimelineItem, t: Translate): ApprovalCopy {
+  if (item.ruleId === 'desktop_commit') {
+    const raw = item.target ?? ''
+    const bar = raw.indexOf('|')
+    const effect = bar > 0 ? raw.slice(0, bar) : ''
+    const what = bar > 0 ? raw.slice(bar + 1) : raw
+    return {
+      title: t(DESKTOP_EFFECT[effect] ?? 'approval.desktop.other'),
+      target: what || null,
+      tool: null,
+      note: t('approval.note.desktop'),
+      risk: RISK[item.risk] ? t(RISK[item.risk]) : item.risk,
+    }
+  }
   const description = item.description || item.capability
   const separator = description.indexOf(': ')
   const tool = separator > 0 && !description.slice(0, separator).includes(' ') ? description.slice(0, separator) : null
@@ -70,6 +96,7 @@ export function approvalCopy(item: ApprovalTimelineItem, t: Translate): Approval
   const key = runner !== null ? 'approval.rule.readOnlyTests' as I18nKey : item.ruleId ? (item.grantScope === 'chats' && CHAT_TITLE[item.ruleId]) || RULE_TITLE[item.ruleId] : undefined
   return {
     title: key ? t(key, { target: item.target ?? '', capability: item.capability, runner: runner ?? '' }) : description,
+    target: item.target ?? null,
     tool: key ? tool : null,
     note: item.ruleId === 'external_content_send' ? t('approval.note.externalSend') : null,
     risk: RISK[item.risk] ? t(RISK[item.risk]) : item.risk,

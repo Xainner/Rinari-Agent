@@ -865,7 +865,11 @@ export const scenarios = {
     }, presenceHandsLaneOf),
   },
   'desktop-switch': {
-    title: '«Permitir que Rinari use esta PC»: encendido por defecto en Ajustes → Permisos, y el Engine guarda el cambio',
+    title: '«Permitir que Rinari use esta PC» y «Confirmar lo que no tiene vuelta atrás»: encendidos por defecto en Ajustes → Permisos, y el Engine guarda cada cambio',
+    phases: ['exercise'],
+  },
+  'hands-frame': {
+    title: '«Rinari está usando tu PC»: un marco por pantalla que deja pasar el mouse, la píldora arriba sin robar el foco, la pausa, «Detener» llega al renderer y todo se va al terminar',
     phases: ['exercise'],
   },
   orb: {

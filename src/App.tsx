@@ -99,6 +99,7 @@ import agencyHero from './assets/agency/agency-hero.webp'
 import { useProfileStore } from './features/profiles/profileStore'
 import ReconnectNotifier from './features/connectors/ReconnectNotifier'
 import { useOrbBridge } from './features/orb/useOrbBridge'
+import { useHandsFrame } from './features/hands/useHandsFrame'
 import { latestTimeline } from './features/orb/orbView'
 
 const BoardView = lazy(() => import('./features/board/BoardView'))
@@ -710,6 +711,8 @@ function App() {
     void session.selectSession(id)
     goChat()
   })
+  // «Rinari está usando tu PC» (idea-orbe.md §4.5): el marco en cada pantalla y «Detener».
+  useHandsFrame(session)
   const presenceActive = !inAgency && view === 'chat' && presenceEnabled && presenceId !== null && session.activeSession === presenceId
   const presenceFullActive = presenceActive && presenceFull
   useEffect(() => {

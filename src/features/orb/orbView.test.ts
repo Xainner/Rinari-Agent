@@ -134,3 +134,18 @@ describe('the reply said from the bubble', () => {
     })
   })
 })
+
+describe('the orb and the hands (fase 3)', () => {
+  it('shows the hands while she acts in the owner’s apps, and the pause when he touched the mouse', () => {
+    const acting = timeline({
+      items: [{ id: 'i1', type: 'tool', activitySeq: 1, occurredAt: 1, toolCallId: 'c1', tool: 'desktop.click', status: 'running', arguments: '{"ref":5}' }],
+    })
+    const view = buildOrbView(input({ timelines: { [acting.turnId]: acting }, busySessions: new Set([P]) }))
+    expect(view).toMatchObject({ state: 'hands', pill: 'Haciendo clic…', busy: true })
+    const paused = timeline({
+      items: [{ id: 'i1', type: 'tool', activitySeq: 1, occurredAt: 1, toolCallId: 'c1', tool: 'desktop.click', status: 'failed', arguments: '{}', presentation: { kind: 'tool', data: { reason: 'paused' } } }],
+    })
+    const stopped = buildOrbView(input({ timelines: { [paused.turnId]: paused }, busySessions: new Set([P]) }))
+    expect(stopped).toMatchObject({ state: 'paused', pill: 'Se detuvo: tocaste el mouse o el teclado' })
+  })
+})

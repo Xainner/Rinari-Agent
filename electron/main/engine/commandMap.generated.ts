@@ -103,7 +103,7 @@ export const COMMAND_MAP: Record<string, CommandTranslation> = {
   "context_settings_set": {"method":"context.settings.set","params":[],"passthrough":"settings"},
   "context_status": {"method":"context.status","params":[{"key":"model_id","from":"model_id","optional":true},{"key":"session_id","from":"session_id","optional":true}]},
   "desktop_get": {"method":"desktop.get","params":[]},
-  "desktop_set": {"method":"desktop.set","params":[{"key":"allowed","from":"allowed","optional":false}]},
+  "desktop_set": {"method":"desktop.set","params":[{"key":"allowed","from":"allowed","optional":true},{"key":"confirm_irreversible","from":"confirm_irreversible","optional":true}]},
   "documents_capabilities_get": {"method":"documents.capabilities.get","params":[{"key":"kind","from":"kind","optional":true},{"key":"operation","from":"operation","optional":true}]},
   "documents_import": {"method":"documents.import","params":[{"key":"session_id","from":"session_id","optional":false},{"key":"path","from":"path","optional":false},{"key":"turn_id","from":"turn_id","optional":true}]},
   "documents_inspect": {"method":"documents.inspect","params":[{"key":"session_id","from":"session_id","optional":false},{"key":"ref","from":"ref","optional":false}]},

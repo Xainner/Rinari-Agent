@@ -72,6 +72,8 @@ export const CHANNEL = {
   /** Ajustes → Presencia → «Mostrar el orbe en el escritorio» y el atajo global. */
   orbSettingsGet: 'rinari:orb.settings.get',
   orbSettingsSetShown: 'rinari:orb.settings.setShown',
+  /** «Rinari está usando tu PC»: el marco y la píldora con «Detener» (idea-orbe.md §4.5). */
+  handsPublish: 'rinari:hands.publish',
   contextMenuShow: 'rinari:contextMenu.show',
   notificationsSupport: 'rinari:notifications.support',
   notificationsSend: 'rinari:notifications.send',
@@ -144,6 +146,8 @@ export const PUSH = {
   outsideChanged: 'rinari:push.outside',
   /** Lo que el dueño hizo en el orbe (escribir, detener, aprobar): lo hace el renderer. */
   orbAction: 'rinari:push.orbAction',
+  /** «Detener» en la píldora de las manos: el renderer detiene esos chats. */
+  handsStop: 'rinari:push.handsStop',
 } as const
 
 export type RequestChannel = (typeof CHANNEL)[keyof typeof CHANNEL]

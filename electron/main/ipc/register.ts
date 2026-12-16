@@ -14,6 +14,7 @@
 import { ipcMain, type IpcMainInvokeEvent } from 'electron'
 
 import { assertOrbTranscript, assertOrbView, type OrbSettings, type OrbTranscript, type OrbView } from '../../shared/orb'
+import { assertHandsView, type HandsView } from '../../shared/hands'
 
 import {
   CHANNEL,
@@ -223,6 +224,10 @@ export interface HostServices {
     transcript(reply: OrbTranscript): void
     settings(): OrbSettings
     setShown(shown: boolean): OrbSettings
+  }
+  /** «Rinari está usando tu PC»: el renderer publica qué chats usan las manos. */
+  hands: {
+    publish(view: HandsView): void
   }
   /** Bandeja al cerrar e inicio con el sistema: preferencias que main necesita antes que el renderer. */
   app: {
@@ -670,6 +675,12 @@ export function registerIpc(registry: SenderRegistry, services: HostServices): (
       }),
     ],
     [CHANNEL.orbSettingsGet, guarded(registry, () => services.orb.settings())],
+    [
+      CHANNEL.handsPublish,
+      guarded(registry, (_event, view) => {
+        services.hands.publish(assertHandsView(view))
+      }),
+    ],
     [
       CHANNEL.orbSettingsSetShown,
       guarded(registry, (_event, shown) => {

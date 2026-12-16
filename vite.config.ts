@@ -22,7 +22,7 @@ export default defineConfig(() => ({
   // Dos páginas: la app y el orbe de Presencia en el escritorio (idea-orbe.md §3).
   build: {
     rollupOptions: {
-      input: { main: "index.html", orb: "orb.html" },
+      input: { main: "index.html", orb: "orb.html", hands: "hands.html" },
     },
   },
 

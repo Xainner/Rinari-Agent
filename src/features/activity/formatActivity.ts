@@ -161,6 +161,95 @@ const WINDOW_ACTION: Record<string, [Pair, Pair]> = {
   close: [['Cerró', 'Closed'], ['Cerró una ventana', 'Closed a window']],
 }
 
+/** `desktop.click`: lo que de verdad hizo, según el Engine (`did`). */
+const CLICK_DID: Record<string, Pair> = {
+  invoke: ['Hizo clic en', 'Clicked'],
+  'left click': ['Hizo clic en', 'Clicked'],
+  'right click': ['Hizo clic derecho en', 'Right-clicked'],
+  'middle click': ['Hizo clic con la rueda en', 'Middle-clicked'],
+  'double click': ['Hizo doble clic en', 'Double-clicked'],
+  toggle: ['Marcó o desmarcó', 'Toggled'],
+  select: ['Eligió', 'Selected'],
+  expand: ['Desplegó', 'Expanded'],
+  collapse: ['Plegó', 'Collapsed'],
+}
+
+const SCROLL_WAY: Record<string, Pair> = {
+  up: ['hacia arriba', 'up'],
+  down: ['hacia abajo', 'down'],
+  left: ['a la izquierda', 'left'],
+  right: ['a la derecha', 'right'],
+}
+
+/** «Enviar», del `«Enviar» (button)` que manda el Engine; sin nombre, nada. */
+function controlName(value: unknown): string {
+  const text = typeof value === 'string' ? value : ''
+  const match = /«(.+?)»/.exec(text)
+  return match ? match[1].trim() : ''
+}
+
+/**
+ * Las manos en las apps (nivel 3, idea-orbe.md §4.3): qué miró, dónde hizo
+ * clic, qué escribió y en qué campo, qué teclas pulsó. Lo que dice sale del
+ * resultado del Engine (`presentation.data`), no de lo que pidió el modelo.
+ */
+function handsLabel(item: ToolTimelineItem, args: Record<string, unknown>, es: boolean): string | null {
+  const pick = ([spanish, english]: Pair) => (es ? spanish : english)
+  const data = (item.presentation?.data ?? {}) as Record<string, unknown>
+  const failed = item.status === 'failed' || item.status === 'cancelled'
+  const running = item.status === 'requested' || item.status === 'running'
+  const name = controlName(data.control)
+  const quoted = name ? `«${name}»` : ''
+  const window = typeof data.window === 'string' && data.window.trim() ? data.window.trim() : ''
+  if (failed && data.reason === 'paused') return pick(['Se detuvo: tocaste el mouse o el teclado', 'Stopped: you touched the mouse or keyboard'])
+  if (failed && data.reason === 'password') return pick(['Una contraseña la escribes tú', 'You type passwords yourself'])
+  switch (item.tool) {
+    case 'desktop.snapshot':
+      if (failed) return pick(['No pudo mirar la ventana', 'Could not look at the window'])
+      if (running) return pick(['Mirando la pantalla…', 'Looking at the screen…'])
+      return window ? (es ? `Miró ${window}` : `Looked at ${window}`) : pick(['Miró la pantalla', 'Looked at the screen'])
+    case 'desktop.click': {
+      if (failed) return pick(['No pudo hacer clic', 'Could not click'])
+      if (running) return pick(['Haciendo clic…', 'Clicking…'])
+      const verb = CLICK_DID[typeof data.did === 'string' ? data.did : ''] ?? CLICK_DID.invoke
+      if (quoted) return `${pick(verb)} ${quoted}`
+      return window ? `${pick(verb)} ${window}` : (es ? `${pick(verb)} la pantalla` : `${pick(verb)} the screen`)
+    }
+    case 'desktop.type': {
+      if (failed) return pick(['No pudo escribir', 'Could not type'])
+      if (running) return pick(['Escribiendo…', 'Typing…'])
+      const raw = typeof args.text === 'string' ? args.text.replace(/\s+/g, ' ').trim() : ''
+      const text = raw.length > 40 ? `${raw.slice(0, 39)}…` : raw
+      const said = text ? (es ? `Escribió “${text}”` : `Typed “${text}”`) : pick(['Escribió', 'Typed'])
+      const where = quoted ? (es ? ` en ${quoted}` : ` into ${quoted}`) : ''
+      const sent = data.submitted === true ? pick([' y pulsó Intro', ' and pressed Enter']) : ''
+      return `${said}${where}${sent}`
+    }
+    case 'desktop.key': {
+      const keys = typeof data.keys === 'string' && data.keys ? data.keys : typeof args.keys === 'string' ? args.keys : ''
+      if (failed) return keys ? (es ? `No pudo pulsar ${keys}` : `Could not press ${keys}`) : pick(['No pudo pulsar las teclas', 'Could not press the keys'])
+      if (running) return keys ? (es ? `Pulsando ${keys}…` : `Pressing ${keys}…`) : pick(['Pulsando teclas…', 'Pressing keys…'])
+      return keys ? (es ? `Pulsó ${keys}` : `Pressed ${keys}`) : pick(['Pulsó unas teclas', 'Pressed some keys'])
+    }
+    case 'desktop.scroll': {
+      if (failed) return pick(['No pudo desplazarse', 'Could not scroll'])
+      const way = SCROLL_WAY[typeof args.direction === 'string' ? args.direction : '']
+      const said = way ? (es ? `Se desplazó ${pick(way)}` : `Scrolled ${pick(way)}`) : pick(['Se desplazó', 'Scrolled'])
+      return quoted ? `${said} ${es ? 'en' : 'in'} ${quoted}` : said
+    }
+    case 'desktop.drag':
+      if (failed) return pick(['No pudo arrastrar', 'Could not drag'])
+      return running ? pick(['Arrastrando…', 'Dragging…']) : pick(['Arrastró con el mouse', 'Dragged with the mouse'])
+    case 'desktop.clipboard': {
+      const write = args.action === 'write'
+      if (failed) return pick(['No pudo usar el portapapeles', 'Could not use the clipboard'])
+      return write ? pick(['Copió al portapapeles', 'Copied to the clipboard']) : pick(['Leyó el portapapeles', 'Read the clipboard'])
+    }
+    default:
+      return null
+  }
+}
+
 /**
  * Lo que Rinari hizo en la PC: qué abrió (la app, la página o el archivo, y
  * con qué app), qué hizo con lo que suena y con qué ventana. Antes salía
@@ -169,6 +258,8 @@ const WINDOW_ACTION: Record<string, [Pair, Pair]> = {
 function desktopLabel(item: ToolTimelineItem, args: Record<string, unknown>, es: boolean): string {
   const pick = ([spanish, english]: Pair) => (es ? spanish : english)
   const failed = item.status === 'failed' || item.status === 'cancelled'
+  const hands = handsLabel(item, args, es)
+  if (hands !== null) return hands
   if (item.tool === 'desktop.open') {
     const raw = typeof args.target === 'string' ? args.target.trim() : ''
     const what = host(raw) || basename(raw) || raw

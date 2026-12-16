@@ -9,6 +9,7 @@
 
 import type { AttentionIndicators } from '../../electron/shared/indicators'
 import type { OrbAction, OrbSettings, OrbTranscript, OrbView } from '../../electron/shared/orb'
+import type { HandsView } from '../../electron/shared/hands'
 import type { EnginesView, OutsidePatch, OutsideView, PairServerRequest, SecretCopyRequest, SecretCopyResult, SignInRelayRequest } from '../../electron/shared/contracts'
 import type { FlowResult } from '../types/protocol.generated'
 import type {
@@ -60,6 +61,10 @@ export interface TestBridge extends DesktopBridge {
   orbViews: OrbView[]
   orbTranscripts: OrbTranscript[]
   orbSettings: OrbSettings
+  /** Lo que el renderer publicó para el marco de las manos, en orden. */
+  handsViews: HandsView[]
+  /** «Detener» en la píldora de las manos, como lo reenvía main. */
+  emitHandsStop(): void
   emitOpenRequest(request: OpenRequest): void
   /** Menús mostrados, para comprobar el contenido sin un host nativo. */
   readonly menus: Array<{ items: ContextMenuItem[]; position: { x: number; y: number } }>
@@ -176,6 +181,7 @@ export function createTestBridge(): TestBridge {
   const outsideListeners = new Set<(view: OutsideView) => void>()
   const menuListeners = new Set<(action: string) => void>()
   const orbListeners = new Set<(action: OrbAction) => void>()
+  const handsListeners = new Set<() => void>()
   const openListeners = new Set<(request: OpenRequest) => void>()
   const notificationListeners = new Set<(target: NotificationTarget) => void>()
   const replyListeners = new Set<(reply: NotificationReply) => void>()
@@ -277,6 +283,12 @@ function emptyFlow(scope: FlowScopeRequest): FlowResult {
     orbViews: [],
     orbTranscripts: [],
     orbSettings: { shown: true, shortcut: 'CommandOrControl+Shift+Space', shortcutReady: true },
+    handsViews: [],
+    hands: {
+      async publish(view) {
+        bridge.handsViews.push(structuredClone(view))
+      },
+    },
     orb: {
       async publish(view) {
         bridge.orbViews.push(structuredClone(view))
@@ -557,6 +569,10 @@ function emptyFlow(scope: FlowScopeRequest): FlowResult {
         orbListeners.add(callback)
         return () => orbListeners.delete(callback)
       },
+      async onHandsStop(callback): Promise<Unsubscribe> {
+        handsListeners.add(callback)
+        return () => handsListeners.delete(callback)
+      },
     },
 
     window: {
@@ -730,6 +746,9 @@ function emptyFlow(scope: FlowScopeRequest): FlowResult {
     emitOrbAction(action) {
       for (const listener of [...orbListeners]) listener(action)
     },
+    emitHandsStop() {
+      for (const listener of [...handsListeners]) listener()
+    },
     emitOpenRequest(request) {
       for (const listener of [...openListeners]) listener(request)
     },
@@ -746,8 +765,10 @@ function emptyFlow(scope: FlowScopeRequest): FlowResult {
       statusListeners.clear()
       menuListeners.clear()
       orbListeners.clear()
+      handsListeners.clear()
       openListeners.clear()
       bridge.orbViews.length = 0
+      bridge.handsViews.length = 0
       bridge.orbTranscripts.length = 0
       bridge.orbSettings = { shown: true, shortcut: 'CommandOrControl+Shift+Space', shortcutReady: true }
       bridge.calls.length = 0

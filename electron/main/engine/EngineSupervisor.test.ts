@@ -118,7 +118,9 @@ describe('resolución del ejecutable', () => {
 
 describe('plazos por método', () => {
   it('conserva la diferenciación en vez de aplanar a 60 s', () => {
-    expect(deadlineFor('session.turn.start')).toBe(5_000)
+    // Empezar un turno con el Engine ocupado tardaba más de 5 s (auditoría 2026-11 A8).
+    expect(deadlineFor('session.turn.start')).toBe(30_000)
+    expect(deadlineFor('model.discovery.start')).toBe(5_000)
     expect(deadlineFor('session.list')).toBe(10_000)
     expect(deadlineFor('project.status')).toBe(10_000)
     // Abrir una conversación larga en un equipo lento (#70).
@@ -225,6 +227,36 @@ describe('ciclo de vida', () => {
     expect(engine.status().state).toBe('degraded')
     expect(engine.status().detail).toBe('engine process exited')
     expect(statuses).toContain('degraded')
+  })
+
+  it('si el proceso muere solo, se vuelve a arrancar una vez (auditoría 2026-11 A1)', async () => {
+    const { engine, statuses } = supervisor()
+    await withScenario('default', () => engine.startWithCommand(fakeCommand()))
+    const first = engine.status().connection
+    await withScenario('default', async () => {
+      await engine.request('exit').catch(() => {})
+      const deadline = Date.now() + 8_000
+      while (Date.now() < deadline && !(engine.status().state === 'ready' && engine.status().connection !== first)) {
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+    })
+    expect(engine.status().state).toBe('ready')
+    expect(engine.status().connection).not.toBe(first)
+    expect(statuses).toContain('degraded')
+    await expect(engine.request('echo', { ok: 1 })).resolves.toBeTruthy()
+    // Una segunda caída en el mismo minuto lo deja caído, sin bucle de reinicios.
+    await engine.request('exit').catch(() => {})
+    await new Promise((resolve) => setTimeout(resolve, 2_500))
+    expect(engine.status().state).toBe('failed')
+    expect(engine.status().detail).toMatch(/^ENGINE_EXITED/)
+  }, 20_000)
+
+  it('cerrar a propósito no reinicia', async () => {
+    const { engine } = supervisor()
+    await withScenario('default', () => engine.startWithCommand(fakeCommand()))
+    await engine.shutdown()
+    await new Promise((resolve) => setTimeout(resolve, 2_000))
+    expect(engine.status().state).toBe('stopped')
   })
 
   it('reiniciar deja un engine utilizable', async () => {

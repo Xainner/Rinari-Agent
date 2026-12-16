@@ -2238,6 +2238,11 @@
           "name": "message",
           "type": "String",
           "optional": false
+        },
+        {
+          "name": "attachments",
+          "type": "Option<serde_json::Value>",
+          "optional": true
         }
       ],
       "returns": "Result<serde_json::Value, CommandError>",
@@ -2253,6 +2258,11 @@
           "key": "message",
           "from": "message",
           "optional": false
+        },
+        {
+          "key": "attachments",
+          "from": "attachments",
+          "optional": true
         }
       ],
       "passthrough": null,

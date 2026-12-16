@@ -70,7 +70,7 @@ export default function TurnStatusLine({ timeline, checklist, now: fixedNow }: {
   const ticking = useNow(200, fixedNow === undefined)
   const now = fixedNow ?? ticking
   const state = activityState(timeline)
-  const action = liveActionLabel(timeline, t)
+  const action = liveActionLabel(timeline, t, now)
   const step = turnStep(timeline, checklist)
   const title = step ? (step.item.active_form || step.item.content) : action
   const total = turnDuration(timeline, now)

@@ -89,9 +89,14 @@ const TEN_SECOND_METHODS = new Set([
   'session.close',
   'project.status',
 ])
-const FIVE_SECOND_METHODS = new Set(['session.turn.start', 'model.discovery.start'])
-/** Abrir una conversación larga en un equipo lento (#70): margen, no 10 s. */
-const THIRTY_SECOND_METHODS = new Set(['session.history', 'session.timeline'])
+const FIVE_SECOND_METHODS = new Set(['model.discovery.start'])
+/**
+ * Abrir una conversación larga en un equipo lento (#70): margen, no 10 s.
+ * Empezar un turno también: con el Engine ocupado (compactando, guardando),
+ * la respuesta llegaba a los 6 s y se tiraba un turno que sí había empezado
+ * (auditoría 2026-11 A8).
+ */
+const THIRTY_SECOND_METHODS = new Set(['session.history', 'session.timeline', 'session.turn.start'])
 
 export function deadlineFor(method: string): number {
   if (FIVE_SECOND_METHODS.has(method)) return 5_000
@@ -132,6 +137,13 @@ type EngineTransport = Pick<NdjsonTransport, 'epoch' | 'engineHello' | 'request'
 
 /** Reconexión a un servidor caído: 1 s, 2 s, 4 s… hasta 30 s. */
 const RECONNECT_MAX_MS = 30_000
+/**
+ * Un Engine local que muere solo se vuelve a arrancar una vez, tras una pausa
+ * corta. Si vuelve a morir antes de este plazo, queda caído con su aviso: un
+ * Engine que se cae al arrancar no entra en un bucle de reinicios.
+ */
+const LOCAL_RESTART_DELAY_MS = 1_500
+const LOCAL_RESTART_WINDOW_MS = 60_000
 
 export interface SupervisorOptions {
   /**
@@ -170,6 +182,10 @@ export class EngineSupervisor {
   private remote: { id: string; name: string; server: string } | null = null
   private reconnectTimer: NodeJS.Timeout | null = null
   private reconnectDelay = 1_000
+  /** El último arranque local, para volver a arrancarlo igual si muere. */
+  private lastCommand: EngineCommand | null = null
+  private localRestartTimer: NodeJS.Timeout | null = null
+  private lastLocalRestart = 0
   private hello: Hello | null = null
   /** Época de conexión: distingue esta instancia de las anteriores. */
   private epoch = 0
@@ -343,6 +359,7 @@ export class EngineSupervisor {
 
   /** Arranque explícito: sidecar, override o un engine falso en tests. */
   private async startWith(command: EngineCommand): Promise<EngineStatus> {
+    this.lastCommand = command
     this.setState('handshaking', `spawning ${command.program}`)
     this.epoch += 1
     const epoch = this.epoch
@@ -364,7 +381,9 @@ export class EngineSupervisor {
         onStderr: this.options.onStderr,
         onExit: (info) => {
           if (info.epoch !== this.epoch) return
-          if (this.state === 'ready') this.setState('degraded', 'engine process exited')
+          if (this.state !== 'ready') return
+          this.setState('degraded', 'engine process exited')
+          this.restartAfterCrash()
         },
       })
     } catch (reason) {
@@ -374,6 +393,38 @@ export class EngineSupervisor {
     }
 
     return this.accept(transport, startedAt)
+  }
+
+  /**
+   * El Engine local murió sin que nadie lo cerrara (auditoría 2026-11 A1):
+   * se vuelve a arrancar una vez y el renderer, al ver una conexión nueva,
+   * recarga conversaciones y turnos. Una segunda caída en el mismo minuto lo
+   * deja caído, con «Reintentar» en el aviso.
+   */
+  private restartAfterCrash(): void {
+    const command = this.lastCommand
+    if (this.remote || !command || this.localRestartTimer) return
+    const now = Date.now()
+    if (now - this.lastLocalRestart < LOCAL_RESTART_WINDOW_MS) {
+      this.setState('failed', 'ENGINE_EXITED: Rinari stopped again right after restarting')
+      return
+    }
+    this.lastLocalRestart = now
+    this.options.onStderr?.('engine process exited; restarting it once')
+    this.localRestartTimer = setTimeout(() => {
+      this.localRestartTimer = null
+      void this.serialize(async () => {
+        // Cerrado, reiniciado o arrancado por otro camino mientras tanto.
+        if (this.state !== 'degraded') return this.status()
+        return this.startOrRetry(command)
+      }).catch(() => undefined)
+    }, LOCAL_RESTART_DELAY_MS)
+    this.localRestartTimer.unref?.()
+  }
+
+  private cancelLocalRestart(): void {
+    if (this.localRestartTimer) clearTimeout(this.localRestartTimer)
+    this.localRestartTimer = null
   }
 
   /** El saludo llegó: se comprueban las capabilities y se da por listo. */
@@ -408,6 +459,7 @@ export class EngineSupervisor {
   shutdown(): Promise<EngineStatus> {
     return this.serialize(async () => {
       this.cancelReconnect()
+      this.cancelLocalRestart()
       const transport = this.transport
       this.transport = null
       this.hello = null

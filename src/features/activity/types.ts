@@ -47,6 +47,8 @@ export interface ModelRetry {
   maxAttempts: number
   /** SERVER_ERROR, RATE_LIMIT, TIMEOUT, STREAM_INTERRUPTED, NETWORK… */
   reason: string
+  /** Cuándo sale el reintento (ms), si el Engine dijo la espera: la cuenta atrás. */
+  retryAt?: number
 }
 
 /** Un modelo tal como se llamaba cuando el Engine registró el cambio. */
@@ -123,6 +125,8 @@ export interface ApprovalTimelineItem extends TimelineItemBase {
   reusable?: boolean
   /** Dónde queda «Siempre…»: este proyecto o todos los chats sueltos. */
   grantScope?: 'project' | 'chats'
+  /** Cuándo caduca, en ms (auditoría 2026-11 A7): la tarjeta cuenta hacia atrás. */
+  expiresAt?: number
 }
 
 export interface ChangeSetTimelineItem extends TimelineItemBase {
@@ -159,6 +163,8 @@ export interface ContextTimelineItem extends TimelineItemBase {
   reason?: string
   /** Why a manual compaction changed nothing (`empty_history`, `only_latest_exchange`, `summary_not_smaller`). */
   skipReason?: string
+  /** Falló, pero el turno siguió con todo el historial porque aún cabía (auditoría 2026-11 A5). */
+  continued?: boolean
   contextDetails?: Record<string, unknown>
     type: 'context'
     status: 'running' | 'completed' | 'skipped' | 'failed' | 'cancelled'

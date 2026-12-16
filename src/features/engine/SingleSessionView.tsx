@@ -140,7 +140,7 @@ export default function SingleSessionView({
         onImplementPlan={commands.implementPlan}
         onStop={() => void commands.cancelTurn()}
         onSteer={steering ? (text, files, now) => commands.steerTo(sessionId, text, files, now) : undefined}
-        onQueue={steering ? (text) => commands.queueTo(sessionId, text) : undefined}
+        onQueue={steering ? (text, files) => commands.queueTo(sessionId, text, files) : undefined}
         onOpenProviders={onOpenProviders}
         models={data.models}
         providers={data.providers}

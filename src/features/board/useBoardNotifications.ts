@@ -45,6 +45,9 @@ export interface UseBoardNotificationsOptions {
   openConversation?: (target: ConversationTarget) => void
 }
 
+/** Cuánto antes de caducar se recuerda una aprobación sin contestar. */
+const APPROVAL_EXPIRY_WARNING_MS = 5 * 60_000
+
 const OUTCOME: Record<TerminalOutcome, NotifyOutcome> = { completed: 'done', failed: 'failed', stopped: 'stopped', cancelled: 'stopped' }
 
 function finalText(turn: TurnTimeline | undefined): string | null {
@@ -226,9 +229,26 @@ export function useBoardNotifications(options: UseBoardNotificationsOptions): vo
       }
     }
 
+    // Una aprobación que nadie contesta caduca sola: cinco minutos antes se
+    // avisa una vez más, con el mismo canal que «te necesita» (auditoría 2026-11 A7).
+    const scanExpiring = () => {
+      const now = Date.now()
+      for (const approval of runtime.getState().approvals) {
+        if (!approval.session_id || approval.status === 'expired' || approval.expires_at === undefined) continue
+        const left = approval.expires_at - now
+        if (left <= 0 || left > APPROVAL_EXPIRY_WARNING_MS) continue
+        const id = `approval-expiring:${approval.approval_id}`
+        if (seenRequests.current.has(id)) continue
+        seenRequests.current.add(id)
+        notify('intervention', approval.session_id, 'needsYou', t('approval.expiringSoon', { m: Math.ceil(left / 60_000) }), approval.turn_id ?? undefined)
+      }
+    }
+    const expiryTimer = window.setInterval(scanExpiring, 30_000)
+
     scanReceipts()
     scanInterventions()
     const stops = [
+      () => window.clearInterval(expiryTimer),
       // Rinari continuó sola al restablecerse el límite (#24): mismo aviso, mismas reglas.
       onResumed((sessionId) => notify('terminal', sessionId, 'resumed', t('resume.continued'))),
       useBoardAttentionStore.subscribe(scanReceipts),

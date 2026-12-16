@@ -17,13 +17,21 @@ export type QuitState = 'idle' | 'confirming' | 'shutting-down' | 'committed'
 export type QuitReason = 'window-close' | 'app' | 'menu' | 'tray' | 'window-all-closed' | 'update' | 'parity'
 
 /**
- * Solo pregunta aplicar una actualización con el Engine en marcha: es un
- * reinicio que no se pidió cerrando. Cerrar la ventana, Salir o Alt+F4 ya son
- * la decisión de salir, así que no preguntan; el Engine se detiene igual de
- * forma coordinada.
+ * Con el Engine en marcha, puede haber algo que preguntar: aplicar una
+ * actualización (un reinicio que no se pidió cerrando) o salir con turnos en
+ * curso, que se cortarían sin aviso (auditoría 2026-11 D5). Qué se pregunta
+ * de verdad lo decide `quitQuestion` con los turnos que haya; sin turnos,
+ * cerrar la ventana, Salir o Alt+F4 siguen sin preguntar nada.
  */
 export function confirmsQuit(reason: QuitReason, engineRunning: boolean): boolean {
-  return reason === 'update' && engineRunning
+  if (!engineRunning) return false
+  return reason === 'update' || reason === 'window-close' || reason === 'app' || reason === 'menu' || reason === 'tray'
+}
+
+/** La pregunta al salir: la actualización, los turnos en curso o ninguna. */
+export function quitQuestion(reason: QuitReason, activeTurns: number): 'update' | 'turns' | null {
+  if (reason === 'update') return 'update'
+  return activeTurns > 0 ? 'turns' : null
 }
 
 export interface QuitDeps {

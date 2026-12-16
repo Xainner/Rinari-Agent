@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { translate, useI18n } from '../../i18n'
 import { useUIStore } from '../../stores/ui'
-import { type SlashCommandRequest, commandMessage, engineApi, prepareAttachmentRefs, prepareAttachmentRefsWithJob, type ModelSummary } from '../../services/engine'
+import { type SlashCommandRequest, commandMessage, engineApi, isCommandError, prepareAttachmentRefs, prepareAttachmentRefsWithJob, type ModelSummary } from '../../services/engine'
 import type { AttachmentRef } from '../../types'
 import type { ReasoningEffort } from '../../lib/reasoning'
 import { useCatalog } from './useCatalog'
@@ -45,6 +45,16 @@ export interface UseModelOptions {
  * `cancelTurnFor`, …). Las funciones sin sufijo son wrappers sobre la sesión
  * Normal activa, cuya identidad se captura al iniciar cada operación.
  */
+/** Si la conversación tiene un turno en curso según el Engine; ante la duda, no. */
+export async function turnRunning(sessionId: string): Promise<boolean> {
+  try {
+    const { sessions } = await engineApi.sessions()
+    return sessions.some((session) => session.id === sessionId && session.running === true)
+  } catch {
+    return false
+  }
+}
+
 export function useEngineSession() {
   const { t } = useI18n()
 
@@ -206,6 +216,17 @@ export function useEngineSession() {
         runtime.dispatch({ type: 'turn/ack', turnId: started.turn_id, sessionId, now: Date.now() })
         return true
       } catch (err) {
+        // La respuesta tardó más que el plazo, pero el turno pudo empezar
+        // igual: se pregunta antes de devolver el borrador, para no mandarlo
+        // dos veces (auditoría 2026-11 A8). Sus eventos lo muestran.
+        if (isCommandError(err) && err.code === 'ENGINE_TIMEOUT' && (await turnRunning(sessionId))) {
+          // Su `turn.started` ya llegó por los eventos: el mensaje se ata a él.
+          const late = Object.values(runtime.store.getState().timelines)
+            .filter((timeline) => timeline.sessionId === sessionId && timeline.status === 'running')
+            .sort((a, b) => b.startedAt - a.startedAt)[0]
+          if (late) runtime.dispatch({ type: 'turn/ack', turnId: late.turnId, sessionId, now: Date.now() })
+          return true
+        }
         toast.error(commandMessage(err))
         runtime.dispatch({ type: 'busy/set', sessionId, busy: false })
         return false

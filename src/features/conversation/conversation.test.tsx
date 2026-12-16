@@ -1,0 +1,288 @@
+// @vitest-environment jsdom
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { I18nProvider, translate } from '../../i18n'
+import { setPlatformForTests } from '../../platform'
+import { createTestBridge, type TestBridge } from '../../platform/testBridge'
+import type { ModelSummary } from '../../services/engine'
+import { usePresenceStore } from '../../stores/presence'
+import { useUIStore } from '../../stores/ui'
+import type { VoiceCall, VoiceFragment, VoiceLayer, VoiceSettings } from '../../types/protocol.generated'
+import { buildOrbView, type OrbViewInput } from '../orb/orbView'
+import { sceneFromOrb } from '../presence/scene'
+import { useConversationAvailability } from './availability'
+import CallBar from './CallBar'
+import CallButton from './CallButton'
+import { callController, liveCaption, useCallStore } from './call'
+import ConversationSettings from './ConversationSettings'
+
+const SETTINGS: VoiceSettings = {
+  enabled: false, layer: 'gpt-live', provider_id: null, model: 'gpt-live-1.1', voice: 'marin',
+  brain_model_id: null, brain_reasoning: null, wake_enabled: false, wake_threshold: 0.995,
+  spoken_approvals: true, idle_hangup_seconds: 120, daily_cap_usd: null, language: 'app',
+}
+const LAYER: VoiceLayer = {
+  id: 'gpt-live', name: 'GPT-Live', product: 'openai', models: ['gpt-live-1.1'], default_voice: 'marin',
+  voices: { es: ['luciernaga', 'compas'], en: ['marin'] }, price_per_minute: { active: 0.05, standby: 0.02 },
+  designed_voices: true, full_duplex: true, connections: [],
+}
+const MODELS = [{ id: 'mdl_1', alias: 'deepseek', provider_id: 'p', provider: 'opencode', provider_model_id: 'x', capabilities: null, availability: 'ok', settings: {}, active: true }] as ModelSummary[]
+
+const call = (state: VoiceCall['state'], extra: Partial<VoiceCall> = {}): VoiceCall => ({
+  id: 'voice_1', session_id: 'ses_a', state, layer: 'gpt-live', model: 'gpt-live-1.1', voice: 'marin',
+  provider_id: 'prv_1', brain_model_id: null, created_at: '', updated_at: '', ended_at: null, detail: null,
+  usage: {}, cost_usd: null, ...extra,
+})
+const fragment = (seq: number, speaker: VoiceFragment['speaker'], text: string): VoiceFragment => ({
+  seq, id: `vf_${seq}`, call_id: 'voice_1', session_id: 'ses_a', speaker, text, start_ms: seq, end_ms: seq + 1, created_at: '',
+})
+
+let bridge: TestBridge
+let restore: () => void
+let settings: VoiceSettings
+let layer: VoiceLayer
+
+function engine(capable = true) {
+  bridge.engineStatus = { ...bridge.engineStatus, capabilities: { ...bridge.engineStatus.capabilities, voice_conversation_v1: capable } }
+  bridge.mockCommand('voice_settings_get', () => settings)
+  bridge.mockCommand('voice_catalog_get', () => ({ layers: [layer] }))
+  bridge.mockCommand('voice_usage_get', () => ({ spent_today_usd: 0.12, daily_cap_usd: settings.daily_cap_usd }))
+  bridge.mockCommand('voice_settings_update', (args) => {
+    settings = { ...settings, ...(args.settings as Partial<VoiceSettings>) }
+    return settings
+  })
+}
+
+beforeEach(() => {
+  bridge = createTestBridge()
+  restore = setPlatformForTests(bridge)
+  settings = { ...SETTINGS }
+  layer = { ...LAYER }
+  useConversationAvailability.setState({ loaded: false, supported: false, enabled: false, connected: false })
+  useCallStore.setState({ phase: 'idle', sessionId: null, presence: false, call: null, muted: false, fragments: [], speaking: false, hearing: false, costUsd: 0, error: null })
+  useUIStore.setState({ lang: 'es' })
+})
+afterEach(() => {
+  cleanup()
+  restore()
+  vi.unstubAllGlobals()
+})
+
+const updates = () => bridge.calls.filter((item) => item.name === 'voice_settings_update').map((item) => item.args.settings)
+
+describe('Ajustes › Conversación', () => {
+  it('dice que hay que actualizar cuando el Engine no trae voz', async () => {
+    engine(false)
+    render(<I18nProvider lang="es"><ConversationSettings models={MODELS} /></I18nProvider>)
+    expect((await screen.findByTestId('conversation-unsupported')).textContent).toContain('Actualiza Rinari')
+  })
+
+  it('empieza apagada, enciende y sin conexión ofrece crearla en Proveedores', async () => {
+    engine()
+    render(<I18nProvider lang="es"><ConversationSettings models={MODELS} /></I18nProvider>)
+    const toggle = await screen.findByRole('switch', { name: 'Conversación por voz' })
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    expect((screen.getByTestId('conversation-price')).textContent).toContain('US$0.05 por minuto hablando · US$0.02 por minuto en espera')
+    expect((screen.getByTestId('conversation-usage')).textContent).toContain('US$0.12')
+    await userEvent.click(toggle)
+    await waitFor(() => expect(updates()).toContainEqual({ enabled: true }))
+    await waitFor(() => expect(useConversationAvailability.getState().enabled).toBe(true))
+    await userEvent.click(screen.getByRole('button', { name: /Agregar en Proveedores/ }))
+    expect(useUIStore.getState().settingsSection).toBe('providers')
+  })
+
+  it('elige conexión, voz, cerebro y tope; un tope inválido no se guarda', async () => {
+    layer = { ...LAYER, connections: [{ id: 'prv_1', name: 'openai' }] }
+    engine()
+    render(<I18nProvider lang="es"><ConversationSettings models={MODELS} /></I18nProvider>)
+    await userEvent.selectOptions(await screen.findByLabelText('Conexión'), 'prv_1')
+    await waitFor(() => expect(updates()).toContainEqual({ provider_id: 'prv_1' }))
+    await userEvent.selectOptions(screen.getByLabelText('Voz'), 'luciernaga')
+    await waitFor(() => expect(updates()).toContainEqual({ voice: 'luciernaga' }))
+    await userEvent.selectOptions(screen.getByLabelText('Cerebro'), 'mdl_1')
+    await waitFor(() => expect(updates()).toContainEqual({ brain_model_id: 'mdl_1' }))
+    const cap = screen.getByLabelText('Tope de gasto por día')
+    await userEvent.type(cap, '0')
+    await userEvent.tab()
+    expect(updates().some((item) => 'daily_cap_usd' in (item as object))).toBe(false)
+    await userEvent.clear(cap)
+    await userEvent.type(cap, '2,5')
+    await userEvent.tab()
+    await waitFor(() => expect(updates()).toContainEqual({ daily_cap_usd: 2.5 }))
+  })
+
+  it('diseña una voz con la descripción y la deja elegida', async () => {
+    settings = { ...SETTINGS, provider_id: 'prv_1' }
+    layer = { ...LAYER, connections: [{ id: 'prv_1', name: 'openai' }] }
+    engine()
+    bridge.mockCommand('voice_voice_design', (args) => ({ id: 'voice_abc', name: args.name }))
+    render(<I18nProvider lang="es"><ConversationSettings models={MODELS} /></I18nProvider>)
+    await userEvent.click(await screen.findByText('Diseñar una voz'))
+    await userEvent.type(screen.getByLabelText('Nombre de la voz'), 'Cálida')
+    await userEvent.type(screen.getByLabelText('Descripción'), 'tranquila')
+    await userEvent.click(screen.getByRole('button', { name: /Crear y usar/ }))
+    await waitFor(() => expect(updates()).toContainEqual({ voice: { id: 'voice_abc' } }))
+    expect(await screen.findByRole('option', { name: 'Voz diseñada (voice_abc)' })).toBeTruthy()
+  })
+})
+
+describe('El botón de llamada', () => {
+  it('no aparece con la voz apagada', async () => {
+    engine()
+    render(<I18nProvider lang="es"><CallButton sessionId="ses_a" /></I18nProvider>)
+    await waitFor(() => expect(useConversationAvailability.getState().loaded).toBe(true))
+    expect(screen.queryByTestId('call-button')).toBeNull()
+  })
+
+  it('sin conexión lleva a Ajustes › Conversación', async () => {
+    settings = { ...SETTINGS, enabled: true }
+    engine()
+    render(<I18nProvider lang="es"><CallButton sessionId="ses_a" /></I18nProvider>)
+    await userEvent.click(await screen.findByRole('button', { name: 'Configura la conversación por voz' }))
+    expect(useUIStore.getState().settingsSection).toBe('conversation')
+  })
+
+  it('con otra llamada abierta queda apagado', async () => {
+    settings = { ...SETTINGS, enabled: true, provider_id: 'prv_1' }
+    engine()
+    useCallStore.setState({ phase: 'active', sessionId: 'ses_b', call: call('active', { session_id: 'ses_b' }) })
+    render(<I18nProvider lang="es"><CallButton sessionId="ses_a" /></I18nProvider>)
+    expect((await screen.findByRole('button', { name: 'Ya hay una llamada abierta' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+})
+
+describe('Lo que se ve de la llamada', () => {
+  it('el subtítulo junta las piezas seguidas del mismo hablante', () => {
+    expect(liveCaption([fragment(1, 'user', 'revisa '), fragment(2, 'assistant', 'Ya '), fragment(3, 'assistant', 'la reviso.')])).toEqual({ speaker: 'assistant', text: 'Ya la reviso.' })
+    expect(liveCaption([])).toBeNull()
+  })
+
+  it('la barra dice con quién, qué hace, el subtítulo y lo que cuesta', () => {
+    usePresenceStore.setState({ sessionId: 'ses_a' })
+    useCallStore.setState({ phase: 'active', sessionId: 'ses_a', call: call('active'), speaking: true, costUsd: 0.07, fragments: [fragment(1, 'assistant', 'Aquí estoy.')] })
+    render(<I18nProvider lang="es"><CallBar /></I18nProvider>)
+    expect((screen.getByTestId('call-bar')).textContent).toContain('Presencia')
+    expect((screen.getByTestId('call-bar')).textContent).toContain('Hablando')
+    expect((screen.getByTestId('call-caption')).textContent).toContain('Aquí estoy.')
+    expect((screen.getByTestId('call-cost')).textContent).toContain('US$0.07')
+  })
+
+  it('un error se dice en el idioma de la app y lleva a Ajustes', async () => {
+    useCallStore.setState({ phase: 'error', error: { key: 'conversation.error.microphone' } })
+    render(<I18nProvider lang="es"><CallBar /></I18nProvider>)
+    expect((screen.getByRole('alert')).textContent).toContain('No se pudo usar el micrófono')
+    await userEvent.click(screen.getByRole('button', { name: /Ajustes/ }))
+    expect(useUIStore.getState().settingsSection).toBe('conversation')
+    expect(useCallStore.getState().phase).toBe('idle')
+  })
+})
+
+describe('Presencia en una llamada', () => {
+  const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate('es', key, vars)
+  const input = (extra: Partial<OrbViewInput> = {}): OrbViewInput => ({
+    presence: { enabled: true, sessionId: 'ses_p' }, timelines: {}, threads: {}, busySessions: new Set(), approvals: [],
+    unread: null, lang: 'es', calm: false, dictation: false, t, ...extra,
+  })
+  const voice = (extra = {}) => ({ available: true, sessionId: 'ses_p', live: true, speaking: false, caption: null, ...extra })
+
+  it('escucha cuando calla y habla cuando su voz suena, con el subtítulo', () => {
+    expect(buildOrbView(input({ voice: voice() }))).toMatchObject({ state: 'listening', pill: 'Te escucho…', call: 'live' })
+    expect(buildOrbView(input({ voice: voice({ speaking: true, caption: 'Ya está.' }) }))).toMatchObject({ state: 'speaking', pill: 'Ya está.' })
+  })
+
+  it('una llamada con otro chat no la pone a escuchar; sin llamada ofrece llamar', () => {
+    expect(buildOrbView(input({ voice: voice({ sessionId: 'ses_x' }) }))).toMatchObject({ state: 'idle', call: 'ready' })
+    expect(buildOrbView(input({ voice: { ...voice(), live: false, sessionId: null, available: false } }))).toMatchObject({ call: 'off' })
+  })
+
+  it('mientras trabaja y calla, se ve el trabajo', () => {
+    expect(buildOrbView(input({ busySessions: new Set(['ses_p']), voice: voice() })).state).toBe('thinking')
+  })
+
+  it('la escena pone el subtítulo en su línea', () => {
+    expect(sceneFromOrb({ presence: true, state: 'speaking', pill: 'Hola', busy: false }, t)).toEqual({ state: 'speaking', line: 'Hola', tone: 'live', voice: true })
+    expect(sceneFromOrb({ presence: true, state: 'listening', pill: null, busy: false }, t).line).toBe('Te escucho')
+  })
+})
+
+describe('Una llamada de punta a punta (audio falso)', () => {
+  function fakeMedia() {
+    const track = { enabled: true, onended: null as null | (() => void), stop: vi.fn() }
+    const stream = { getAudioTracks: () => [track], getTracks: () => [track] }
+    const channel = { readyState: 'open' }
+    class Peer {
+      connectionState = 'new'
+      ontrack: unknown = null
+      onconnectionstatechange: unknown = null
+      createDataChannel = vi.fn(() => channel)
+      addTrack = vi.fn()
+      createOffer = vi.fn(async () => ({ type: 'offer', sdp: 'v=0 offer' }))
+      setLocalDescription = vi.fn(async () => {})
+      setRemoteDescription = vi.fn(async () => {})
+      close = vi.fn()
+    }
+    class Context {
+      resume = vi.fn(async () => {})
+      close = vi.fn(async () => {})
+      createAnalyser() {
+        return { fftSize: 32, getFloatTimeDomainData: (samples: Float32Array) => samples.fill(0) }
+      }
+      createMediaStreamSource() {
+        return { connect: vi.fn() }
+      }
+    }
+    class FakeAudio {
+      autoplay = false
+      srcObject: unknown = null
+      play = vi.fn(async () => {})
+      pause = vi.fn()
+    }
+    vi.stubGlobal('RTCPeerConnection', Peer)
+    vi.stubGlobal('AudioContext', Context)
+    vi.stubGlobal('Audio', FakeAudio)
+    vi.stubGlobal('navigator', { ...navigator, mediaDevices: { getUserMedia: vi.fn(async () => stream) } })
+    return { track }
+  }
+
+  it('abre con la oferta, conecta, oye lo que se dice y cuelga', async () => {
+    const { track } = fakeMedia()
+    bridge.mockCommand('voice_call_start', (args) => {
+      expect(args).toMatchObject({ session_id: 'ses_a', sdp: 'v=0 offer', language: 'es' })
+      return call('connecting')
+    })
+    bridge.mockCommand('voice_call_signaling_get', () => ({ call: call('connecting'), sdp: 'v=0 answer' }))
+    bridge.mockCommand('voice_call_client_ready', () => call('active'))
+    bridge.mockCommand('voice_call_hang_up', () => call('closing'))
+    bridge.mockCommand('voice_call_control', () => call('active'))
+    await callController.start('ses_a', { presence: true })
+    expect(useCallStore.getState()).toMatchObject({ phase: 'active', presence: true })
+    expect(track.enabled).toBe(true)
+    act(() => bridge.emitEngineEvent({ type: 'event', event: 'voice.transcript.updated', payload: fragment(1, 'user', 'hola') as unknown as Record<string, unknown> } as never))
+    expect(useCallStore.getState().fragments.map((item) => item.text)).toEqual(['hola'])
+    act(() => bridge.emitEngineEvent({ type: 'event', event: 'voice.usage.updated', payload: { call_id: 'voice_1', cost_usd: 0.03 } } as never))
+    expect(useCallStore.getState().costUsd).toBe(0.03)
+    await callController.hangUp()
+    expect(useCallStore.getState().phase).toBe('idle')
+    expect(track.stop).toHaveBeenCalled()
+    expect(bridge.calls.map((item) => item.name)).toContain('voice_call_hang_up')
+  })
+
+  it('sin micrófono se dice, y no se abre nada en el Engine', async () => {
+    vi.stubGlobal('RTCPeerConnection', class {})
+    vi.stubGlobal('navigator', { ...navigator, mediaDevices: { getUserMedia: vi.fn(async () => { throw new Error('denied') }) } })
+    await callController.start('ses_a')
+    expect(useCallStore.getState()).toMatchObject({ phase: 'error', error: { key: 'conversation.error.microphone' } })
+    expect(bridge.calls.map((item) => item.name)).not.toContain('voice_call_start')
+  })
+
+  it('una negativa del Engine llega con su motivo, en español', async () => {
+    fakeMedia()
+    bridge.mockCommand('voice_call_start', () => {
+      throw Object.assign(new Error('Voice conversation is off'), { code: 'INVALID_USAGE', details: { reason: 'voice_off' } })
+    })
+    await callController.start('ses_a')
+    expect(useCallStore.getState().phase).toBe('error')
+    expect(useCallStore.getState().error?.text).toContain('Enciéndela en Ajustes')
+  })
+})

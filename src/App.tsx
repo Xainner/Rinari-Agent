@@ -102,6 +102,7 @@ import AutonomyNotifier from './features/presence/AutonomyNotifier'
 import { useOrbBridge } from './features/orb/useOrbBridge'
 import { useHandsFrame } from './features/hands/useHandsFrame'
 import { latestTimeline } from './features/orb/orbView'
+import CallBar from './features/conversation/CallBar'
 
 const BoardView = lazy(() => import('./features/board/BoardView'))
 const SchedulesView = lazy(() => import('./features/schedules/SchedulesView'))
@@ -1452,6 +1453,9 @@ function App() {
         root={view === 'project' ? projectRoot : activeRecord?.project_root ?? null}
         enabled={session.status?.capabilities.mcp_catalog_v1 === true}
       />
+
+      {/* La llamada de voz en curso, en cualquier vista (idea-conversacion.md). */}
+      <CallBar labelFor={boardLabelFor} />
 
       <CommandPalette
         open={paletteOpen}

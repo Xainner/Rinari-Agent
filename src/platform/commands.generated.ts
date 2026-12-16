@@ -364,6 +364,19 @@ export type DesktopCommand =
   | "vision_model_reset"
   | "vision_settings_get"
   | "vision_settings_set"
+  | "voice_call_client_ready"
+  | "voice_call_control"
+  | "voice_call_get"
+  | "voice_call_hang_up"
+  | "voice_call_signaling_get"
+  | "voice_call_start"
+  | "voice_catalog_get"
+  | "voice_settings_get"
+  | "voice_settings_update"
+  | "voice_target_resolve"
+  | "voice_transcript_list"
+  | "voice_usage_get"
+  | "voice_voice_design"
   | "workspace_dir_list"
   | "workspace_file_open"
   | "workspace_file_read"
@@ -742,6 +755,19 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   "vision_model_reset",
   "vision_settings_get",
   "vision_settings_set",
+  "voice_call_client_ready",
+  "voice_call_control",
+  "voice_call_get",
+  "voice_call_hang_up",
+  "voice_call_signaling_get",
+  "voice_call_start",
+  "voice_catalog_get",
+  "voice_settings_get",
+  "voice_settings_update",
+  "voice_target_resolve",
+  "voice_transcript_list",
+  "voice_usage_get",
+  "voice_voice_design",
   "workspace_dir_list",
   "workspace_file_open",
   "workspace_file_read",
@@ -1135,6 +1161,19 @@ export const ENGINE_BACKED_COMMANDS: readonly EngineBackedCommand[] = [
   "vision_model_reset",
   "vision_settings_get",
   "vision_settings_set",
+  "voice_call_client_ready",
+  "voice_call_control",
+  "voice_call_get",
+  "voice_call_hang_up",
+  "voice_call_signaling_get",
+  "voice_call_start",
+  "voice_catalog_get",
+  "voice_settings_get",
+  "voice_settings_update",
+  "voice_target_resolve",
+  "voice_transcript_list",
+  "voice_usage_get",
+  "voice_voice_design",
   "workspace_dir_list",
   "workspace_file_read",
   "workspace_file_resolve",

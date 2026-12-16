@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react'
-import { ArrowUp, ChevronDown, LoaderCircle, Maximize2, Mic, Paperclip, Square, X } from 'lucide-react'
+import { ArrowUp, ChevronDown, LoaderCircle, Maximize2, Mic, Paperclip, Phone, PhoneOff, Square, X } from 'lucide-react'
 
 import { MAX_ORB_INLINE_BYTES, type OrbFile, type OrbState, type OrbTranscript, type OrbView } from '../../electron/shared/orb'
 import { attachmentCategory, maxBytes } from '../components/composer/attachmentRules'
@@ -315,6 +315,20 @@ export function OrbBubble({ view, bridge, focusTick, onActivity }: {
             data-testid="orb-dictate"
           >
             {dictation === 'transcribing' ? <LoaderCircle size={14} className="motion-safe:animate-spin" aria-hidden="true" /> : dictation === 'recording' ? <Square size={12} aria-hidden="true" /> : <Mic size={14} aria-hidden="true" />}
+          </button>
+        )}
+        {view.call && view.call !== 'off' && (
+          <button
+            type="button"
+            className="btn btn-sm btn-icon btn-ghost"
+            data-live={view.call === 'live' ? '' : undefined}
+            title={t(view.call === 'live' ? 'orb.hangUp' : 'orb.call')}
+            aria-label={t(view.call === 'live' ? 'orb.hangUp' : 'orb.call')}
+            aria-pressed={view.call === 'live'}
+            onClick={() => void bridge.act({ kind: 'call' })}
+            data-testid="orb-call"
+          >
+            {view.call === 'live' ? <PhoneOff size={14} aria-hidden="true" /> : <Phone size={14} aria-hidden="true" />}
           </button>
         )}
         <button

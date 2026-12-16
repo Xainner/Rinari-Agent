@@ -37,6 +37,9 @@ export const ORB_STATES = [
 ] as const
 export type OrbState = (typeof ORB_STATES)[number]
 
+/** La llamada de voz con Presencia: no se puede, se puede o está en curso. */
+export type OrbCall = 'off' | 'ready' | 'live'
+
 /** Una aprobación de la propia Presencia, con lo justo para decidir desde la burbuja. */
 export interface OrbApproval {
   id: string
@@ -66,6 +69,8 @@ export interface OrbView {
   calm: boolean
   /** El dictado está listo (modelo descargado): la burbuja ofrece el micrófono. */
   dictation: boolean
+  /** La conversación por voz con ella: la burbuja ofrece llamar o colgar. Sin el campo, 'off'. */
+  call?: OrbCall
 }
 
 /** Un archivo arrastrado o pegado en la burbuja. */
@@ -90,6 +95,8 @@ export type OrbAction =
   | { kind: 'seen' }
   /** Dictado: el audio grabado (WAV en base64) para pasarlo a texto. */
   | { kind: 'transcribe'; id: string; audio: string }
+  /** Llamar a Presencia por voz, o colgar si ya hay llamada con ella. */
+  | { kind: 'call' }
 
 /** La respuesta del dictado, del renderer principal a la burbuja. */
 export interface OrbTranscript {
@@ -198,7 +205,14 @@ export function assertOrbView(value: unknown): OrbView {
     lang,
     calm: flag(raw.calm, 'calm'),
     dictation: flag(raw.dictation, 'dictation'),
+    call: orbCall(raw.call),
   }
+}
+
+function orbCall(value: unknown): OrbCall {
+  if (value === undefined) return 'off'
+  if (value === 'off' || value === 'ready' || value === 'live') return value
+  throw new ValidationError('call must be off, ready or live')
 }
 
 function assertOrbFile(value: unknown): OrbFile {
@@ -231,6 +245,7 @@ export function assertOrbAction(value: unknown): OrbAction {
     case 'stop':
     case 'open':
     case 'seen':
+    case 'call':
       return { kind: raw.kind }
     case 'approval': {
       if (raw.decision !== 'allow_once' && raw.decision !== 'deny') throw new ValidationError('decision must be allow_once or deny')

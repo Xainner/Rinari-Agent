@@ -3034,6 +3034,123 @@
       ]
     },
     {
+      "command": "voice_call_client_ready",
+      "kind": "engine",
+      "method": "voice.call.client_ready",
+      "manual": false,
+      "callers": [
+        "src/features/conversation/api.ts"
+      ]
+    },
+    {
+      "command": "voice_call_control",
+      "kind": "engine",
+      "method": "voice.call.control",
+      "manual": false,
+      "callers": [
+        "src/features/conversation/api.ts"
+      ]
+    },
+    {
+      "command": "voice_call_get",
+      "kind": "engine",
+      "method": "voice.call.get",
+      "manual": false,
+      "callers": [
+        "src/features/conversation/api.ts"
+      ]
+    },
+    {
+      "command": "voice_call_hang_up",
+      "kind": "engine",
+      "method": "voice.call.hang_up",
+      "manual": false,
+      "callers": [
+        "src/features/conversation/api.ts"
+      ]
+    },
+    {
+      "command": "voice_call_signaling_get",
+      "kind": "engine",
+      "method": "voice.call.signaling.get",
+      "manual": false,
+      "callers": [
+        "src/features/conversation/api.ts"
+      ]
+    },
+    {
+      "command": "voice_call_start",
+      "kind": "engine",
+      "method": "voice.call.start",
+      "manual": false,
+      "callers": [
+        "src/features/conversation/api.ts"
+      ]
+    },
+    {
+      "command": "voice_catalog_get",
+      "kind": "engine",
+      "method": "voice.catalog.get",
+      "manual": false,
+      "callers": [
+        "src/features/conversation/api.ts"
+      ]
+    },
+    {
+      "command": "voice_settings_get",
+      "kind": "engine",
+      "method": "voice.settings.get",
+      "manual": false,
+      "callers": [
+        "src/features/conversation/api.ts"
+      ]
+    },
+    {
+      "command": "voice_settings_update",
+      "kind": "engine",
+      "method": "voice.settings.update",
+      "manual": false,
+      "callers": [
+        "src/features/conversation/api.ts"
+      ]
+    },
+    {
+      "command": "voice_target_resolve",
+      "kind": "engine",
+      "method": "voice.target.resolve",
+      "manual": false,
+      "callers": [
+        "src/features/conversation/api.ts"
+      ]
+    },
+    {
+      "command": "voice_transcript_list",
+      "kind": "engine",
+      "method": "voice.transcript.list",
+      "manual": false,
+      "callers": [
+        "src/features/conversation/api.ts"
+      ]
+    },
+    {
+      "command": "voice_usage_get",
+      "kind": "engine",
+      "method": "voice.usage.get",
+      "manual": false,
+      "callers": [
+        "src/features/conversation/api.ts"
+      ]
+    },
+    {
+      "command": "voice_voice_design",
+      "kind": "engine",
+      "method": "voice.voice.design",
+      "manual": false,
+      "callers": [
+        "src/features/conversation/api.ts"
+      ]
+    },
+    {
       "command": "workspace_dir_list",
       "kind": "engine",
       "method": "workspace.dir.list",
@@ -3153,8 +3270,8 @@
     }
   ],
   "summary": {
-    "commands": 376,
-    "engine_backed": 370,
+    "commands": 389,
+    "engine_backed": 383,
     "host_only": 6,
     "manual_adapters": 8,
     "without_callers": 121

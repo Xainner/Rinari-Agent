@@ -14,6 +14,9 @@ import { transcribe } from '../dictation/transcribe'
 import type { RuntimeStore } from '../engine/runtimeStore'
 import { attentionText } from '../presence/autonomy'
 import { buildOrbView } from './orbView'
+import { orbVoice } from '../conversation/orbVoice'
+import { callController, useCallStore } from '../conversation/call'
+import { useConversationAvailability } from '../conversation/availability'
 
 /** Lo que el puente necesita de la sesión del Engine (`useEngineSession`). */
 export interface OrbSession {
@@ -109,6 +112,7 @@ export function useOrbBridge(session: OrbSession, openPresence: () => void): voi
         calm: Boolean(ui.reduceMotion || system?.matches),
         dictation: dictation.current.ready,
         notice: notice.current,
+        voice: orbVoice(88),
         t: (key, vars) => translate(lang, key, vars),
       })
       const text = JSON.stringify(view)
@@ -129,6 +133,8 @@ export function useOrbBridge(session: OrbSession, openPresence: () => void): voi
       usePresenceStore.subscribe(queue),
       useBoardAttentionStore.subscribe(queue),
       useUIStore.subscribe(queue),
+      useCallStore.subscribe(queue),
+      useConversationAvailability.subscribe(queue),
     ]
     system?.addEventListener?.('change', queue)
     queue()
@@ -241,6 +247,14 @@ export function useOrbBridge(session: OrbSession, openPresence: () => void): voi
           const attention = useBoardAttentionStore.getState()
           const unread = unreadTurnIds(attention.sessions[sessionId])
           if (unread.length > 0) attention.markSessionResultsSeen(sessionId, unread)
+          return
+        }
+        case 'call': {
+          // Llamar a Presencia desde la burbuja, o colgar si ya se habla con ella.
+          const call = useCallStore.getState()
+          const live = call.phase === 'connecting' || call.phase === 'active'
+          if (live && call.sessionId === sessionId) await callController.hangUp()
+          else if (!live) await callController.start(sessionId, { presence: true })
           return
         }
         case 'transcribe': {

@@ -65,6 +65,7 @@ export type SettingsSection =
   | 'library'
   | 'about'
   | 'presence'
+  | 'conversation'
 
 export type ShortcutAction = 'newChat' | 'palette' | 'settings' | 'sidebar' | 'sidePanel' | 'boards' | 'flows' | 'collapsePane' | 'expandPane' | 'projectPicker' | 'nextNeedsYou'
 export type ShortcutBindings = Record<ShortcutAction, string>

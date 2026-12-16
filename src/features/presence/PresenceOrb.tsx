@@ -18,7 +18,7 @@ export function PresenceOrb({ first = false }: { first?: boolean }) {
       <div className="presence-orb-sphere">
         <OrbSphere state={scene.state} size="lg" />
       </div>
-      <p className="presence-line" data-tone={scene.tone} role="status" aria-live="polite" data-testid="presence-line">
+      <p className="presence-line" data-tone={scene.tone} data-voice={scene.voice ? '' : undefined} role="status" aria-live="polite" data-testid="presence-line">
         <span className="presence-line-dot" aria-hidden="true" />
         <AnimatePresence mode="wait" initial={false}>
           <motion.span

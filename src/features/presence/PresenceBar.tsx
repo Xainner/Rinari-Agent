@@ -1,5 +1,7 @@
 import { Maximize2, Minimize2 } from 'lucide-react'
 import { useI18n } from '../../i18n'
+import { usePresenceStore } from '../../stores/presence'
+import CallButton from '../conversation/CallButton'
 
 /**
  * La línea de arriba de Presencia: qué pasa en los chats ahora mismo (solo lo
@@ -15,6 +17,7 @@ export default function PresenceBar({ working, waiting, full, onToggleFull }: {
   onToggleFull: () => void
 }) {
   const { t } = useI18n()
+  const presenceId = usePresenceStore((state) => state.sessionId)
   const tone = waiting > 0 ? 'waiting' : working > 0 ? 'working' : 'calm'
   const parts = [
     working > 0 ? t(working === 1 ? 'presence.status.workingOne' : 'presence.status.working', { n: working }) : null,
@@ -27,6 +30,9 @@ export default function PresenceBar({ working, waiting, full, onToggleFull }: {
         <span className="presence-bar-dot" aria-hidden="true" />
         {status}
       </p>
+      <span className="presence-bar-actions">
+      {/* Hablar con ella por voz (idea-conversacion.md §3.1). */}
+      <CallButton sessionId={presenceId} className="btn btn-ghost btn-sm presence-call" label />
       <button
         type="button"
         className="btn btn-ghost btn-sm"
@@ -37,6 +43,7 @@ export default function PresenceBar({ working, waiting, full, onToggleFull }: {
         {full ? <Minimize2 size={14} aria-hidden="true" /> : <Maximize2 size={14} aria-hidden="true" />}
         <span>{t(full ? 'presence.leave' : 'presence.enter')}</span>
       </button>
+      </span>
     </header>
   )
 }

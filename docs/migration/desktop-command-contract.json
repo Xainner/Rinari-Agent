@@ -11665,6 +11665,389 @@
       ],
       "passthrough": null,
       "host_effects": []
+    },
+    {
+      "command": "voice_catalog_get",
+      "module": "voice",
+      "args": [],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "voice.catalog.get",
+      "engine_params": [],
+      "passthrough": null,
+      "host_effects": []
+    },
+    {
+      "command": "voice_settings_get",
+      "module": "voice",
+      "args": [],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "voice.settings.get",
+      "engine_params": [],
+      "passthrough": null,
+      "host_effects": []
+    },
+    {
+      "command": "voice_settings_update",
+      "module": "voice",
+      "args": [
+        {
+          "name": "settings",
+          "type": "serde_json::Value",
+          "optional": false
+        }
+      ],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "voice.settings.update",
+      "engine_params": [
+        {
+          "key": "settings",
+          "from": "settings",
+          "optional": false
+        }
+      ],
+      "passthrough": null,
+      "host_effects": []
+    },
+    {
+      "command": "voice_target_resolve",
+      "module": "voice",
+      "args": [
+        {
+          "name": "focused_session_id",
+          "type": "Option<String>",
+          "optional": true
+        }
+      ],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "voice.target.resolve",
+      "engine_params": [
+        {
+          "key": "focused_session_id",
+          "from": "focused_session_id",
+          "optional": true
+        }
+      ],
+      "passthrough": null,
+      "host_effects": []
+    },
+    {
+      "command": "voice_call_start",
+      "module": "voice",
+      "args": [
+        {
+          "name": "request_id",
+          "type": "String",
+          "optional": false
+        },
+        {
+          "name": "session_id",
+          "type": "String",
+          "optional": false
+        },
+        {
+          "name": "sdp",
+          "type": "String",
+          "optional": false
+        },
+        {
+          "name": "language",
+          "type": "Option<String>",
+          "optional": true
+        }
+      ],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "voice.call.start",
+      "engine_params": [
+        {
+          "key": "request_id",
+          "from": "request_id",
+          "optional": false
+        },
+        {
+          "key": "session_id",
+          "from": "session_id",
+          "optional": false
+        },
+        {
+          "key": "sdp",
+          "from": "sdp",
+          "optional": false
+        },
+        {
+          "key": "language",
+          "from": "language",
+          "optional": true
+        }
+      ],
+      "passthrough": null,
+      "host_effects": []
+    },
+    {
+      "command": "voice_call_get",
+      "module": "voice",
+      "args": [
+        {
+          "name": "call_id",
+          "type": "String",
+          "optional": false
+        }
+      ],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "voice.call.get",
+      "engine_params": [
+        {
+          "key": "call_id",
+          "from": "call_id",
+          "optional": false
+        }
+      ],
+      "passthrough": null,
+      "host_effects": []
+    },
+    {
+      "command": "voice_call_signaling_get",
+      "module": "voice",
+      "args": [
+        {
+          "name": "call_id",
+          "type": "String",
+          "optional": false
+        },
+        {
+          "name": "request_id",
+          "type": "String",
+          "optional": false
+        }
+      ],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "voice.call.signaling.get",
+      "engine_params": [
+        {
+          "key": "call_id",
+          "from": "call_id",
+          "optional": false
+        },
+        {
+          "key": "request_id",
+          "from": "request_id",
+          "optional": false
+        }
+      ],
+      "passthrough": null,
+      "host_effects": []
+    },
+    {
+      "command": "voice_call_client_ready",
+      "module": "voice",
+      "args": [
+        {
+          "name": "call_id",
+          "type": "String",
+          "optional": false
+        },
+        {
+          "name": "request_id",
+          "type": "String",
+          "optional": false
+        }
+      ],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "voice.call.client_ready",
+      "engine_params": [
+        {
+          "key": "call_id",
+          "from": "call_id",
+          "optional": false
+        },
+        {
+          "key": "request_id",
+          "from": "request_id",
+          "optional": false
+        }
+      ],
+      "passthrough": null,
+      "host_effects": []
+    },
+    {
+      "command": "voice_call_control",
+      "module": "voice",
+      "args": [
+        {
+          "name": "call_id",
+          "type": "String",
+          "optional": false
+        },
+        {
+          "name": "request_id",
+          "type": "String",
+          "optional": false
+        },
+        {
+          "name": "action",
+          "type": "String",
+          "optional": false
+        },
+        {
+          "name": "language",
+          "type": "Option<String>",
+          "optional": true
+        }
+      ],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "voice.call.control",
+      "engine_params": [
+        {
+          "key": "call_id",
+          "from": "call_id",
+          "optional": false
+        },
+        {
+          "key": "request_id",
+          "from": "request_id",
+          "optional": false
+        },
+        {
+          "key": "action",
+          "from": "action",
+          "optional": false
+        },
+        {
+          "key": "language",
+          "from": "language",
+          "optional": true
+        }
+      ],
+      "passthrough": null,
+      "host_effects": []
+    },
+    {
+      "command": "voice_call_hang_up",
+      "module": "voice",
+      "args": [
+        {
+          "name": "call_id",
+          "type": "String",
+          "optional": false
+        },
+        {
+          "name": "request_id",
+          "type": "String",
+          "optional": false
+        }
+      ],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "voice.call.hang_up",
+      "engine_params": [
+        {
+          "key": "call_id",
+          "from": "call_id",
+          "optional": false
+        },
+        {
+          "key": "request_id",
+          "from": "request_id",
+          "optional": false
+        }
+      ],
+      "passthrough": null,
+      "host_effects": []
+    },
+    {
+      "command": "voice_transcript_list",
+      "module": "voice",
+      "args": [
+        {
+          "name": "session_id",
+          "type": "String",
+          "optional": false
+        },
+        {
+          "name": "cursor",
+          "type": "Option<u32>",
+          "optional": true
+        },
+        {
+          "name": "limit",
+          "type": "Option<u32>",
+          "optional": true
+        }
+      ],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "voice.transcript.list",
+      "engine_params": [
+        {
+          "key": "session_id",
+          "from": "session_id",
+          "optional": false
+        },
+        {
+          "key": "cursor",
+          "from": "cursor",
+          "optional": true
+        },
+        {
+          "key": "limit",
+          "from": "limit",
+          "optional": true
+        }
+      ],
+      "passthrough": null,
+      "host_effects": []
+    },
+    {
+      "command": "voice_voice_design",
+      "module": "voice",
+      "args": [
+        {
+          "name": "name",
+          "type": "String",
+          "optional": false
+        },
+        {
+          "name": "description",
+          "type": "String",
+          "optional": false
+        }
+      ],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "voice.voice.design",
+      "engine_params": [
+        {
+          "key": "name",
+          "from": "name",
+          "optional": false
+        },
+        {
+          "key": "description",
+          "from": "description",
+          "optional": false
+        }
+      ],
+      "passthrough": null,
+      "host_effects": []
+    },
+    {
+      "command": "voice_usage_get",
+      "module": "voice",
+      "args": [],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "voice.usage.get",
+      "engine_params": [],
+      "passthrough": null,
+      "host_effects": []
     }
   ]
 }

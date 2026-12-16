@@ -3963,6 +3963,8 @@ export const es = {
   'context.ofTokens': 'de {total} tokens',
   'context.autoOff': 'La compactación automática está apagada.',
   'context.autoAt': 'Se compacta sola al llegar al {n} %.',
+  'context.autoAtModel': "Se compacta sola al llegar a {n} tokens, el tope de este modelo (/autocompact). Su ventana es de {window}.",
+  'context.autoAtSettings': "Se compacta sola al llegar a {n} tokens, el tope de Ajustes › Contexto. Su ventana es de {window}.",
   'context.lastCompacted': 'Última compactación: {date}',
   'context.providerLimits': 'Límites de {provider}',
   'context.reportedByProvider': 'informados por el proveedor',

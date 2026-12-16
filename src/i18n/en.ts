@@ -3945,6 +3945,8 @@ export const en: Record<I18nKey, string> = {
   'context.ofTokens': 'of {total} tokens',
   'context.autoOff': 'Automatic compaction is off.',
   'context.autoAt': 'Compacts automatically at {n}%.',
+  'context.autoAtModel': "Compacts automatically at {n} tokens, this model's amount (/autocompact). Its window is {window}.",
+  'context.autoAtSettings': "Compacts automatically at {n} tokens, the amount in Settings › Context. Its window is {window}.",
   'context.lastCompacted': 'Last compacted: {date}',
   'context.providerLimits': '{provider} limits',
   'context.reportedByProvider': 'reported by the provider',

@@ -19,6 +19,10 @@ export interface RingFigures {
   ratio: number
   /** At or past the compaction threshold, when compaction is on. */
   near: boolean
+  /** The model's window; `total` is smaller when an amount the owner set compacts first. */
+  window: number
+  /** What `total` is: the window, or the amount set for this model or for every model. */
+  scale: 'window' | 'model' | 'settings'
   /** Not measured yet: what the last compaction left, until the next call. */
   estimated: boolean
 }
@@ -38,16 +42,25 @@ export function ringFigures(status: ContextStatus | null | undefined): RingFigur
     ? compacted.after_tokens
     : undefined
   const used = measured ?? after
-  const total = status?.window_tokens
-  if (used === undefined || !total) return null
+  const window = status?.window_tokens
+  if (used === undefined || !window) return null
+  const on = status?.compaction_enabled !== false
+  // An amount the owner set (Settings or /autocompact) that comes before the
+  // percentage: the ring fills toward it, which is when this chat compacts.
+  const source = status?.compact_at_source
+  const limit = on && (source === 'model' || source === 'settings') ? status?.compact_at_tokens : undefined
+  const capped = limit !== undefined && limit !== null && limit > 0 && limit < window
+  const total = capped ? limit : window
   const ratio = Math.min(1, used / total)
-  const threshold = status?.compaction_enabled === false ? undefined : status?.compact_at_percent
+  const threshold = on ? status?.compact_at_percent : undefined
   return {
     used,
     total,
     ratio,
-    near: threshold !== undefined && ratio * 100 >= threshold,
+    near: capped ? used >= total : threshold !== undefined && ratio * 100 >= threshold,
     estimated: measured === undefined,
+    window,
+    scale: capped ? (source as 'model' | 'settings') : 'window',
   }
 }
 
@@ -178,7 +191,11 @@ export default function ContextRing({ sessionId, modelId, providerAlias }: { ses
           <div className="min-w-0 flex-1 space-y-1.5 text-[12.5px] text-[var(--text-muted)]">
             <p className="text-[13px] text-[var(--text)]"><b className="tabular-nums">{figures.estimated ? '≈ ' : ''}{compact(figures.used)}</b> {t('context.ofTokens', { total: compact(figures.total) })}</p>
             {figures.estimated && <p>{t('context.ringAfterCompaction')}</p>}
-            <p>{threshold === null ? t('context.autoOff') : t('context.autoAt', { n: threshold })}</p>
+            <p>{threshold === null
+              ? t('context.autoOff')
+              : figures.scale === 'window'
+                ? t('context.autoAt', { n: threshold })
+                : t(figures.scale === 'model' ? 'context.autoAtModel' : 'context.autoAtSettings', { n: compact(figures.total), window: compact(figures.window) })}</p>
             {compaction?.at && compaction.status === 'completed' && <p>{t('context.lastCompacted', { date: when(compaction.at) })}</p>}
           </div>
         </div>

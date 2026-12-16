@@ -6,8 +6,8 @@ iniciales vinieron de la captura de Tauri 0.1.3 hecha para la migración, y
 desde entonces el fichero es el inventario de Electron. La regla para añadir
 un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 
-- Comandos: **369**
-- Respaldados por Engine: **363**
+- Comandos: **376**
+- Respaldados por Engine: **370**
 - Resueltos por el host: **6**
 - Adaptadores manuales fail-closed: **8**
 - Imports Tauri activos: **0**
@@ -190,8 +190,15 @@ un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 | `plugin_list` | engine | `plugin.list` | `src/services/engine.ts` |
 | `plugin_set_enabled` | engine | `plugin.enable` | `src/services/engine.ts` |
 | `policy_get` | engine | `policy.get` | **ninguno** |
+| `presence_action_undo` | engine | `presence.action.undo` | `src/services/engine.ts` |
+| `presence_actions_list` | engine | `presence.actions.list` | **ninguno** |
 | `presence_adopt` | engine | `presence.adopt` | **ninguno** |
 | `presence_get` | engine | `presence.get` | `src/services/engine.ts` |
+| `presence_inbox_list` | engine | `presence.inbox.list` | `src/services/engine.ts` |
+| `presence_inbox_seen` | engine | `presence.inbox.seen` | `src/services/engine.ts` |
+| `presence_order_delete` | engine | `presence.order.delete` | `src/services/engine.ts` |
+| `presence_order_update` | engine | `presence.order.update` | `src/services/engine.ts` |
+| `presence_orders_list` | engine | `presence.orders.list` | `src/services/engine.ts` |
 | `presence_release` | engine | `presence.release` | **ninguno** |
 | `presence_set` | engine | `presence.set` | `src/services/engine.ts` |
 | `process_orphan_stop` | engine | `process.orphan.stop` | `src/services/processes.ts` |

@@ -3872,6 +3872,11 @@
           "name": "chat_permissions",
           "type": "Option<String>",
           "optional": true
+        },
+        {
+          "name": "autonomy",
+          "type": "Option<serde_json::Value>",
+          "optional": true
         }
       ],
       "returns": "Result<serde_json::Value, CommandError>",
@@ -3887,6 +3892,250 @@
           "key": "chat_permissions",
           "from": "chat_permissions",
           "optional": true
+        },
+        {
+          "key": "autonomy",
+          "from": "autonomy",
+          "optional": true
+        }
+      ],
+      "passthrough": null,
+      "host_effects": []
+    },
+    {
+      "command": "presence_orders_list",
+      "module": "presence",
+      "args": [],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "presence.orders.list",
+      "engine_params": [],
+      "passthrough": null,
+      "host_effects": []
+    },
+    {
+      "command": "presence_order_update",
+      "module": "presence",
+      "args": [
+        {
+          "name": "id",
+          "type": "String",
+          "optional": false
+        },
+        {
+          "name": "status",
+          "type": "Option<String>",
+          "optional": true
+        },
+        {
+          "name": "text",
+          "type": "Option<String>",
+          "optional": true
+        },
+        {
+          "name": "categories",
+          "type": "Option<Vec<String>>",
+          "optional": true
+        },
+        {
+          "name": "words",
+          "type": "Option<Vec<String>>",
+          "optional": true
+        }
+      ],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "presence.order.update",
+      "engine_params": [
+        {
+          "key": "id",
+          "from": "id",
+          "optional": false
+        },
+        {
+          "key": "status",
+          "from": "status",
+          "optional": true
+        },
+        {
+          "key": "text",
+          "from": "text",
+          "optional": true
+        },
+        {
+          "key": "categories",
+          "from": "categories",
+          "optional": true
+        },
+        {
+          "key": "words",
+          "from": "words",
+          "optional": true
+        }
+      ],
+      "passthrough": null,
+      "host_effects": []
+    },
+    {
+      "command": "presence_order_delete",
+      "module": "presence",
+      "args": [
+        {
+          "name": "id",
+          "type": "String",
+          "optional": false
+        }
+      ],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "presence.order.delete",
+      "engine_params": [
+        {
+          "key": "id",
+          "from": "id",
+          "optional": false
+        }
+      ],
+      "passthrough": null,
+      "host_effects": []
+    },
+    {
+      "command": "presence_inbox_list",
+      "module": "presence",
+      "args": [
+        {
+          "name": "attention",
+          "type": "Option<String>",
+          "optional": true
+        },
+        {
+          "name": "unseen",
+          "type": "Option<bool>",
+          "optional": true
+        },
+        {
+          "name": "since",
+          "type": "Option<String>",
+          "optional": true
+        },
+        {
+          "name": "limit",
+          "type": "Option<u32>",
+          "optional": true
+        }
+      ],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "presence.inbox.list",
+      "engine_params": [
+        {
+          "key": "attention",
+          "from": "attention",
+          "optional": true
+        },
+        {
+          "key": "unseen",
+          "from": "unseen",
+          "optional": true
+        },
+        {
+          "key": "since",
+          "from": "since",
+          "optional": true
+        },
+        {
+          "key": "limit",
+          "from": "limit",
+          "optional": true
+        }
+      ],
+      "passthrough": null,
+      "host_effects": []
+    },
+    {
+      "command": "presence_inbox_seen",
+      "module": "presence",
+      "args": [
+        {
+          "name": "ids",
+          "type": "Option<Vec<String>>",
+          "optional": true
+        },
+        {
+          "name": "all",
+          "type": "Option<bool>",
+          "optional": true
+        }
+      ],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "presence.inbox.seen",
+      "engine_params": [
+        {
+          "key": "ids",
+          "from": "ids",
+          "optional": true
+        },
+        {
+          "key": "all",
+          "from": "all",
+          "optional": true
+        }
+      ],
+      "passthrough": null,
+      "host_effects": []
+    },
+    {
+      "command": "presence_actions_list",
+      "module": "presence",
+      "args": [
+        {
+          "name": "before",
+          "type": "Option<String>",
+          "optional": true
+        },
+        {
+          "name": "limit",
+          "type": "Option<u32>",
+          "optional": true
+        }
+      ],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "presence.actions.list",
+      "engine_params": [
+        {
+          "key": "before",
+          "from": "before",
+          "optional": true
+        },
+        {
+          "key": "limit",
+          "from": "limit",
+          "optional": true
+        }
+      ],
+      "passthrough": null,
+      "host_effects": []
+    },
+    {
+      "command": "presence_action_undo",
+      "module": "presence",
+      "args": [
+        {
+          "name": "id",
+          "type": "String",
+          "optional": false
+        }
+      ],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "presence.action.undo",
+      "engine_params": [
+        {
+          "key": "id",
+          "from": "id",
+          "optional": false
         }
       ],
       "passthrough": null,

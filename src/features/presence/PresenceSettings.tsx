@@ -9,12 +9,14 @@ import type { PresenceChatPermissions } from '../../services/engine'
 import { usePresenceStore } from '../../stores/presence'
 import { environmentLabel, useEnvironments } from '../../stores/environments'
 import OrbSettingRow from '../orb/OrbSettingRow'
+import AutonomySettings from './AutonomySettings'
 
 /**
  * Ajustes → Presencia: encender o apagar la conversación continua con Rinari.
  * Apagarla no borra nada: la conversación se queda y vuelve al encenderla.
  * Con manos (plan 0.4.6 §9.2), también con qué permisos trabajan los chats
  * que ella abre: los suyos (acceso total, por defecto) o los del proyecto.
+ * Con autonomía, su freno, horas de silencio, topes y vistazo periódico.
  */
 export default function PresenceSettings() {
   const { t } = useI18n()
@@ -105,6 +107,7 @@ export default function PresenceSettings() {
           />
         </Section>
       )}
+      {enabled && <AutonomySettings />}
     </div>
   )
 }

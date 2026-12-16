@@ -2436,6 +2436,12 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 .presence-card-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--violet-400); }
 .presence-card[data-tone='live'] .presence-card-dot { box-shadow: 0 0 8px var(--violet-400); animation: presence-blink 1.4s ease-in-out infinite; }
 .presence-card[data-tone='warning'] .presence-card-dot { background: var(--warning); }
+.presence-card[data-static='true']:hover { border-color: var(--line-1); background: rgb(255 255 255 / 0.02); }
+.presence-card[data-tone='calm'] .presence-card-dot { background: var(--accent-2); }
+.presence-card[data-tone='off'] .presence-card-dot { background: var(--ink-5); }
+.presence-card > .btn { flex: none; }
+.presence-auto-brake { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; padding: 4px 4px 4px 10px; border: 1px solid var(--line-1); border-radius: var(--r-md); font-size: 11.5px; color: var(--text-subtle); animation: rinari-rise var(--dur-slow) var(--ease-out) both; }
+.presence-auto-brake[data-paused='true'] { border-color: color-mix(in srgb, var(--warning) 35%, transparent); background: color-mix(in srgb, var(--warning) 6%, transparent); color: var(--text-muted); }
 .presence-card-icon { display: grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 8px; background: rgb(147 88 255 / 0.12); color: var(--accent-2); }
 .presence-card-text { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 1px; }
 .presence-card-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; color: var(--text); }

@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { Bell, Check, ChevronRight, CircleAlert, Info } from 'lucide-react'
+import { Bell, Check, ChevronRight, CircleAlert, Inbox, Info, Sparkles } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useI18n } from '../../i18n'
 import { useCalmMotion } from '../../lib/motion'
@@ -99,6 +99,7 @@ export default function PresenceBrief({ items, since, onOpen }: {
 type Translate = ReturnType<typeof useI18n>['t']
 
 function textOf(item: BriefItem, t: Translate): string {
+  if (item.kind === 'action') return t('presence.brief.did', { summary: item.title })
   if (item.kind === 'waiting') return t('presence.brief.waiting', { title: item.title })
   if (item.kind === 'done') return t('presence.brief.done', { title: item.title })
   if (item.kind === 'failed') return t('presence.brief.failed', { title: item.title })
@@ -106,12 +107,15 @@ function textOf(item: BriefItem, t: Translate): string {
 }
 
 function toneOf(item: BriefItem): string {
+  if (item.kind === 'action' || item.kind === 'kept') return 'info'
   if (item.kind === 'waiting') return 'warning'
   if (item.kind !== 'notice') return item.kind === 'done' ? 'success' : 'danger'
   return item.tone === 'error' ? 'danger' : item.tone ?? 'info'
 }
 
 function iconOf(item: BriefItem) {
+  if (item.kind === 'action') return <Sparkles size={13} />
+  if (item.kind === 'kept') return <Inbox size={13} />
   if (item.kind === 'waiting') return <Bell size={13} />
   if (item.kind !== 'notice') return item.kind === 'done' ? <Check size={13} /> : <CircleAlert size={13} />
   if (item.tone === 'success') return <Check size={13} />

@@ -1,0 +1,199 @@
+// @vitest-environment jsdom
+// La autonomía de Presencia en la app (idea-presencia §5): «Hice sola» con su
+// costo y «Deshacer», lo que te guardó, sus encargos, el freno y sus ajustes,
+// y lo que cuenta «Mientras no estabas».
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { ReactNode } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { I18nProvider, translate } from '../../i18n'
+import { engineApi, type PresenceAction, type PresenceAutonomy as Autonomy, type PresenceInboxItem, type PresenceOrder } from '../../services/engine'
+import { usePresenceStore } from '../../stores/presence'
+import { attentionText, costText, itemText, triggerText } from './autonomy'
+import AutonomySettings from './AutonomySettings'
+import { buildBriefing } from './briefing'
+import PresenceAutonomy from './PresenceAutonomy'
+
+const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate('es', key, vars)
+const wrap = (node: ReactNode) => render(<I18nProvider lang="es">{node}</I18nProvider>)
+
+const AUTONOMY: Autonomy = {
+  paused: false,
+  quiet_hours: null,
+  budget_turn_usd: null,
+  budget_day_usd: null,
+  pulse_minutes: 0,
+  spent_today_usd: 0,
+  running: false,
+  orders: 1,
+}
+const order = (partial: Partial<PresenceOrder> = {}): PresenceOrder => ({
+  id: 'ord_1',
+  text: 'Cuando falle el panel, mira por qué',
+  trigger: 'event',
+  categories: ['chat_failed'],
+  words: ['panel'],
+  status: 'active',
+  fired_count: 2,
+  last_fired_at: '2026-12-15T14:00:00Z',
+  created_at: '2026-12-15T10:00:00Z',
+  ...partial,
+})
+const action = (partial: Partial<PresenceAction> = {}): PresenceAction => ({
+  id: 'act_1',
+  turn_id: 'turn_9',
+  trigger: 'order',
+  order_id: 'ord_1',
+  reason: 'Cuando falle el panel, mira por qué',
+  summary: 'El panel falló por el build; abrí un chat para arreglarlo.',
+  attention: 'later',
+  status: 'done',
+  input_tokens: 1200,
+  output_tokens: 300,
+  cost_usd: 0.0123,
+  undo: [{ kind: 'archive_chat', label: 'Arreglar el build', state: 'can' }],
+  started_at: '2026-12-15T14:00:00Z',
+  ended_at: '2026-12-15T14:01:00Z',
+  ...partial,
+})
+const kept = (partial: Partial<PresenceInboxItem> = {}): PresenceInboxItem => ({
+  id: 'inb_1',
+  event: 'repo.pr.failed',
+  category: 'repo',
+  session_id: null,
+  title: 'Panel',
+  detail: 'push rejected',
+  attention: 'later',
+  status: 'filed',
+  order_id: null,
+  action_id: null,
+  repeats: 1,
+  created_at: '2026-12-15T14:00:00Z',
+  updated_at: '2026-12-15T14:00:00Z',
+  ...partial,
+})
+
+beforeEach(() => {
+  usePresenceStore.setState({
+    supported: true, loaded: true, enabled: true, engine: 'local', sessionId: 'p', session: null, full: true, chatPermissions: 'full-access',
+    autonomy: AUTONOMY, orders: [order()], actions: [action()], kept: [kept()],
+  })
+})
+afterEach(() => { cleanup(); vi.restoreAllMocks() })
+
+describe('the words', () => {
+  it('names the event, the cost and why she acted', () => {
+    expect(itemText(kept(), t)).toBe('No se pudo abrir un PR: «Panel»')
+    expect(itemText(kept({ event: 'something.new', title: '' }), t)).toBe('Pasó algo que debes ver')
+    expect(costText(0.0123, 'en')).toBe('$0.01')
+    expect(costText(0.004, 'en')).toBe('$0.004')
+    expect(costText(null, 'en')).toBeNull()
+    expect(triggerText(action(), [order()], t)).toBe('Encargo: «Cuando falle el panel, mira por qué»')
+    expect(triggerText(action({ trigger: 'schedule', reason: 'Resumen' }), [], t)).toBe('Tarea programada: «Resumen»')
+    expect(triggerText(action({ trigger: 'pulse' }), [], t)).toBe('Su vistazo periódico')
+  })
+
+  it('does not repeat what the app already tells', () => {
+    expect(attentionText({ kind: 'event', item: kept({ event: 'schedule.run.needs_you', category: 'schedule' }) }, t)).toBeNull()
+    expect(attentionText({ kind: 'event', item: kept() }, t)).toEqual({ title: 'No se pudo abrir un PR: «Panel»', body: 'push rejected', sessionId: null })
+    expect(attentionText({ kind: 'action', action: action() }, t)).toMatchObject({ title: 'Rinari te avisa', body: action().summary })
+    expect(attentionText({ kind: 'nope' }, t)).toBeNull()
+  })
+})
+
+describe('«Su día» with autonomy', () => {
+  it('shows what she did with its cost, what she kept and her orders', () => {
+    wrap(<PresenceAutonomy index={2} />)
+    const did = screen.getByTestId('presence-did')
+    expect(within(did).getByText(action().summary)).toBeTruthy()
+    expect(within(did).getByText(/1500 tokens · 0,01/)).toBeTruthy()
+    expect(within(screen.getByTestId('presence-kept')).getByText('No se pudo abrir un PR: «Panel»')).toBeTruthy()
+    expect(within(screen.getByTestId('presence-orders')).getByText('Lo hizo 2 veces')).toBeTruthy()
+  })
+
+  it('shows nothing on an Engine without autonomy, and only the sections with something', () => {
+    usePresenceStore.setState({ autonomy: null })
+    const { container, unmount } = wrap(<PresenceAutonomy index={2} />)
+    expect(container.textContent).toBe('')
+    unmount()
+    usePresenceStore.setState({ autonomy: AUTONOMY, orders: [], actions: [], kept: [] })
+    wrap(<PresenceAutonomy index={2} />)
+    expect(screen.queryByTestId('presence-did')).toBeNull()
+    expect(screen.queryByTestId('presence-orders')).toBeNull()
+    // Nothing to brake: no brake.
+    expect(screen.queryByTestId('presence-auto-brake')).toBeNull()
+  })
+
+  it('undoes what she did', async () => {
+    const undo = vi.spyOn(engineApi, 'presenceActionUndo').mockResolvedValue({
+      action: action({ undo: [{ kind: 'archive_chat', label: 'Arreglar el build', state: 'undone' }] }),
+    })
+    wrap(<PresenceAutonomy index={2} />)
+    await userEvent.click(screen.getByTestId('presence-action-undo'))
+    expect(undo).toHaveBeenCalledWith('act_1', 'local')
+    await waitFor(() => expect(screen.queryByTestId('presence-action-undo')).toBeNull())
+  })
+
+  it('pauses her, and pauses or removes an order', async () => {
+    const set = vi.spyOn(engineApi, 'presenceSetAutonomy').mockResolvedValue({
+      presence: { enabled: true, session: null, autonomy: { ...AUTONOMY, paused: true } },
+    } as never)
+    const update = vi.spyOn(engineApi, 'presenceOrderUpdate').mockResolvedValue({ order: order({ status: 'paused' }) })
+    const remove = vi.spyOn(engineApi, 'presenceOrderDelete').mockResolvedValue({ deleted: 'ord_1' })
+    wrap(<PresenceAutonomy index={2} />)
+    await userEvent.click(screen.getByTestId('presence-auto-pause'))
+    expect(set).toHaveBeenCalledWith({ paused: true }, 'local')
+    await waitFor(() => expect(screen.getByText('Autonomía en pausa: no actúa sola.')).toBeTruthy())
+    await userEvent.click(screen.getByTestId('presence-order-toggle'))
+    expect(update).toHaveBeenCalledWith('ord_1', { status: 'paused' }, 'local')
+    await waitFor(() => expect(screen.getByText('En pausa')).toBeTruthy())
+    await userEvent.click(screen.getByTestId('presence-order-delete'))
+    expect(remove).toHaveBeenCalledWith('ord_1', 'local')
+    await waitFor(() => expect(screen.queryByTestId('presence-orders')).toBeNull())
+  })
+
+  it('marks what she kept as seen', async () => {
+    const seen = vi.spyOn(engineApi, 'presenceInboxSeen').mockResolvedValue({ ok: true })
+    wrap(<PresenceAutonomy index={2} />)
+    await userEvent.click(screen.getByTestId('presence-kept-seen'))
+    expect(seen).toHaveBeenCalledWith({ ids: ['inb_1'] }, 'local')
+    await waitFor(() => expect(screen.queryByTestId('presence-kept')).toBeNull())
+  })
+})
+
+describe('Ajustes → Presencia → Autonomía', () => {
+  it('sets the brake, quiet hours, caps and the pulse', async () => {
+    const set = vi.spyOn(engineApi, 'presenceSetAutonomy').mockImplementation(async (change) => ({
+      presence: { enabled: true, session: null, autonomy: { ...usePresenceStore.getState().autonomy!, ...change } },
+    }) as never)
+    wrap(<AutonomySettings />)
+    await userEvent.click(screen.getByTestId('presence-autonomy-quiet'))
+    expect(set).toHaveBeenLastCalledWith({ quiet_hours: { start: '22:00', end: '07:00' } }, 'local')
+    await waitFor(() => expect(screen.getByTestId('presence-autonomy-quiet-hours')).toBeTruthy())
+    const day = screen.getByTestId('presence-autonomy-budget-day')
+    await userEvent.type(day, '2,5{Enter}')
+    expect(set).toHaveBeenLastCalledWith({ budget_day_usd: 2.5 }, 'local')
+    await userEvent.clear(day)
+    await userEvent.type(day, '-1{Enter}')
+    expect(set).toHaveBeenCalledTimes(2)
+    await userEvent.click(screen.getByTestId('presence-autonomy-paused'))
+    expect(set).toHaveBeenLastCalledWith({ paused: true }, 'local')
+  })
+})
+
+describe('«Mientras no estabas» with autonomy', () => {
+  const since = Date.parse('2026-12-15T13:00:00Z')
+  const base = { since, presenceId: 'p', profileId: null, attention: {}, pending: {}, notifications: [], titleOf: (id: string) => id, noticeTitle: () => '' }
+
+  it('tells what she did and what she kept, without repeating the chats or the bell', () => {
+    const items = buildBriefing({
+      ...base,
+      actions: [action(), action({ id: 'act_log', attention: 'log' }), action({ id: 'act_run', status: 'running', ended_at: null }), action({ id: 'act_old', ended_at: '2026-12-15T12:00:00Z' })],
+      kept: [kept(), kept({ id: 'inb_chat', event: 'turn.failed', category: 'chat_failed' }), kept({ id: 'inb_now', attention: 'now' })],
+      keptTitle: (item) => itemText(item, t),
+    })
+    expect(items.map((item) => item.id)).toEqual(['action:act_1', 'kept:inb_1'])
+    expect(items[0]).toMatchObject({ kind: 'action', sessionId: 'p', turnId: 'turn_9' })
+    expect(items[1]).toMatchObject({ kind: 'kept', title: 'No se pudo abrir un PR: «Panel»' })
+  })
+})

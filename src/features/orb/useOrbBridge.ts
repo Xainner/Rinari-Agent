@@ -4,13 +4,15 @@ import type { OrbAction, OrbFile, OrbView } from '../../../electron/shared/orb'
 import { attachmentCategory, attachmentKind, newAttachmentId } from '../../components/composer/attachmentRules'
 import { translate } from '../../i18n'
 import { platform } from '../../platform'
-import { engineApi } from '../../services/engine'
+import { engineApi, onEngineEvent } from '../../services/engine'
+import { LOCAL_ENGINE } from '../../platform/environments'
 import { unreadTurnIds, useBoardAttentionStore, type TerminalOutcome } from '../../stores/boardAttention'
 import { usePresenceStore } from '../../stores/presence'
 import { useUIStore } from '../../stores/ui'
 import type { AttachmentRef } from '../../types'
 import { transcribe } from '../dictation/transcribe'
 import type { RuntimeStore } from '../engine/runtimeStore'
+import { attentionText } from '../presence/autonomy'
 import { buildOrbView } from './orbView'
 
 /** Lo que el puente necesita de la sesión del Engine (`useEngineSession`). */
@@ -161,6 +163,36 @@ export function useOrbBridge(session: OrbSession, openPresence: () => void): voi
       clearInterval(timer)
     }
   }, [presenceId])
+
+  // Lo que Presencia no quiere que esperes (su autonomía): el orbe lo dice un rato.
+  useEffect(() => {
+    let off: (() => void) | null = null
+    let disposed = false
+    let timer: ReturnType<typeof setTimeout> | null = null
+    void Promise.resolve().then(() => onEngineEvent((event) => {
+      if (event.event !== 'presence.attention') return
+      const presence = usePresenceStore.getState()
+      if (!presence.enabled || (event.engine ?? LOCAL_ENGINE) !== presence.engine) return
+      const lang = useUIStore.getState().lang
+      const told = attentionText(event.payload, (key, vars) => translate(lang, key, vars))
+      if (!told) return
+      notice.current = told.body ? `${told.title}: ${told.body}` : told.title
+      schedule.current()
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(() => {
+        notice.current = null
+        schedule.current()
+      }, NOTICE_MS)
+    })).then((unsubscribe) => {
+      if (disposed) unsubscribe()
+      else off = unsubscribe
+    }).catch(() => undefined)
+    return () => {
+      disposed = true
+      off?.()
+      if (timer) clearTimeout(timer)
+    }
+  }, [])
 
   // Lo que el dueño hizo en el orbe.
   useEffect(() => {

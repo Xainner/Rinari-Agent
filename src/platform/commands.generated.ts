@@ -178,8 +178,15 @@ export type DesktopCommand =
   | "plugin_list"
   | "plugin_set_enabled"
   | "policy_get"
+  | "presence_action_undo"
+  | "presence_actions_list"
   | "presence_adopt"
   | "presence_get"
+  | "presence_inbox_list"
+  | "presence_inbox_seen"
+  | "presence_order_delete"
+  | "presence_order_update"
+  | "presence_orders_list"
   | "presence_release"
   | "presence_set"
   | "process_orphan_stop"
@@ -549,8 +556,15 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   "plugin_list",
   "plugin_set_enabled",
   "policy_get",
+  "presence_action_undo",
+  "presence_actions_list",
   "presence_adopt",
   "presence_get",
+  "presence_inbox_list",
+  "presence_inbox_seen",
+  "presence_order_delete",
+  "presence_order_update",
+  "presence_orders_list",
   "presence_release",
   "presence_set",
   "process_orphan_stop",
@@ -935,8 +949,15 @@ export const ENGINE_BACKED_COMMANDS: readonly EngineBackedCommand[] = [
   "plugin_list",
   "plugin_set_enabled",
   "policy_get",
+  "presence_action_undo",
+  "presence_actions_list",
   "presence_adopt",
   "presence_get",
+  "presence_inbox_list",
+  "presence_inbox_seen",
+  "presence_order_delete",
+  "presence_order_update",
+  "presence_orders_list",
   "presence_release",
   "presence_set",
   "process_orphan_stop",

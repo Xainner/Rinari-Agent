@@ -98,6 +98,7 @@ import { CHAIN_MAX_HOPS, chainReasonKey } from './features/agency/chainStop'
 import agencyHero from './assets/agency/agency-hero.webp'
 import { useProfileStore } from './features/profiles/profileStore'
 import ReconnectNotifier from './features/connectors/ReconnectNotifier'
+import AutonomyNotifier from './features/presence/AutonomyNotifier'
 import { useOrbBridge } from './features/orb/useOrbBridge'
 import { useHandsFrame } from './features/hands/useHandsFrame'
 import { latestTimeline } from './features/orb/orbView'
@@ -997,6 +998,7 @@ function App() {
       <SkillLearnedNotifier />
       {schedulesEnabled && <ScheduleNotifier onOpenSession={chooseSession} />}
       {session.status?.capabilities.mcp_background_connect_v1 === true && <ReconnectNotifier />}
+      {presenceSupported && <AutonomyNotifier />}
       <ScheduleForm />
       <DesktopContextMenu />
       <ProcessRuntimeProvider

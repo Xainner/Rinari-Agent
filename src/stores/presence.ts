@@ -1,6 +1,15 @@
 import { create } from 'zustand'
 import { LOCAL_ENGINE, rememberSessionEngine } from '../platform/environments'
-import { engineApi, type PresenceChatPermissions, type SessionSummary } from '../services/engine'
+import {
+  engineApi,
+  type PresenceAction,
+  type PresenceAutonomy,
+  type PresenceAutonomyChange,
+  type PresenceChatPermissions,
+  type PresenceInboxItem,
+  type PresenceOrder,
+  type SessionSummary,
+} from '../services/engine'
 
 /**
  * Presencia: la conversación continua con Rinari (`presence_v1`).
@@ -14,6 +23,10 @@ import { engineApi, type PresenceChatPermissions, type SessionSummary } from '..
  * sus llamadas van ahí. Al cargar se pregunta a cada entorno conectado que la
  * conoce; vive donde está encendida. Moverla es continuar su conversación en
  * otro (Ajustes → Entornos).
+ *
+ * Con autonomía (`presence_autonomy_v1`, idea-presencia §5) guarda también
+ * sus encargos, lo que hizo sola y lo que te guardó: se vuelven a leer
+ * cuando el Engine dice que cambiaron (`presence.autonomy.changed`).
  */
 interface PresenceStore {
   /** Algún Engine conoce el modo. Sin ninguno no se ofrece nada. */
@@ -42,9 +55,31 @@ interface PresenceStore {
   setEngine: (engine: string) => void
   setFull: (full: boolean) => void
   setChatPermissions: (value: PresenceChatPermissions) => Promise<void>
+  /** El freno, horas de silencio, topes y pulso. `null`: ese Engine no la tiene. */
+  autonomy: PresenceAutonomy | null
+  orders: PresenceOrder[]
+  /** Lo último que hizo sola, lo más nuevo primero. */
+  actions: PresenceAction[]
+  /** Lo que te guardó y aún no viste (atención ahora o luego). */
+  kept: PresenceInboxItem[]
+  refreshAutonomy: () => Promise<void>
+  setAutonomy: (change: PresenceAutonomyChange) => Promise<void>
+  setOrderStatus: (id: string, status: 'active' | 'paused') => Promise<void>
+  deleteOrder: (id: string) => Promise<void>
+  undoAction: (id: string) => Promise<PresenceAction>
+  markKeptSeen: (ids?: string[]) => Promise<void>
 }
 
-type PresenceView = { enabled: boolean; session: SessionSummary | null; chat_permissions?: PresenceChatPermissions }
+type PresenceView = {
+  enabled: boolean
+  session: SessionSummary | null
+  chat_permissions?: PresenceChatPermissions
+  autonomy?: PresenceAutonomy
+}
+
+/** Cuántas acciones de «Hice sola» se traen. */
+const ACTIONS = 20
+const KEPT = 50
 
 const ENGINE_KEY = 'rinari.presence.engine'
 
@@ -73,6 +108,7 @@ const view = (presence: PresenceView, engine: string) => {
     session: presence.session ? { ...presence.session, engine } : null,
     sessionId: presence.session?.id ?? null,
     chatPermissions: presence.chat_permissions ?? null,
+    autonomy: presence.autonomy ?? null,
   }
 }
 
@@ -85,10 +121,14 @@ export const usePresenceStore = create<PresenceStore>((set, get) => ({
   session: null,
   full: false,
   chatPermissions: null,
+  autonomy: null,
+  orders: [],
+  actions: [],
+  kept: [],
   load: async (engines) => {
     const list = engines === true ? [LOCAL_ENGINE] : engines === false ? [] : engines
     if (list.length === 0) {
-      set({ supported: false, loaded: false, enabled: false, sessionId: null, session: null, full: false, chatPermissions: null })
+      set({ supported: false, loaded: false, enabled: false, sessionId: null, session: null, full: false, chatPermissions: null, autonomy: null, orders: [], actions: [], kept: [] })
       return
     }
     set({ supported: true })
@@ -113,6 +153,7 @@ export const usePresenceStore = create<PresenceStore>((set, get) => ({
       seen.find((item) => item.engine === LOCAL_ENGINE) ??
       seen[0]
     set({ ...view(pick.presence, pick.engine), full: pick.presence.enabled ? get().full : false })
+    if (pick.presence.autonomy) void get().refreshAutonomy().catch(() => {})
   },
   setEnabled: async (enabled) => {
     const engine = get().engine
@@ -129,5 +170,48 @@ export const usePresenceStore = create<PresenceStore>((set, get) => ({
     const engine = get().engine
     const { presence } = await engineApi.presenceSetChatPermissions(value, engine)
     set({ ...view(presence as PresenceView, engine), full: presence.enabled ? get().full : false })
+  },
+  refreshAutonomy: async () => {
+    const engine = get().engine
+    if (!get().autonomy) return
+    const [presence, orders, actions, kept] = await Promise.all([
+      engineApi.presenceGet(engine),
+      engineApi.presenceOrders(engine),
+      engineApi.presenceActions({ limit: ACTIONS }, engine),
+      engineApi.presenceInbox({ unseen: true, limit: KEPT }, engine),
+    ])
+    if (get().engine !== engine) return
+    set({
+      autonomy: (presence.presence as PresenceView).autonomy ?? null,
+      orders: orders.orders,
+      actions: actions.actions,
+      kept: kept.items.filter((item) => item.status === 'filed' && item.attention !== 'log'),
+    })
+  },
+  setAutonomy: async (change) => {
+    const engine = get().engine
+    const { presence } = await engineApi.presenceSetAutonomy(change, engine)
+    set({ autonomy: (presence as PresenceView).autonomy ?? null })
+  },
+  setOrderStatus: async (id, status) => {
+    const engine = get().engine
+    const { order } = await engineApi.presenceOrderUpdate(id, { status }, engine)
+    set({ orders: get().orders.map((item) => (item.id === id ? order : item)) })
+  },
+  deleteOrder: async (id) => {
+    await engineApi.presenceOrderDelete(id, get().engine)
+    set({ orders: get().orders.filter((item) => item.id !== id) })
+  },
+  undoAction: async (id) => {
+    const { action } = await engineApi.presenceActionUndo(id, get().engine)
+    set({ actions: get().actions.map((item) => (item.id === id ? action : item)) })
+    return action
+  },
+  markKeptSeen: async (ids) => {
+    const kept = get().kept
+    const which = ids ?? kept.map((item) => item.id)
+    if (which.length === 0) return
+    await engineApi.presenceInboxSeen({ ids: which }, get().engine)
+    set({ kept: get().kept.filter((item) => !which.includes(item.id)) })
   },
 }))

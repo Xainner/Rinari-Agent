@@ -1499,6 +1499,22 @@
       "callers": []
     },
     {
+      "command": "presence_action_undo",
+      "kind": "engine",
+      "method": "presence.action.undo",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
+    },
+    {
+      "command": "presence_actions_list",
+      "kind": "engine",
+      "method": "presence.actions.list",
+      "manual": false,
+      "callers": []
+    },
+    {
       "command": "presence_adopt",
       "kind": "engine",
       "method": "presence.adopt",
@@ -1509,6 +1525,51 @@
       "command": "presence_get",
       "kind": "engine",
       "method": "presence.get",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
+    },
+    {
+      "command": "presence_inbox_list",
+      "kind": "engine",
+      "method": "presence.inbox.list",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
+    },
+    {
+      "command": "presence_inbox_seen",
+      "kind": "engine",
+      "method": "presence.inbox.seen",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
+    },
+    {
+      "command": "presence_order_delete",
+      "kind": "engine",
+      "method": "presence.order.delete",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
+    },
+    {
+      "command": "presence_order_update",
+      "kind": "engine",
+      "method": "presence.order.update",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
+    },
+    {
+      "command": "presence_orders_list",
+      "kind": "engine",
+      "method": "presence.orders.list",
       "manual": false,
       "callers": [
         "src/services/engine.ts"
@@ -3092,10 +3153,10 @@
     }
   ],
   "summary": {
-    "commands": 369,
-    "engine_backed": 363,
+    "commands": 376,
+    "engine_backed": 370,
     "host_only": 6,
     "manual_adapters": 8,
-    "without_callers": 120
+    "without_callers": 121
   }
 }

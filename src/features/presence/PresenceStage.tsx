@@ -6,6 +6,8 @@ import { useRuntimeStore } from '../engine/EngineContext'
 import { useSessionTimelines } from '../engine/sessionSelectors'
 import { useSessionPendingStore } from '../notifications/attentionIndicators'
 import { useProfileStore } from '../profiles/profileStore'
+import { usePresenceStore } from '../../stores/presence'
+import { itemText, triggerText } from './autonomy'
 import { buildBriefing, buildDay, type BriefItem } from './briefing'
 import PresenceBar from './PresenceBar'
 import PresenceBrief from './PresenceBrief'
@@ -38,16 +40,26 @@ export default function PresenceStage({ presenceId, full, onToggleFull, waiting,
   const notifications = useNotificationCenter((state) => state.items)
   const profileId = useProfileStore((state) => state.activeId)
   const noticeTitle = (item: CenterNotification) => (item.titleKey && hasTranslation(item.titleKey) ? t(item.titleKey, item.titleParams) : item.title)
+  const actions = usePresenceStore((state) => state.actions)
+  const kept = usePresenceStore((state) => state.kept)
+  const orders = usePresenceStore((state) => state.orders)
 
   const brief = useMemo(
-    () => since === null ? [] : buildBriefing({ since, presenceId, attention, pending, notifications, profileId, titleOf: labelFor, noticeTitle }),
+    () => since === null ? [] : buildBriefing({
+      since, presenceId, attention, pending, notifications, profileId, titleOf: labelFor, noticeTitle,
+      actions, kept, keptTitle: (item) => itemText(item, t), actionTitle: (action) => triggerText(action, orders, t),
+    }),
     // labelFor/noticeTitle change identity each render; what they read moves with these.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [since, presenceId, attention, pending, notifications, profileId, t],
+    [since, presenceId, attention, pending, notifications, profileId, actions, kept, orders, t],
   )
   const openBrief = (item: BriefItem) => {
     if (item.kind === 'notice') {
       if (item.target) onOpenTarget(item.target)
+    } else if (item.kind === 'kept') {
+      if (item.sessionId) onOpen(item.sessionId)
+    } else if (item.kind === 'action') {
+      onOpen(item.sessionId, item.turnId ?? undefined)
     } else onOpen(item.sessionId, item.kind === 'waiting' ? undefined : item.turnId)
   }
 

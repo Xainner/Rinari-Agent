@@ -1264,6 +1264,8 @@ export const en: Record<I18nKey, string> = {
   'outside.indicator': 'From outside: {names}',
   'outside.indicatorLabel': 'This computer is being used from outside',
   'outside.cut': 'Cut off',
+  'outside.cutHint': 'Cutting off stops offering this computer through your server: it cannot be used from outside until you turn it on again.',
+  'outside.openSettings': 'See in Environments',
   'outside.cutDone': 'This computer is no longer offered from outside. You can turn it on again in Settings → Environments.',
   'outside.failed': 'Could not change it: {reason}',
   'approval.expiredHint': 'An hour went by without an answer, so Rinari went on without that step.',

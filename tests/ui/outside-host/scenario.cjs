@@ -223,7 +223,7 @@ async function exercise() {
   assert.equal(declared.host.server?.online, true, `the server is connected: ${JSON.stringify(declared.host)}`)
   assert.ok(declared.host.server.name, 'the server says its name')
   assert.ok(Array.isArray(declared.host.server.channels), 'and its chats')
-  await wait(`Boolean(document.querySelector('[data-testid="outside-indicator"]')?.innerText.includes('Portátil'))`, 30_000)
+  await wait(`Boolean(document.querySelector('[data-testid="outside-indicator"]')?.getAttribute('aria-label')?.includes('Portátil'))`, 30_000)
   await wait(`document.querySelector('[data-testid="outside-windows"]')?.innerText.includes('Portátil')`)
   await screenshot('in-use')
 
@@ -375,6 +375,10 @@ async function exercise() {
   assert.ok(site.clicked, 'the click reached the page')
 
   // -- 5. «Cortar» ---------------------------------------------------------------------
+  // El aviso es un icono de la barra: «Cortar» está en su panel.
+  await click('[data-testid="outside-indicator"]')
+  await wait(`document.querySelector('[data-testid="outside-pop-names"]')?.innerText.includes('Portátil')`)
+  await screenshot('outside-pop')
   await click('[data-testid="outside-cut"]')
   assert.equal(await win.whenClosed(), 1012, 'the window from outside is closed')
   await wait(`!document.querySelector('[data-testid="outside-indicator"]')`)

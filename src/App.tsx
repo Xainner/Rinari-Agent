@@ -885,6 +885,7 @@ function App() {
           break
         }
         case 'settings': goSettings(); break
+        case 'presence-settings': goSettings('presence'); break
         case 'appearance': goSettings('appearance'); break
         case 'about': goSettings('about'); break
         case 'report-bug':

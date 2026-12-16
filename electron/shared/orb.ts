@@ -138,6 +138,8 @@ export const ORB_CHANNEL = {
   /** Sobre lo transparente el mouse pasa a lo de debajo; sobre el orbe o la burbuja, no. */
   passthrough: 'rinari-orb:passthrough',
   action: 'rinari-orb:action',
+  /** Clic derecho sobre el orbe: main abre su menú («Ocultar por ahora», «Ajustes del orbe»). */
+  menu: 'rinari-orb:menu',
 } as const
 
 export const ORB_PUSH = {

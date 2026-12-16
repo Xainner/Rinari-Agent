@@ -1282,6 +1282,8 @@ export const es = {
   'outside.indicator': 'Desde fuera: {names}',
   'outside.indicatorLabel': 'Este equipo se está usando desde fuera',
   'outside.cut': 'Cortar',
+  'outside.cutHint': 'Cortar deja de ofrecer este equipo a través de tu servidor: desde fuera no se podrá usar hasta que lo vuelvas a encender.',
+  'outside.openSettings': 'Ver en Entornos',
   'outside.cutDone': 'Este equipo dejó de ofrecerse desde fuera. Puedes volver a encenderlo en Ajustes → Entornos.',
   'outside.failed': 'No se pudo cambiar: {reason}',
   'approval.expiredHint': 'Pasó una hora sin respuesta y Rinari siguió sin ese paso.',

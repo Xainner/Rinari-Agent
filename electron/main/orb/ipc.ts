@@ -11,13 +11,14 @@ import { guarded } from '../ipc/register'
 import type { SenderRegistry } from '../ipc/validateSender'
 import type { OrbController } from './orbWindow'
 
-type OrbPage = Pick<OrbController, 'ready' | 'toggle' | 'collapse' | 'drag' | 'passthrough' | 'act'>
+type OrbPage = Pick<OrbController, 'ready' | 'toggle' | 'collapse' | 'drag' | 'passthrough' | 'act' | 'menu'>
 
 export function registerOrbIpc(registry: SenderRegistry, orb: OrbPage): () => void {
   const handlers: Array<[string, Parameters<typeof ipcMain.handle>[1]]> = [
     [ORB_CHANNEL.ready, guarded(registry, () => orb.ready())],
     [ORB_CHANNEL.toggle, guarded(registry, () => orb.toggle())],
     [ORB_CHANNEL.collapse, guarded(registry, () => orb.collapse())],
+    [ORB_CHANNEL.menu, guarded(registry, () => orb.menu())],
     [ORB_CHANNEL.action, guarded(registry, (_event, action) => orb.act(assertOrbAction(action)))],
   ]
   for (const [channel, handler] of handlers) ipcMain.handle(channel, handler)

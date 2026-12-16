@@ -3,6 +3,8 @@ export type DesktopAction =
   | 'open-folder'
   | 'close-session'
   | 'settings'
+  /** El orbe → «Ajustes del orbe»: Ajustes → Presencia. */
+  | 'presence-settings'
   | 'appearance'
   | 'engine'
   | 'updates'

@@ -16,6 +16,8 @@ export interface OrbBridge {
   ready(): Promise<void>
   toggle(): Promise<void>
   collapse(): Promise<void>
+  /** Clic derecho sobre el orbe: main abre su menú («Ocultar por ahora», «Ajustes del orbe»). */
+  menu(): Promise<void>
   drag(kind: OrbDrag): void
   /** Lo transparente deja pasar el mouse a lo que hay debajo; el orbe y la burbuja no. */
   passthrough(through: boolean): void

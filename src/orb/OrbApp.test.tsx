@@ -41,6 +41,7 @@ function fakeBridge() {
     ready: vi.fn(async () => {}),
     toggle: vi.fn(async () => {}),
     collapse: vi.fn(async () => {}),
+    menu: vi.fn(async () => {}),
     drag: vi.fn(),
     passthrough: vi.fn(),
     act: vi.fn(async () => {}),
@@ -67,6 +68,17 @@ describe('the orb page', () => {
     expect(orb.getAttribute('data-state')).toBe('working')
     expect(orb.getAttribute('aria-label')).toContain('Trabajando · Abriendo YouTube…')
     expect(screen.getByTestId('orb-pill').textContent).toBe('Abriendo YouTube…')
+  })
+
+  it('right-click on the orb asks for its menu and does not open the bubble', () => {
+    const fake = fakeBridge()
+    render(<OrbApp bridge={fake.bridge} />)
+    fake.view({})
+    const orb = screen.getByTestId('orb-button')
+    const shown = fireEvent.contextMenu(orb)
+    expect(shown).toBe(false)
+    expect(fake.bridge.menu).toHaveBeenCalledOnce()
+    expect(fake.bridge.toggle).not.toHaveBeenCalled()
   })
 
   it('opens and closes the bubble with a click, and drags without clicking', async () => {

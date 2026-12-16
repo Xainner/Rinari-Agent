@@ -3319,8 +3319,9 @@ li[data-state='active'] .startup-step-mark { border: 2px solid rgb(167 139 250 /
 .outside-log ul { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
 .outside-log li { display: flex; gap: 10px; font-size: 12px; color: var(--text-muted); }
 .outside-log time { flex-shrink: 0; min-width: 7.5rem; font-variant-numeric: tabular-nums; color: var(--text-subtle); }
-.outside-indicator { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 22rem; animation: rinari-fade-in var(--dur-base) var(--ease-out) both; }
-.outside-indicator .r-chip { min-width: 0; gap: 5px; }
+/* «Desde fuera»: un icono más de la barra, en el color del acento; quién y «Cortar» van en su panel. */
+.outside-indicator { color: var(--accent-2); animation: rinari-fade-in var(--dur-base) var(--ease-out) both; }
+.outside-indicator[data-state='open'] { background: var(--bg-active); color: var(--text); }
 /* «Oye Rinari» escucha: un punto discreto en la barra, con un latido lento. */
 .wake-indicator { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: var(--accent); transition: background-color var(--dur-fast); }
 .wake-indicator:hover { background: var(--bg-hover); }

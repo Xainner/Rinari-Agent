@@ -510,10 +510,17 @@ describe('Una llamada de punta a punta (audio falso)', () => {
 describe('Por qué se cortó', () => {
   it('el motivo del Engine se dice en el idioma de la app; uno nuevo queda con su frase', () => {
     expect(failureText({ reason: 'unreachable', detail: 'The voice service could not be reached.' })).toBe(
-      'No se pudo llegar a la capa de voz. Revisa tu conexión a internet y vuelve a llamar.',
+      'No se pudo llegar a la capa de voz. Revisa tu conexión a internet y vuelve a intentarlo.',
     )
+    // Un servicio caído o saturado no manda a revisar la llave.
+    expect(failureText({ reason: 'unavailable', detail: 'The voice service is busy or unavailable right now (HTTP 503).' })).toBe(
+      'La capa de voz está saturada o caída en este momento. Prueba otra vez en un rato.',
+    )
+    expect(failureText({ reason: 'key', detail: "The voice service refused the connection's key (HTTP 401)." })).toContain('Ajustes › Proveedores')
+    expect(failureText({ reason: 'credits', detail: 'The voice service account has no credits left (HTTP 429).' })).toContain('sin créditos')
     useUIStore.setState({ lang: 'en' })
-    expect(failureText({ reason: 'rejected', detail: 'The voice service rejected the request (HTTP 401).' })).toContain('refused the call')
+    expect(failureText({ reason: 'rejected', detail: 'The voice service rejected the request (HTTP 400).' })).toContain('did not accept the request')
+    expect(failureText({ reason: 'rejected', detail: 'The voice service rejected the request (HTTP 400).' })).not.toContain('Providers')
     expect(failureText({ reason: 'layer_key', detail: 'The voice layer refused its key or has no credits (HTTP 401).' })).toContain('Settings › Conversation')
     expect(failureText({ reason: 'brand-new', detail: 'Something new.' })).toBe('Something new.')
     expect(failureText({ reason: null, detail: null })).toBeUndefined()

@@ -3321,6 +3321,13 @@ li[data-state='active'] .startup-step-mark { border: 2px solid rgb(167 139 250 /
 .outside-log time { flex-shrink: 0; min-width: 7.5rem; font-variant-numeric: tabular-nums; color: var(--text-subtle); }
 .outside-indicator { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 22rem; animation: rinari-fade-in var(--dur-base) var(--ease-out) both; }
 .outside-indicator .r-chip { min-width: 0; gap: 5px; }
+/* «Oye Rinari» escucha: un punto discreto en la barra, con un latido lento. */
+.wake-indicator { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: var(--accent); transition: background-color var(--dur-fast); }
+.wake-indicator:hover { background: var(--bg-hover); }
+.wake-indicator:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.wake-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 22%, transparent); animation: wake-breathe 2.8s var(--ease-out) infinite; }
+@keyframes wake-breathe { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, currentColor 8%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .wake-dot { animation: none; } }
 /* «o escribe la dirección y el código»: un divisor con su texto, no una etiqueta suelta. */
 .server-or { display: flex; align-items: center; gap: 12px; font-size: 11.5px; color: var(--text-subtle); }
 .server-or::before, .server-or::after { content: ''; flex: 1 1 0; height: 1px; background: var(--line-1); }

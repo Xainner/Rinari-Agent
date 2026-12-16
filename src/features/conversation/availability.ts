@@ -14,6 +14,9 @@ interface Availability {
   enabled: boolean
   /** Hay conexión elegida: sin ella el botón lleva a Ajustes. */
   connected: boolean
+  /** «Oye Rinari» activado, y con qué umbral el detector da la frase por oída. */
+  wake: boolean
+  wakeThreshold: number
   refresh: () => Promise<void>
 }
 
@@ -22,17 +25,26 @@ export const useConversationAvailability = create<Availability>((set) => ({
   supported: false,
   enabled: false,
   connected: false,
+  wake: false,
+  wakeThreshold: 0.9,
   refresh: async () => {
     try {
       const status = await platform().engine.status()
       if (!status.capabilities?.voice_conversation_v1) {
-        set({ loaded: true, supported: false, enabled: false, connected: false })
+        set({ loaded: true, supported: false, enabled: false, connected: false, wake: false })
         return
       }
       const settings = await voiceApi.settings()
-      set({ loaded: true, supported: true, enabled: settings.enabled, connected: settings.provider_id !== null })
+      set({
+        loaded: true,
+        supported: true,
+        enabled: settings.enabled,
+        connected: settings.provider_id !== null,
+        wake: settings.wake_enabled,
+        wakeThreshold: settings.wake_threshold,
+      })
     } catch {
-      set({ loaded: true, supported: false, enabled: false, connected: false })
+      set({ loaded: true, supported: false, enabled: false, connected: false, wake: false })
     }
   },
 }))

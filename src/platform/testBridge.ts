@@ -9,6 +9,7 @@
 
 import type { AttentionIndicators } from '../../electron/shared/indicators'
 import type { OrbAction, OrbSettings, OrbTranscript, OrbView } from '../../electron/shared/orb'
+import type { WakeEvent } from '../../electron/shared/wake'
 import type { HandsView } from '../../electron/shared/hands'
 import type { EnginesView, OutsidePatch, OutsideView, PairServerRequest, SecretCopyRequest, SecretCopyResult, SignInRelayRequest } from '../../electron/shared/contracts'
 import type { FlowResult } from '../types/protocol.generated'
@@ -65,6 +66,9 @@ export interface TestBridge extends DesktopBridge {
   handsViews: HandsView[]
   /** «Detener» en la píldora de las manos, como lo reenvía main. */
   emitHandsStop(): void
+  /** «Oye Rinari»: lo que el renderer pidió al detector y lo que main avisa. */
+  wakeState: { running: boolean; threshold: number | null; frames: number }
+  emitWake(event: WakeEvent): void
   emitOpenRequest(request: OpenRequest): void
   /** Menús mostrados, para comprobar el contenido sin un host nativo. */
   readonly menus: Array<{ items: ContextMenuItem[]; position: { x: number; y: number } }>
@@ -182,6 +186,7 @@ export function createTestBridge(): TestBridge {
   const menuListeners = new Set<(action: string) => void>()
   const orbListeners = new Set<(action: OrbAction) => void>()
   const handsListeners = new Set<() => void>()
+  const wakeListeners = new Set<(event: WakeEvent) => void>()
   const openListeners = new Set<(request: OpenRequest) => void>()
   const notificationListeners = new Set<(target: NotificationTarget) => void>()
   const replyListeners = new Set<(reply: NotificationReply) => void>()
@@ -284,9 +289,22 @@ function emptyFlow(scope: FlowScopeRequest): FlowResult {
     orbTranscripts: [],
     orbSettings: { shown: true, shortcut: 'CommandOrControl+Shift+Space', shortcutReady: true },
     handsViews: [],
+    wakeState: { running: false, threshold: null, frames: 0 },
     hands: {
       async publish(view) {
         bridge.handsViews.push(structuredClone(view))
+      },
+    },
+    wake: {
+      async start(threshold) {
+        bridge.wakeState.running = true
+        bridge.wakeState.threshold = threshold
+      },
+      async stop() {
+        bridge.wakeState.running = false
+      },
+      async frame() {
+        bridge.wakeState.frames += 1
       },
     },
     orb: {
@@ -573,6 +591,10 @@ function emptyFlow(scope: FlowScopeRequest): FlowResult {
         handsListeners.add(callback)
         return () => handsListeners.delete(callback)
       },
+      async onWake(callback): Promise<Unsubscribe> {
+        wakeListeners.add(callback)
+        return () => wakeListeners.delete(callback)
+      },
     },
 
     window: {
@@ -749,6 +771,9 @@ function emptyFlow(scope: FlowScopeRequest): FlowResult {
     emitHandsStop() {
       for (const listener of [...handsListeners]) listener()
     },
+    emitWake(event) {
+      for (const listener of [...wakeListeners]) listener(event)
+    },
     emitOpenRequest(request) {
       for (const listener of [...openListeners]) listener(request)
     },
@@ -766,6 +791,8 @@ function emptyFlow(scope: FlowScopeRequest): FlowResult {
       menuListeners.clear()
       orbListeners.clear()
       handsListeners.clear()
+      wakeListeners.clear()
+      bridge.wakeState = { running: false, threshold: null, frames: 0 }
       openListeners.clear()
       bridge.orbViews.length = 0
       bridge.handsViews.length = 0

@@ -45,6 +45,10 @@ body::after {
   touch-action: none;
 }
 .orb-button:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+/* «Oye Rinari» escucha: el mismo punto que en la barra de la app, abajo a la derecha. */
+.orb-wake { position: absolute; right: 12px; bottom: 12px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent-2); box-shadow: 0 0 0 2px rgba(10, 8, 18, 0.85), 0 0 8px var(--accent-2); pointer-events: none; animation: orb-wake-breathe 2.8s ease-in-out infinite; }
+@keyframes orb-wake-breathe { 50% { opacity: 0.55; } }
+.orb-stage[data-calm] .orb-wake { animation: none; }
 
 /* La píldora: la acción en curso, hacia el centro de la pantalla. */
 .orb-pill {

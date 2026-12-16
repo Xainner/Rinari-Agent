@@ -16,6 +16,7 @@ import { attentionText } from '../presence/autonomy'
 import { buildOrbView } from './orbView'
 import { orbVoice } from '../conversation/orbVoice'
 import { callController, useCallStore } from '../conversation/call'
+import { useWakeStore } from '../conversation/wake'
 import { useConversationAvailability } from '../conversation/availability'
 
 /** Lo que el puente necesita de la sesión del Engine (`useEngineSession`). */
@@ -113,6 +114,7 @@ export function useOrbBridge(session: OrbSession, openPresence: () => void): voi
         dictation: dictation.current.ready,
         notice: notice.current,
         voice: orbVoice(88),
+        wake: useWakeStore.getState().listening,
         t: (key, vars) => translate(lang, key, vars),
       })
       const text = JSON.stringify(view)
@@ -135,6 +137,7 @@ export function useOrbBridge(session: OrbSession, openPresence: () => void): voi
       useUIStore.subscribe(queue),
       useCallStore.subscribe(queue),
       useConversationAvailability.subscribe(queue),
+      useWakeStore.subscribe(queue),
     ]
     system?.addEventListener?.('change', queue)
     queue()

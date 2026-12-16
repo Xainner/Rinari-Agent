@@ -26,6 +26,7 @@ import type { EngineStatus } from './engineStatus'
 import type { Language } from '../types'
 import type { MigrationStatus } from '../../electron/shared/migration'
 import type { OrbAction, OrbSettings, OrbTranscript, OrbView } from '../../electron/shared/orb'
+import type { WakeEvent } from '../../electron/shared/wake'
 import type { HandsView } from '../../electron/shared/hands'
 
 export type {
@@ -262,6 +263,17 @@ export interface DesktopBridge {
     publish(view: HandsView): Promise<void>
   }
 
+  /**
+   * «Oye Rinari» (idea-conversacion.md §6): el detector local de la frase.
+   * El audio no sale del equipo; lo que oye vuelve por `events.onWake`.
+   */
+  wake: {
+    start(threshold: number): Promise<void>
+    stop(): Promise<void>
+    /** Un bloque de 80 ms: 1280 muestras PCM16 a 16 kHz. */
+    frame(pcm: ArrayBuffer): Promise<void>
+  }
+
   app: {
     /** Seguir en la bandeja al cerrar e iniciar con el sistema. */
     backgroundSettings(): Promise<BackgroundSettings>
@@ -304,6 +316,8 @@ export interface DesktopBridge {
     onOrbAction(callback: (action: OrbAction) => void): Promise<Unsubscribe>
     /** «Detener» en la píldora de las manos. */
     onHandsStop(callback: () => void): Promise<Unsubscribe>
+    /** «Oye Rinari»: listo, la oyó, se cayó, o pausa con la pantalla bloqueada. */
+    onWake(callback: (event: WakeEvent) => void): Promise<Unsubscribe>
   }
 
   window: {

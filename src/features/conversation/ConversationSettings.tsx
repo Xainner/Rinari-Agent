@@ -15,6 +15,23 @@ import { useUIStore } from '../../stores/ui'
 import type { VoiceLayer, VoiceSettings } from '../../types/protocol.generated'
 import { voiceApi, voiceKey, type VoiceChoice, type VoiceUsage } from './api'
 import { useConversationAvailability } from './availability'
+import { useWakeStore } from './wake'
+
+/**
+ * «Oye Rinari»: qué tan seguro debe estar el detector (el Engine acepta de 0,5
+ * a 1). Medido con 81 frases habladas: el habla normal no pasa de 0,02 y la
+ * frase cae por encima de 0,9 o muy abajo.
+ */
+const WAKE_LEVELS = [
+  { value: 'high', threshold: 0.6 },
+  { value: 'normal', threshold: 0.9 },
+  { value: 'low', threshold: 0.98 },
+] as const
+
+/** El nivel más cercano a un umbral guardado. */
+export function wakeLevel(threshold: number): (typeof WAKE_LEVELS)[number]['value'] {
+  return WAKE_LEVELS.reduce((best, level) => (Math.abs(level.threshold - threshold) < Math.abs(best.threshold - threshold) ? level : best)).value
+}
 
 /** Los segundos de «colgar sola» que se ofrecen; el Engine acepta de 30 a 3600. */
 const IDLE_CHOICES = [60, 120, 300, 600]
@@ -37,6 +54,7 @@ export default function ConversationSettings({ models, providers = [] }: { model
   const [cap, setCap] = useState('')
   const [designing, setDesigning] = useState(false)
   const [design, setDesign] = useState({ name: '', description: '' })
+  const wakeError = useWakeStore((s) => s.error)
 
   const load = useCallback(async () => {
     try {
@@ -142,6 +160,11 @@ export default function ConversationSettings({ models, providers = [] }: { model
       value: String(seconds),
       label: seconds < 120 ? t('conversation.seconds', { n: seconds }) : t('conversation.minutes', { n: Math.round(seconds / 60) }),
     }))
+  const wakeOptions: SelectOption[] = WAKE_LEVELS.map((level) => ({
+    value: level.value,
+    label: t(`conversation.wake.level.${level.value}`),
+    detail: t(`conversation.wake.level.${level.value}Detail`),
+  }))
   const languageOptions: SelectOption<VoiceSettings['language']>[] = [
     { value: 'app', label: t('conversation.languageApp') },
     { value: 'es', label: 'Español' },
@@ -307,6 +330,31 @@ export default function ConversationSettings({ models, providers = [] }: { model
           desc={t('conversation.languageDesc')}
           control={<Select id="conversation-language" value={settings.language} options={languageOptions} label={t('conversation.language')} onChange={(language) => void save({ language })} className="conversation-control" />}
         />
+      </Section>
+
+      <Section title={t('conversation.wake.title')}>
+        <Row
+          title={t('conversation.wake.enable')}
+          desc={t('conversation.wake.enableDesc')}
+          control={<Switch checked={settings.wake_enabled} onCheckedChange={(wake_enabled) => void save({ wake_enabled })} aria-label={t('conversation.wake.enable')} data-testid="conversation-wake" />}
+        />
+        {settings.wake_enabled && (
+          <Row
+            title={t('conversation.wake.sensitivity')}
+            desc={t('conversation.wake.sensitivityDesc')}
+            control={
+              <Select
+                id="conversation-wake-level"
+                value={wakeLevel(settings.wake_threshold)}
+                options={wakeOptions}
+                label={t('conversation.wake.sensitivity')}
+                onChange={(value) => void save({ wake_threshold: WAKE_LEVELS.find((level) => level.value === value)?.threshold ?? 0.9 })}
+                className="conversation-control"
+              />
+            }
+          />
+        )}
+        {settings.wake_enabled && wakeError && <p className="text-xs text-[var(--danger)]" role="alert">{t('conversation.wake.failed', { reason: wakeError })}</p>}
       </Section>
 
       <p className="text-xs text-[var(--text-subtle)]">{t('conversation.privacy')}</p>

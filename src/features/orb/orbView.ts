@@ -33,6 +33,8 @@ export interface OrbViewInput {
    * una llamada a Presencia, si su voz suena y el último subtítulo.
    */
   voice?: OrbVoice
+  /** «Oye Rinari» está escuchando. */
+  wake?: boolean
   t: Translate
 }
 
@@ -129,7 +131,7 @@ function questionOf(timeline: TurnTimeline | null): string | null {
  */
 export function buildOrbView(input: OrbViewInput): OrbView {
   const { presence, t } = input
-  const base = { lang: input.lang, calm: input.calm, dictation: input.dictation, notice: input.notice ?? null }
+  const base = { lang: input.lang, calm: input.calm, dictation: input.dictation, notice: input.notice ?? null, wake: input.wake === true }
   if (!presence.enabled || !presence.sessionId) {
     return { ...base, presence: false, state: 'idle', pill: null, ask: null, reply: null, busy: false, approval: null, question: null, call: 'off' }
   }

@@ -71,6 +71,8 @@ export interface OrbView {
   dictation: boolean
   /** La conversación por voz con ella: la burbuja ofrece llamar o colgar. Sin el campo, 'off'. */
   call?: OrbCall
+  /** «Oye Rinari» está escuchando: el orbe lleva un punto. Sin el campo, no. */
+  wake?: boolean
 }
 
 /** Un archivo arrastrado o pegado en la burbuja. */
@@ -206,6 +208,7 @@ export function assertOrbView(value: unknown): OrbView {
     calm: flag(raw.calm, 'calm'),
     dictation: flag(raw.dictation, 'dictation'),
     call: orbCall(raw.call),
+    wake: raw.wake === undefined ? false : flag(raw.wake, 'wake'),
   }
 }
 

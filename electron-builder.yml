@@ -2,6 +2,9 @@ appId: com.rinari.agent
 productName: Rinari Agent
 copyright: Copyright © 2026 Xainner
 asar: true
+# «Oye Rinari»: el runtime de ONNX es nativo y se carga desde fuera del asar.
+asarUnpack:
+  - node_modules/onnxruntime-node/**/*
 compression: maximum
 npmRebuild: false
 allowMissingDependencies: false
@@ -12,7 +15,19 @@ files:
   - dist/**/*
   - dist-electron/**/*
   - package.json
+  # Del runtime de ONNX solo va Windows x64 y solo CPU: sin DirectML ni el
+  # compilador de sombreadores (unos 35 MB que el detector no usa).
+  - "!node_modules/onnxruntime-node/bin/napi-v*/{darwin,linux}/**"
+  - "!node_modules/onnxruntime-node/bin/napi-v*/win32/arm64/**"
+  - "!node_modules/onnxruntime-node/bin/napi-v*/win32/x64/{DirectML.dll,dxcompiler.dll}"
 extraResources:
+  # Los modelos de «Oye Rinari» y sus licencias; el detector verifica su SHA-256.
+  - from: resources/voice
+    to: voice
+    filter:
+      - "*.onnx"
+      - "*.txt"
+      - README.md
   - from: engine-dist
     to: engine-dist
     filter:

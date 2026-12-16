@@ -20,6 +20,7 @@
 
 import type { AttentionIndicators } from '../shared/indicators'
 import type { OrbAction, OrbSettings, OrbTranscript, OrbView } from '../shared/orb'
+import type { WakeEvent } from '../shared/wake'
 import type { HandsView } from '../shared/hands'
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 
@@ -326,6 +327,14 @@ const api = {
     settings: () => call<OrbSettings>(CHANNEL.orbSettingsGet),
     setShown: (shown: boolean) => call<OrbSettings>(CHANNEL.orbSettingsSetShown, shown),
     onAction: (callback: (action: OrbAction) => void) => subscribe<OrbAction>(PUSH.orbAction, callback),
+  },
+
+  /** «Oye Rinari»: el audio va al detector local; los avisos vuelven por `onEvent`. */
+  wake: {
+    start: (threshold: number) => call<void>(CHANNEL.wakeStart, threshold),
+    stop: () => call<void>(CHANNEL.wakeStop),
+    frame: (pcm: ArrayBuffer) => call<void>(CHANNEL.wakeFrame, pcm),
+    onEvent: (callback: (event: WakeEvent) => void) => subscribe<WakeEvent>(PUSH.wake, callback),
   },
 
   /** «Rinari está usando tu PC» (idea-orbe.md §4.5): el marco y «Detener». */

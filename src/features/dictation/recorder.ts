@@ -1,4 +1,8 @@
+import { create } from 'zustand'
 import { DICTATION_SAMPLE_RATE, encodeWav, resample, rms } from './wav'
+
+/** Grabaciones de dictado abiertas: «Oye Rinari» no escucha mientras haya una. */
+export const useDictationMic = create<{ active: number }>(() => ({ active: 0 }))
 
 export interface Recording {
   /** Stops the microphone and returns the WAV (mono, 16 kHz, 16-bit). */
@@ -18,6 +22,7 @@ export async function startRecording(onLevel?: (level: number) => void): Promise
     audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     video: false,
   })
+  useDictationMic.setState((state) => ({ active: state.active + 1 }))
   const context = new AudioContext({ sampleRate: DICTATION_SAMPLE_RATE })
   const source = context.createMediaStreamSource(stream)
   // ScriptProcessor keeps this to one file (an AudioWorklet needs its own
@@ -39,6 +44,7 @@ export async function startRecording(onLevel?: (level: number) => void): Promise
   const close = () => {
     if (closed) return
     closed = true
+    useDictationMic.setState((state) => ({ active: Math.max(0, state.active - 1) }))
     processor.disconnect()
     source.disconnect()
     stream.getTracks().forEach((track) => track.stop())

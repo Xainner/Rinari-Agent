@@ -20,8 +20,8 @@ const VIEW: OrbView = {
 
 describe('assertOrbView', () => {
   it('accepts the view the renderer publishes', () => {
-    // Without a call field (an older renderer), the orb offers no call.
-    expect(assertOrbView(VIEW)).toEqual({ ...VIEW, call: 'off' })
+    // Without a call or wake field (an older renderer), the orb offers no call and shows no dot.
+    expect(assertOrbView(VIEW)).toEqual({ ...VIEW, call: 'off', wake: false })
     expect(assertOrbView({ ...VIEW, call: 'live' }).call).toBe('live')
     expect(() => assertOrbView({ ...VIEW, call: 'ringing' })).toThrow(/call/)
   })

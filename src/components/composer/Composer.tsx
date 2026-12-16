@@ -134,6 +134,7 @@ const SLASH_DESCRIPTION_KEYS: Record<string, I18nKey> = {
   learn: 'slash.learn',
   skills: 'slash.skills',
   compact: 'slash.compact',
+  autocompact: 'slash.autocompact',
   context: 'slash.context',
   model: 'slash.model',
   diff: 'slash.diff',

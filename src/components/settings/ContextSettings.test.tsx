@@ -52,6 +52,7 @@ it('saves the behavior and keeps a capacity fixed from the CLI as it is', async 
   await user.click(screen.getByRole('button', { name: 'Guardar' }))
   await waitFor(() => expect(engineApi.contextSettingsSet).toHaveBeenCalledWith({
     enabled: false, compact_at_percent: 85, model_id: 'b', model_windows: { a: 50000 },
+    compact_at_tokens: null, model_compact_at: {},
   }))
   expect((await screen.findByRole('status')).textContent).toContain('Configuración guardada')
 })
@@ -72,4 +73,26 @@ it('reports a settings load failure', async () => {
   vi.mocked(engineApi.contextSettingsGet).mockRejectedValue(new Error('engine offline'))
   view()
   expect((await screen.findByRole('alert')).textContent).toContain('engine offline')
+})
+
+it('compacts at an amount too, and lists and removes each model\'s own', async () => {
+  vi.mocked(engineApi.contextSettingsGet).mockResolvedValue({ ...config, model_compact_at: { a: 300000, b: 600000 } })
+  view()
+  const user = userEvent.setup()
+  const limit = await screen.findByTestId('context-limit')
+  await user.type(limit, 'mucho')
+  expect(screen.getByText(/Escribe una cantidad como 500k/)).toBeTruthy()
+  expect((screen.getByRole('button', { name: 'Guardar' }) as HTMLButtonElement).disabled).toBe(true)
+  await user.clear(limit)
+  await user.type(limit, '500k')
+  expect(screen.getByText('Compacta al llegar a 500k tokens, o antes si el porcentaje llega primero.')).toBeTruthy()
+  const own = screen.getByTestId('context-own-limits')
+  expect(own.textContent).toContain('Endpoint')
+  expect(own.textContent).toContain('300k')
+  await user.click(screen.getByRole('button', { name: 'Quitar el de Endpoint' }))
+  await user.click(screen.getByRole('button', { name: 'Guardar' }))
+  await waitFor(() => expect(engineApi.contextSettingsSet).toHaveBeenCalledWith({
+    enabled: true, compact_at_percent: 80, model_id: null, model_windows: {},
+    compact_at_tokens: 500000, model_compact_at: { b: 600000 },
+  }))
 })

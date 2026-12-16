@@ -3648,6 +3648,10 @@ html[data-motion='reduced'] .question-ghost { display: none; }
 .context-threshold { max-width: 420px; }
 .context-slider { width: 100%; margin-top: 6px; accent-color: var(--accent-2); }
 .context-slider:disabled { opacity: 0.4; }
+.context-amount { max-width: 420px; }
+.context-amount-input { max-width: 200px; }
+.context-own-limits { margin-top: 10px; display: flex; flex-direction: column; gap: 4px; }
+.context-own-limit { display: flex; align-items: center; gap: 10px; border-radius: var(--r-sm); border: 1px solid var(--line-2); background: rgb(10 8 18 / 0.35); padding: 4px 6px 4px 10px; }
 
 /* Árbol de la vista Archivos (plan 0.4.0 #98), al estilo de Claude Code. */
 .file-tree-section { border-top: 0; border-bottom: 1px solid var(--line-1); }

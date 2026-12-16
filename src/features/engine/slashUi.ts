@@ -5,6 +5,7 @@ import { useUIStore } from '../../stores/ui'
 import { translate } from '../../i18n'
 import { useGoalStore } from '../goal/goalStore'
 import { showUsageReport } from '../usage/usageReport'
+import { formatTokenAmount, parseTokenAmount } from '../context/tokenAmount'
 import type { DockSurface, WorkspaceTab } from '../../stores/sessionDock'
 
 export interface UiCommandDeps {
@@ -88,6 +89,44 @@ async function init(deps: UiCommandDeps): Promise<boolean> {
   return true
 }
 
+/**
+ * `/autocompact [500k | off]`: when this chat's model compacts. With an
+ * amount it sets the model's own (every chat with that model); `off` removes
+ * it; alone it says what applies now. Settings › Context lists them.
+ */
+async function autocompact(deps: UiCommandDeps, text: string): Promise<boolean> {
+  const lang = useUIStore.getState().lang
+  if (!deps.sessionId) {
+    toast(translate(lang, 'init.needsConversation'))
+    return true
+  }
+  const status = await engineApi.contextStatus({ session_id: deps.sessionId })
+  const modelId = status.model_id
+  if (!modelId) {
+    toast(translate(lang, 'autocompact.noModel'))
+    return true
+  }
+  if (text.trim()) {
+    const amount = parseTokenAmount(text)
+    if (amount === undefined) {
+      toast.error(translate(lang, 'autocompact.invalid'))
+      return false
+    }
+    const settings = await engineApi.contextSettingsGet()
+    const own = { ...(settings.model_compact_at ?? {}) }
+    if (amount === null) delete own[modelId]
+    else own[modelId] = amount
+    await engineApi.contextSettingsSet({ ...settings, model_compact_at: own })
+  }
+  const now = text.trim() ? await engineApi.contextStatus({ session_id: deps.sessionId }) : status
+  const model = now.model_alias ?? modelId
+  const n = formatTokenAmount(now.compact_at_tokens ?? 0)
+  const percent = now.compact_at_percent ?? 80
+  const key = now.compact_at_source === 'model' ? 'autocompact.model' : now.compact_at_source === 'settings' ? 'autocompact.general' : 'autocompact.percent'
+  toast(translate(lang, key, { model, n, percent }))
+  return true
+}
+
 /** `/usage` (#78): el informe de esta conversación, como foto en el chat; sin turno. */
 async function usage(deps: UiCommandDeps): Promise<boolean> {
   const sessionId = deps.sessionId || (await deps.ensureSession?.()) || ''
@@ -126,6 +165,8 @@ export async function runUiCommand(name: string, text: string, deps: UiCommandDe
       case 'compact':
         await engineApi.contextCompact(deps.sessionId)
         return true
+      case 'autocompact':
+        return await autocompact(deps, text)
       // El contexto está en el informe de uso (#78): ya no hay pestaña propia.
       case 'context':
         return await usage(deps)

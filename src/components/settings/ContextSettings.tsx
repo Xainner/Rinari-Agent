@@ -1,17 +1,21 @@
 import { useEffect, useMemo, useState } from 'react'
+import { X } from 'lucide-react'
 import { engineApi, commandMessage, type ModelSummary, type ProviderSummary } from '../../services/engine'
 import type { ContextSettings as Config } from '../../types/protocol.generated'
 import { useI18n } from '../../i18n'
 import { Switch } from '../ui/switch'
 import { Select } from '../ui/select'
 import { Row, Section } from './parts'
+import { formatTokenAmount, parseTokenAmount } from '../../features/context/tokenAmount'
 
-type Draft = { enabled: boolean; threshold: string; model_id: string | null }
+type Draft = { enabled: boolean; threshold: string; model_id: string | null; limit: string; perModel: Record<string, number> }
 
 const toDraft = (config: Config): Draft => ({
   enabled: config.enabled,
   threshold: String(config.compact_at_percent),
   model_id: config.model_id ?? null,
+  limit: config.compact_at_tokens ? formatTokenAmount(config.compact_at_tokens) : '',
+  perModel: { ...(config.model_compact_at ?? {}) },
 })
 const wholeNumber = (value: string) => (/^\d+$/.test(value.trim()) ? Number(value.trim()) : NaN)
 const validThreshold = (value: string) => { const n = wholeNumber(value); return n >= 1 && n <= 100 }
@@ -35,7 +39,8 @@ export default function ContextSettings({ models, providers }: { models: ModelSu
   }, [])
 
   const dirty = useMemo(() => Boolean(config && draft && JSON.stringify(toDraft(config)) !== JSON.stringify(draft)), [config, draft])
-  const valid = Boolean(draft && validThreshold(draft.threshold))
+  const limit = draft ? parseTokenAmount(draft.limit) : null
+  const valid = Boolean(draft && validThreshold(draft.threshold) && limit !== undefined)
   const change = (update: Partial<Draft>) => { setSaved(false); setDraft((current) => current && { ...current, ...update }) }
 
   async function save() {
@@ -46,6 +51,8 @@ export default function ContextSettings({ models, providers }: { models: ModelSu
         enabled: draft.enabled,
         compact_at_percent: wholeNumber(draft.threshold),
         model_id: draft.model_id,
+        compact_at_tokens: limit ?? null,
+        model_compact_at: draft.perModel,
         // Not edited here: a capacity fixed from the CLI stays as it is.
         model_windows: config.model_windows ?? {},
       })
@@ -62,6 +69,8 @@ export default function ContextSettings({ models, providers }: { models: ModelSu
     ...providers.flatMap((provider) => saveable.filter((model) => model.provider_id === provider.id).map((model) => ({ value: model.id, label: model.alias, detail: provider.alias }))),
   ]
   const percent = validThreshold(draft?.threshold ?? '') ? wholeNumber(draft?.threshold ?? '') : null
+  const aliasOf = (id: string) => models.find((model) => model.id === id)?.alias ?? id
+  const ownLimits = Object.entries(draft?.perModel ?? {})
 
   return <div className="space-y-4">
     <div>
@@ -86,6 +95,44 @@ export default function ContextSettings({ models, providers }: { models: ModelSu
         <p id="context-threshold-help" className="mt-1 text-xs text-[var(--text-subtle)]">
           {percent !== null ? t('context.threshold.phrase', { n: percent }) : t('context.threshold.invalid')}
         </p>
+      </div>
+      <div className="context-amount">
+        <label className="block">
+          <span className="mb-1.5 block text-sm font-medium text-[var(--text)]">{t('context.limit')}</span>
+          <input
+            className="field-input context-amount-input"
+            inputMode="decimal"
+            value={draft.limit}
+            placeholder={t('context.limit.placeholder')}
+            aria-describedby="context-limit-help"
+            aria-invalid={limit === undefined || undefined}
+            onChange={(e) => change({ limit: e.target.value })}
+            data-testid="context-limit"
+          />
+        </label>
+        <p id="context-limit-help" className={limit === undefined ? 'mt-1 text-xs text-[var(--danger)]' : 'mt-1 text-xs text-[var(--text-subtle)]'}>
+          {limit === undefined ? t('context.limit.invalid') : limit ? t('context.limit.phrase', { n: formatTokenAmount(limit) }) : t('context.limit.desc')}
+        </p>
+        {ownLimits.length > 0 && (
+          <div className="context-own-limits" data-testid="context-own-limits">
+            <p className="text-xs font-medium text-[var(--text-muted)]">{t('context.limit.perModel')}</p>
+            {ownLimits.map(([id, amount]) => (
+              <div key={id} className="context-own-limit">
+                <span className="min-w-0 flex-1 truncate text-sm text-[var(--text)]">{aliasOf(id)}</span>
+                <span className="font-mono text-xs text-[var(--text-muted)]">{formatTokenAmount(amount)}</span>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-xs btn-icon"
+                  aria-label={t('context.limit.remove', { model: aliasOf(id) })}
+                  title={t('context.limit.remove', { model: aliasOf(id) })}
+                  onClick={() => change({ perModel: Object.fromEntries(ownLimits.filter(([other]) => other !== id)) })}
+                >
+                  <X size={12} aria-hidden="true" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
       <label className="block">
         <span className="mb-1.5 block text-sm font-medium text-[var(--text)]">{t('context.summarizer')}</span>

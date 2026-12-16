@@ -10,6 +10,10 @@
 // `main`, en `workflow_dispatch` y con la etiqueta `ci:full` corre todo: un
 // fallo que sólo aparezca al empaquetar se detecta, como tarde, al fusionar.
 //
+// Las pruebas nativas de interfaz (`ui-e2e`, unos 35 minutos) no corren en un
+// PR: corren enteras al fusionar a `main`, con `ci:full` o a mano. La batería
+// local se pasa una vez al final de una entrega, con todo junto.
+//
 // Imprime `clave=valor` para `$GITHUB_OUTPUT`.
 
 import { execFileSync } from 'node:child_process'
@@ -58,28 +62,6 @@ const UPDATER = [
   ...CI_ITSELF,
 ]
 
-/**
- * Pruebas nativas de interfaz (`npm run ui:e2e`): la app construida contra el
- * Engine fijado. Las rompe el renderer, el host, el Engine o las propias
- * pruebas; no la documentación ni el instalador.
- */
-const UI = [
-  'src/',
-  'electron/',
-  'public/',
-  'index.html',
-  'vite.config.ts',
-  'tests/ui/',
-  'scripts/ui-e2e.mjs',
-  'scripts/set-display-resolution.ps1',
-  'scripts/fake-model.mjs',
-  'scripts/build-desktop.mjs',
-  'engine-manifest.json',
-  'package.json',
-  'package-lock.json',
-  ...CI_ITSELF,
-]
-
 /** `dir/` y `prefijo*` coinciden por prefijo; lo demás, por ruta exacta. */
 const matches = (file, pattern) =>
   pattern.endsWith('/') ? file.startsWith(pattern)
@@ -96,7 +78,7 @@ export function classify(files) {
   // sidecar del Engine y el payload: cualquiera de los dos arrastra el
   // paquete de revisión y su smoke instalado.
   const pkg = bootstrapper || updater || touches(files, PACKAGE)
-  return { bootstrapper, package: pkg, updater, ui: touches(files, UI) }
+  return { bootstrapper, package: pkg, updater }
 }
 
 /** Todo, sin mirar los ficheros. */
@@ -104,7 +86,7 @@ export const EVERYTHING = { bootstrapper: true, package: true, updater: true, ui
 
 export function scopeFor({ event, full, files }) {
   if (event !== 'pull_request' || full) return { ...EVERYTHING, reason: event !== 'pull_request' ? event : 'ci:full' }
-  return { ...classify(files), reason: 'paths' }
+  return { ...classify(files), ui: false, reason: 'paths' }
 }
 
 function changedFiles(base, head) {

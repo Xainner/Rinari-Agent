@@ -514,6 +514,7 @@ describe('Por qué se cortó', () => {
     )
     useUIStore.setState({ lang: 'en' })
     expect(failureText({ reason: 'rejected', detail: 'The voice service rejected the request (HTTP 401).' })).toContain('refused the call')
+    expect(failureText({ reason: 'layer_key', detail: 'The voice layer refused its key or has no credits (HTTP 401).' })).toContain('Settings › Conversation')
     expect(failureText({ reason: 'brand-new', detail: 'Something new.' })).toBe('Something new.')
     expect(failureText({ reason: null, detail: null })).toBeUndefined()
   })

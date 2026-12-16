@@ -4256,6 +4256,7 @@ export const es = {
   'error.reason.voice_off': "La conversación por voz está apagada. Enciéndela en Ajustes › Conversación.",
   'error.reason.voice_unreachable': "No se pudo llegar a la capa de voz. Revisa tu conexión a internet y vuelve a llamar.",
   'error.reason.voice_rejected': "La capa de voz rechazó la llamada. Revisa la llave de la conexión en Ajustes › Proveedores y que tenga créditos.",
+  'error.reason.voice_layer_key': "La capa de voz rechazó su llave o se quedó sin créditos. Revisa la llave en Ajustes › Conversación y el saldo de tu cuenta.",
   'error.reason.voice_unexpected': "La capa de voz respondió algo inesperado. Vuelve a llamar.",
   'error.reason.voice_attach': "No se pudo abrir el control de la llamada. Vuelve a llamar.",
   'error.reason.voice_timeout': "La llamada no conectó a tiempo. Vuelve a llamar.",

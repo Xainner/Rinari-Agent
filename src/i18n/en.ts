@@ -4238,6 +4238,7 @@ export const en: Record<I18nKey, string> = {
   'error.reason.voice_off': "Voice conversation is off. Turn it on in Settings › Conversation.",
   'error.reason.voice_unreachable': "The voice layer could not be reached. Check your internet connection and call again.",
   'error.reason.voice_rejected': "The voice layer refused the call. Check the connection's key in Settings › Providers and that it has credits.",
+  'error.reason.voice_layer_key': "The voice layer refused its key or ran out of credits. Check the key in Settings › Conversation and your account balance.",
   'error.reason.voice_unexpected': "The voice layer answered something unexpected. Call again.",
   'error.reason.voice_attach': "The call's control could not open. Call again.",
   'error.reason.voice_timeout': "The call did not connect in time. Call again.",

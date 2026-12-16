@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { I18nProvider, translate } from '../../i18n'
@@ -27,7 +27,12 @@ const LAYER: VoiceLayer = {
   voices: { es: ['luciernaga', 'compas'], en: ['marin'] }, price_per_minute: { active: 0.05, standby: 0.02 },
   designed_voices: true, full_duplex: true, connections: [],
 }
-const MODELS = [{ id: 'mdl_1', alias: 'deepseek', provider_id: 'p', provider: 'opencode', provider_model_id: 'x', capabilities: null, availability: 'ok', settings: {}, active: true }] as ModelSummary[]
+const MODEL = { provider_id: 'p', capabilities: null, availability: 'ok', settings: {}, active: false }
+const MODELS = [
+  { ...MODEL, id: 'mdl_1', alias: 'deepseek', provider: 'opencode', provider_model_id: 'deepseek-v4.1-flash' },
+  { ...MODEL, id: 'mdl_2', alias: 'tts-1', provider: 'openai', provider_model_id: 'tts-1' },
+  { ...MODEL, id: 'mdl_3', alias: 'text-embedding-ada-002', provider: 'openai', provider_model_id: 'text-embedding-ada-002' },
+] as ModelSummary[]
 
 const call = (state: VoiceCall['state'], extra: Partial<VoiceCall> = {}): VoiceCall => ({
   id: 'voice_1', session_id: 'ses_a', state, layer: 'gpt-live', model: 'gpt-live-1.1', voice: 'marin',
@@ -75,7 +80,8 @@ describe('Ajustes › Conversación', () => {
   it('dice que hay que actualizar cuando el Engine no trae voz', async () => {
     engine(false)
     render(<I18nProvider lang="es"><ConversationSettings models={MODELS} /></I18nProvider>)
-    expect((await screen.findByTestId('conversation-unsupported')).textContent).toContain('Actualiza Rinari')
+    await screen.findByTestId('conversation-unsupported')
+    expect(screen.getByText(/Actualiza Rinari/)).toBeTruthy()
   })
 
   it('empieza apagada, enciende y sin conexión ofrece crearla en Proveedores', async () => {
@@ -96,12 +102,24 @@ describe('Ajustes › Conversación', () => {
     layer = { ...LAYER, connections: [{ id: 'prv_1', name: 'openai' }] }
     engine()
     render(<I18nProvider lang="es"><ConversationSettings models={MODELS} /></I18nProvider>)
-    await userEvent.selectOptions(await screen.findByLabelText('Conexión'), 'prv_1')
+    await userEvent.click(await screen.findByTestId('conversation-connection'))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /openai/ }))
     await waitFor(() => expect(updates()).toContainEqual({ provider_id: 'prv_1' }))
-    await userEvent.selectOptions(screen.getByLabelText('Voz'), 'luciernaga')
+    await userEvent.click(screen.getByTestId('conversation-voice'))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /luciernaga/ }))
     await waitFor(() => expect(updates()).toContainEqual({ voice: 'luciernaga' }))
-    await userEvent.selectOptions(screen.getByLabelText('Cerebro'), 'mdl_1')
+    // El cerebro se elige con el selector de modelos de la app: con búsqueda y sin
+    // los modelos que no conversan (voz, embeddings).
+    const brain = within(screen.getByTestId('conversation-brain'))
+    expect(brain.getByRole('button', { name: /El modelo de cada chat/ })).toBeTruthy()
+    await userEvent.click(brain.getByRole('button', { name: /El modelo de cada chat/ }))
+    expect(screen.getByPlaceholderText('Buscar modelos…')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /tts-1/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /text-embedding/ })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: /deepseek/ }))
     await waitFor(() => expect(updates()).toContainEqual({ brain_model_id: 'mdl_1' }))
+    await userEvent.click(await screen.findByRole('button', { name: /Usar el de cada chat/ }))
+    await waitFor(() => expect(updates()).toContainEqual({ brain_model_id: null, brain_reasoning: null }))
     const cap = screen.getByLabelText('Tope de gasto por día')
     await userEvent.type(cap, '0')
     await userEvent.tab()
@@ -123,7 +141,7 @@ describe('Ajustes › Conversación', () => {
     await userEvent.type(screen.getByLabelText('Descripción'), 'tranquila')
     await userEvent.click(screen.getByRole('button', { name: /Crear y usar/ }))
     await waitFor(() => expect(updates()).toContainEqual({ voice: { id: 'voice_abc' } }))
-    expect(await screen.findByRole('option', { name: 'Voz diseñada (voice_abc)' })).toBeTruthy()
+    await waitFor(() => expect(screen.getByTestId('conversation-voice').textContent).toContain('Voz diseñada (voice_abc)'))
   })
 })
 
@@ -284,5 +302,17 @@ describe('Una llamada de punta a punta (audio falso)', () => {
     await callController.start('ses_a')
     expect(useCallStore.getState().phase).toBe('error')
     expect(useCallStore.getState().error?.text).toContain('Enciéndela en Ajustes')
+  })
+})
+
+describe('Qué modelos conversan', () => {
+  it('los selectores no ofrecen embeddings, voz, imagen, moderación ni tiempo real', async () => {
+    const { isChatModel } = await import('../../lib/modelDisplay')
+    for (const id of ['text-embedding-3-small', 'tts-1-hd', 'gpt-4o-mini-tts', 'whisper-1', 'gpt-4o-transcribe', 'dall-e-3', 'gpt-image-1', 'omni-moderation-latest', 'gpt-realtime', 'gpt-live-1.1', 'nomic-embed-text', 'davinci-002']) {
+      expect(isChatModel({ provider_model_id: id }), id).toBe(false)
+    }
+    for (const id of ['gpt-5.5', 'claude-opus-5-5', 'deepseek-v4.1-flash', 'gpt-4o', 'gpt-4o-audio-preview', 'llama3.1:8b', 'o4-mini', 'muse-ember-1.1-free']) {
+      expect(isChatModel({ provider_model_id: id }), id).toBe(true)
+    }
   })
 })

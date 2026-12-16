@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { LoaderCircle, Phone, PhoneOff } from 'lucide-react'
+import { AudioLines, LoaderCircle, PhoneOff } from 'lucide-react'
 import { useI18n } from '../../i18n'
 import { usePresenceStore } from '../../stores/presence'
 import { useUIStore } from '../../stores/ui'
@@ -66,7 +66,7 @@ export default function CallButton({ sessionId, className = 'composer-chip compo
       ) : mine ? (
         <PhoneOff size={15} aria-hidden="true" />
       ) : (
-        <Phone size={15} aria-hidden="true" />
+        <AudioLines size={15} aria-hidden="true" />
       )}
       {label && <span>{mine ? t('conversation.call.hangUpShort') : t('conversation.call.startShort')}</span>}
     </button>

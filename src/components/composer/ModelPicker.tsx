@@ -7,7 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
 import { brandForProvider } from '../../lib/providerBrand'
 import ProviderLogo from '../ProviderLogo'
 import { cn } from '../../lib/utils'
-import { modelDisplayName, modelTechnicalId } from '../../lib/modelDisplay'
+import { isChatModel, modelDisplayName, modelTechnicalId } from '../../lib/modelDisplay'
 import { SearchClearButton } from '../ui/SearchField'
 
 export interface ModelPickerProps {
@@ -61,7 +61,7 @@ export function refreshSummary(result: ModelRefreshResult): { added: string[]; f
  * No importa `modelUse`, la sesión activa ni el store del board.
  */
 export default function ModelPicker({
-  models,
+  models: catalog,
   providers,
   activeAlias,
   activeModel,
@@ -75,6 +75,8 @@ export default function ModelPicker({
   missingLabel,
 }: ModelPickerProps) {
   const { t } = useI18n()
+  // Embeddings, voz, imagen o tiempo real no se ofrecen para conversar; el elegido se ve siempre.
+  const models = catalog.filter((model) => isChatModel(model) || model.id === activeModel?.id || model.alias === activeAlias)
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   useEffect(() => {

@@ -1,29 +1,33 @@
 import { useCallback, useEffect, useState } from 'react'
-import { AudioLines, Plus, Wand2 } from 'lucide-react'
+import { Plus, RotateCcw, Wand2 } from 'lucide-react'
 import { toast } from 'sonner'
+import EffortPicker from '../../components/composer/EffortPicker'
+import ModelPicker from '../../components/composer/ModelPicker'
+import ProviderLogo from '../../components/ProviderLogo'
+import { Row, Section, labelClass } from '../../components/settings/parts'
+import { Select, type SelectOption } from '../../components/ui/select'
 import { Switch } from '../../components/ui/switch'
 import { useI18n } from '../../i18n'
+import type { ReasoningEffort } from '../../lib/reasoning'
 import { platform } from '../../platform'
-import { commandMessage, type ModelSummary } from '../../services/engine'
+import { commandMessage, type ModelSummary, type ProviderSummary } from '../../services/engine'
 import { useUIStore } from '../../stores/ui'
 import type { VoiceLayer, VoiceSettings } from '../../types/protocol.generated'
 import { voiceApi, voiceKey, type VoiceChoice, type VoiceUsage } from './api'
 import { useConversationAvailability } from './availability'
 
-const field = 'mt-2 w-full rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] px-2.5 py-1.5 text-sm text-[var(--text)]'
-const card = 'settings-card p-4'
-
 /** Los segundos de «colgar sola» que se ofrecen; el Engine acepta de 30 a 3600. */
 const IDLE_CHOICES = [60, 120, 300, 600]
 
 const usd = (value: number) => `US$${value.toFixed(2)}`
+const DESIGNED = 'designed:'
 
 /**
  * Ajustes › Conversación (idea-conversacion.md §6). Todo lo define el
  * usuario: la capa de voz y su conexión, la voz, el cerebro, las aprobaciones
  * habladas, cuándo cuelga y el tope de gasto. Las llaves viven en Proveedores.
  */
-export default function ConversationSettings({ models }: { models: ModelSummary[] }) {
+export default function ConversationSettings({ models, providers = [] }: { models: ModelSummary[]; providers?: ProviderSummary[] }) {
   const { t } = useI18n()
   const goSettings = useUIStore((s) => s.goSettings)
   const [supported, setSupported] = useState<boolean | null>(null)
@@ -59,9 +63,9 @@ export default function ConversationSettings({ models }: { models: ModelSummary[
     try {
       const next = await voiceApi.update(patch)
       setSettings(next)
+      setCap(next.daily_cap_usd === null ? '' : String(next.daily_cap_usd))
       // Los botones de llamada aparecen o se van con estos ajustes.
       void useConversationAvailability.getState().refresh()
-      setCap(next.daily_cap_usd === null ? '' : String(next.daily_cap_usd))
     } catch (err) {
       toast.error(commandMessage(err))
     }
@@ -84,193 +88,228 @@ export default function ConversationSettings({ models }: { models: ModelSummary[
     }
   }
 
-  if (supported === false) return <p className="text-sm text-[var(--text-muted)]" data-testid="conversation-unsupported">{t('conversation.unsupported')}</p>
+  function saveCap() {
+    if (!settings) return
+    const text = cap.trim().replace(',', '.')
+    const value = text === '' ? null : Number(text)
+    if (value !== null && (!Number.isFinite(value) || value <= 0)) {
+      toast.error(t('conversation.capInvalid'))
+      setCap(settings.daily_cap_usd === null ? '' : String(settings.daily_cap_usd))
+      return
+    }
+    if (value !== settings.daily_cap_usd) void save({ daily_cap_usd: value })
+  }
+
+  if (supported === false) {
+    return (
+      <Section title={t('settings.nav.conversation')} desc={t('conversation.unsupported')}>
+        <span data-testid="conversation-unsupported" />
+      </Section>
+    )
+  }
   if (!settings) return null
   const layer = layers.find((item) => item.id === settings.layer) ?? layers[0]
   const connections = (layer?.connections ?? []) as Array<{ id: string; name: string }>
   const price = layer?.price_per_minute as { active?: number; standby?: number } | undefined
   const currentVoice = voiceKey(settings.voice)
   const designed = typeof settings.voice !== 'string'
-  const voices = layer?.voices ?? {}
-  const brainModels = models.filter((model) => model.saved !== false)
+  const brain = settings.brain_model_id ? models.find((model) => model.id === settings.brain_model_id) ?? null : null
+  const providerOf = (id: string) => providers.find((provider) => provider.id === id)
+
+  const layerOptions: SelectOption[] = layers.map((item) => ({
+    value: item.id,
+    label: item.name,
+    icon: <ProviderLogo productId={item.product} size={15} />,
+  }))
+  const connectionOptions: SelectOption[] = connections.map((connection) => {
+    const record = providerOf(connection.id)
+    return {
+      value: connection.id,
+      label: connection.name,
+      icon: <ProviderLogo productId={record?.product_id ?? layer?.product} alias={record?.alias} endpoint={record?.endpoint} size={15} />,
+      detail: record?.account_hint ?? undefined,
+    }
+  })
+  const voiceOptions: SelectOption[] = [
+    ...Object.entries(layer?.voices ?? {}).flatMap(([language, names]) =>
+      names.map((name) => ({ value: name, label: name, detail: t(language === 'es' ? 'conversation.voicesEs' : 'conversation.voicesEn') })),
+    ),
+    ...(designed ? [{ value: `${DESIGNED}${currentVoice}`, label: t('conversation.designedVoice', { id: currentVoice }), detail: t('conversation.designedDetail') }] : []),
+  ]
+  const idleOptions: SelectOption[] = [...new Set([...IDLE_CHOICES, settings.idle_hangup_seconds])]
+    .sort((a, b) => a - b)
+    .map((seconds) => ({
+      value: String(seconds),
+      label: seconds < 120 ? t('conversation.seconds', { n: seconds }) : t('conversation.minutes', { n: Math.round(seconds / 60) }),
+    }))
+  const languageOptions: SelectOption<VoiceSettings['language']>[] = [
+    { value: 'app', label: t('conversation.languageApp') },
+    { value: 'es', label: 'Español' },
+    { value: 'en', label: 'English' },
+  ]
 
   return (
-    <section className="space-y-4" data-testid="conversation-settings">
-      <div>
-        <h2 className="flex items-center gap-2 font-display text-lg font-bold text-[var(--text)]">
-          <AudioLines size={17} aria-hidden="true" /> {t('settings.nav.conversation')}
-        </h2>
-        <p className="mt-1 text-sm text-[var(--text-muted)]">{t('conversation.desc')}</p>
-      </div>
+    <div className="space-y-6" data-testid="conversation-settings">
+      <Section title={t('settings.nav.conversation')} desc={t('conversation.desc')}>
+        <Row
+          title={t('conversation.enabled')}
+          desc={t('conversation.enabledDesc')}
+          control={<Switch checked={settings.enabled} onCheckedChange={(enabled) => void save({ enabled })} aria-label={t('conversation.enabled')} data-testid="conversation-enabled" />}
+        />
+        {usage && <p className="text-xs text-[var(--text-subtle)]" data-testid="conversation-usage">{t('conversation.spentToday', { spent: usd(usage.spent_today_usd) })}</p>}
+      </Section>
 
-      <label className={`${card} flex items-center justify-between gap-4`}>
-        <span className="min-w-0">
-          <span className="block text-sm font-medium text-[var(--text)]">{t('conversation.enabled')}</span>
-          <span className="mt-0.5 block text-xs text-[var(--text-subtle)]">{t('conversation.enabledDesc')}</span>
-        </span>
-        <Switch checked={settings.enabled} onCheckedChange={(enabled) => void save({ enabled })} aria-label={t('conversation.enabled')} data-testid="conversation-enabled" />
-      </label>
-
-      <div className={card}>
-        <h3 className="text-sm font-semibold text-[var(--text)]">{t('conversation.layer')}</h3>
-        <p className="mt-1 text-xs text-[var(--text-subtle)]">{t('conversation.layerDesc')}</p>
-        <select id="conversation-layer" aria-label={t('conversation.layer')} value={settings.layer} onChange={(event) => void save({ layer: event.target.value })} className={field}>
-          {layers.map((item) => (
-            <option key={item.id} value={item.id}>{item.name}</option>
-          ))}
-        </select>
-        {price?.active !== undefined && (
-          <p className="mt-2 text-xs text-[var(--text-subtle)]" data-testid="conversation-price">
-            {t('conversation.price', { active: usd(price.active), standby: usd(price.standby ?? 0) })}
-          </p>
-        )}
-
-        <label className="mt-4 block text-sm font-semibold text-[var(--text)]" htmlFor="conversation-connection">{t('conversation.connection')}</label>
-        <p className="mt-1 text-xs text-[var(--text-subtle)]">{t('conversation.connectionDesc')}</p>
-        {connections.length === 0 ? (
-          <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-[var(--border)] px-3 py-2" data-testid="conversation-no-connection">
-            <span className="text-xs text-[var(--text-muted)]">{t('conversation.noConnection')}</span>
-            <button type="button" onClick={() => goSettings('providers')} className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2 py-1 text-xs font-semibold hover:bg-[var(--bg-hover)]">
-              <Plus size={12} aria-hidden="true" /> {t('conversation.addConnection')}
-            </button>
+      <Section title={t('conversation.layer')} desc={t('conversation.layerDesc')}>
+        <div>
+          <Select id="conversation-layer" value={settings.layer} options={layerOptions} onChange={(value) => void save({ layer: value })} label={t('conversation.layer')} />
+          {price?.active !== undefined && (
+            <p className="mt-1.5 text-xs text-[var(--text-subtle)]" data-testid="conversation-price">
+              {t('conversation.price', { active: usd(price.active), standby: usd(price.standby ?? 0) })}
+            </p>
+          )}
+        </div>
+        <div>
+          <label className={labelClass} htmlFor="conversation-connection">{t('conversation.connection')}</label>
+          {connections.length === 0 ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-[var(--line-2)] px-3 py-2.5" data-testid="conversation-no-connection">
+              <span className="text-xs text-[var(--text-muted)]">{t('conversation.noConnection')}</span>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => goSettings('providers')}>
+                <Plus size={13} aria-hidden="true" /> {t('conversation.addConnection')}
+              </button>
+            </div>
+          ) : (
+            <Select
+              id="conversation-connection"
+              value={settings.provider_id}
+              options={connectionOptions}
+              placeholder={t('conversation.chooseConnection')}
+              onChange={(value) => void save({ provider_id: value })}
+              testId="conversation-connection"
+            />
+          )}
+          <p className="mt-1.5 text-xs text-[var(--text-subtle)]">{t('conversation.connectionDesc')}</p>
+        </div>
+        {(layer?.models.length ?? 0) > 1 && (
+          <div>
+            <label className={labelClass} htmlFor="conversation-model">{t('conversation.model')}</label>
+            <Select id="conversation-model" value={settings.model} options={(layer?.models ?? []).map((model) => ({ value: model, label: model }))} onChange={(value) => void save({ model: value })} />
           </div>
-        ) : (
-          <select id="conversation-connection" value={settings.provider_id ?? ''} onChange={(event) => void save({ provider_id: event.target.value || null })} className={field}>
-            <option value="">{t('conversation.chooseConnection')}</option>
-            {connections.map((connection) => (
-              <option key={connection.id} value={connection.id}>{connection.name}</option>
-            ))}
-          </select>
         )}
+      </Section>
 
-        <label className="mt-4 block text-sm font-semibold text-[var(--text)]" htmlFor="conversation-model">{t('conversation.model')}</label>
-        <select id="conversation-model" value={settings.model} onChange={(event) => void save({ model: event.target.value })} className={field}>
-          {(layer?.models ?? [settings.model]).map((model) => (
-            <option key={model} value={model}>{model}</option>
-          ))}
-        </select>
-      </div>
-
-      <div className={card}>
-        <label className="block text-sm font-semibold text-[var(--text)]" htmlFor="conversation-voice">{t('conversation.voice')}</label>
-        <p className="mt-1 text-xs text-[var(--text-subtle)]">{t('conversation.voiceDesc')}</p>
-        <select
+      <Section title={t('conversation.voice')} desc={t('conversation.voiceDesc')}>
+        <Select
           id="conversation-voice"
-          value={designed ? `designed:${currentVoice}` : currentVoice}
-          onChange={(event) => {
-            const value = event.target.value
-            const voice: VoiceChoice = value.startsWith('designed:') ? { id: value.slice('designed:'.length) } : value
+          value={designed ? `${DESIGNED}${currentVoice}` : currentVoice}
+          options={voiceOptions}
+          label={t('conversation.voice')}
+          onChange={(value) => {
+            const voice: VoiceChoice = value.startsWith(DESIGNED) ? { id: value.slice(DESIGNED.length) } : value
             void save({ voice })
           }}
-          className={field}
-        >
-          {Object.entries(voices).map(([language, names]) => (
-            <optgroup key={language} label={t(language === 'es' ? 'conversation.voicesEs' : 'conversation.voicesEn')}>
-              {names.map((name) => (
-                <option key={name} value={name}>{name}</option>
-              ))}
-            </optgroup>
-          ))}
-          {designed && <option value={`designed:${currentVoice}`}>{t('conversation.designedVoice', { id: currentVoice })}</option>}
-        </select>
+          testId="conversation-voice"
+        />
         {layer?.designed_voices && (
-          <details className="mt-3 rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)] px-3 py-2" data-testid="conversation-design">
-            <summary className="flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-[var(--text)]">
-              <Wand2 size={12} aria-hidden="true" /> {t('conversation.designTitle')}
+          <details className="conversation-design" data-testid="conversation-design">
+            <summary className="conversation-design-summary">
+              <Wand2 size={13} aria-hidden="true" /> {t('conversation.designTitle')}
             </summary>
-            <p className="mt-2 text-xs text-[var(--text-subtle)]">{t('conversation.designDesc')}</p>
-            <input
-              aria-label={t('conversation.designName')}
-              placeholder={t('conversation.designName')}
-              value={design.name}
-              maxLength={80}
-              onChange={(event) => setDesign((current) => ({ ...current, name: event.target.value }))}
-              className={field}
-            />
-            <textarea
-              aria-label={t('conversation.designDescription')}
-              placeholder={t('conversation.designPlaceholder')}
-              value={design.description}
-              maxLength={2000}
-              rows={3}
-              onChange={(event) => setDesign((current) => ({ ...current, description: event.target.value }))}
-              className={field}
-            />
-            <button
-              type="button"
-              disabled={designing || !design.name.trim() || !design.description.trim() || !settings.provider_id}
-              onClick={() => void createVoice()}
-              className="mt-2 inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2 py-1 text-xs font-semibold hover:bg-[var(--bg-hover)] disabled:opacity-50"
-            >
-              <Wand2 size={12} aria-hidden="true" /> {designing ? t('conversation.designing') : t('conversation.designCreate')}
-            </button>
+            <div className="mt-3 space-y-3">
+              <p className="text-xs text-[var(--text-subtle)]">{t('conversation.designDesc')}</p>
+              <div>
+                <label className={labelClass} htmlFor="conversation-design-name">{t('conversation.designName')}</label>
+                <input id="conversation-design-name" className="field-input" value={design.name} maxLength={80} onChange={(event) => setDesign((current) => ({ ...current, name: event.target.value }))} />
+              </div>
+              <div>
+                <label className={labelClass} htmlFor="conversation-design-description">{t('conversation.designDescription')}</label>
+                <textarea
+                  id="conversation-design-description"
+                  className="field-input conversation-design-text"
+                  placeholder={t('conversation.designPlaceholder')}
+                  value={design.description}
+                  maxLength={2000}
+                  rows={3}
+                  onChange={(event) => setDesign((current) => ({ ...current, description: event.target.value }))}
+                />
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={designing || !design.name.trim() || !design.description.trim() || !settings.provider_id}
+                onClick={() => void createVoice()}
+              >
+                <Wand2 size={13} aria-hidden="true" /> {designing ? t('conversation.designing') : t('conversation.designCreate')}
+              </button>
+            </div>
           </details>
         )}
-      </div>
+      </Section>
 
-      <div className={card}>
-        <label className="block text-sm font-semibold text-[var(--text)]" htmlFor="conversation-brain">{t('conversation.brain')}</label>
-        <p className="mt-1 text-xs text-[var(--text-subtle)]">{t('conversation.brainDesc')}</p>
-        <select id="conversation-brain" value={settings.brain_model_id ?? ''} onChange={(event) => void save({ brain_model_id: event.target.value || null })} className={field}>
-          <option value="">{t('conversation.brainChat')}</option>
-          {brainModels.map((model) => (
-            <option key={model.id} value={model.id}>{model.alias}{model.provider ? ` · ${model.provider}` : ''}</option>
-          ))}
-        </select>
-      </div>
+      <Section title={t('conversation.brain')} desc={t('conversation.brainDesc')}>
+        <div className="conversation-brain-row" data-testid="conversation-brain">
+          <div className="conversation-brain-field">
+            <ModelPicker
+              models={models}
+              providers={providers}
+              activeAlias={brain?.alias ?? null}
+              activeModel={brain}
+              missingLabel={settings.brain_model_id ? t('conversation.brainMissing') : t('conversation.brainChat')}
+              onUseModel={(model) => void save({ brain_model_id: model.id })}
+              onDiscoverModels={() => {}}
+              onOpenProviders={() => goSettings('providers')}
+            />
+          </div>
+          {brain && (
+            <EffortPicker
+              value={(settings.brain_reasoning ?? 'off') as ReasoningEffort}
+              capabilities={brain.capabilities}
+              onChange={(level) => void save({ brain_reasoning: level === 'off' ? null : level })}
+            />
+          )}
+          {settings.brain_model_id && (
+            <button type="button" className="btn btn-quiet btn-sm" onClick={() => void save({ brain_model_id: null, brain_reasoning: null })}>
+              <RotateCcw size={13} aria-hidden="true" /> {t('conversation.brainUseChat')}
+            </button>
+          )}
+        </div>
+      </Section>
 
-      <label className={`${card} flex items-center justify-between gap-4`}>
-        <span className="min-w-0">
-          <span className="block text-sm font-medium text-[var(--text)]">{t('conversation.spokenApprovals')}</span>
-          <span className="mt-0.5 block text-xs text-[var(--text-subtle)]">{t('conversation.spokenApprovalsDesc')}</span>
-        </span>
-        <Switch checked={settings.spoken_approvals} onCheckedChange={(spoken_approvals) => void save({ spoken_approvals })} aria-label={t('conversation.spokenApprovals')} />
-      </label>
-
-      <div className={card}>
-        <label className="block text-sm font-semibold text-[var(--text)]" htmlFor="conversation-idle">{t('conversation.idle')}</label>
-        <p className="mt-1 text-xs text-[var(--text-subtle)]">{t('conversation.idleDesc')}</p>
-        <select id="conversation-idle" value={settings.idle_hangup_seconds} onChange={(event) => void save({ idle_hangup_seconds: Number(event.target.value) })} className={field}>
-          {[...new Set([...IDLE_CHOICES, settings.idle_hangup_seconds])].sort((a, b) => a - b).map((seconds) => (
-            <option key={seconds} value={seconds}>{seconds < 120 ? t('conversation.seconds', { n: seconds }) : t('conversation.minutes', { n: Math.round(seconds / 60) })}</option>
-          ))}
-        </select>
-
-        <label className="mt-4 block text-sm font-semibold text-[var(--text)]" htmlFor="conversation-cap">{t('conversation.cap')}</label>
-        <p className="mt-1 text-xs text-[var(--text-subtle)]">{t('conversation.capDesc')}</p>
-        <input
-          id="conversation-cap"
-          inputMode="decimal"
-          value={cap}
-          placeholder={t('conversation.noCap')}
-          onChange={(event) => setCap(event.target.value)}
-          onBlur={() => {
-            const text = cap.trim().replace(',', '.')
-            const value = text === '' ? null : Number(text)
-            if (value !== null && (!Number.isFinite(value) || value <= 0)) {
-              toast.error(t('conversation.capInvalid'))
-              setCap(settings.daily_cap_usd === null ? '' : String(settings.daily_cap_usd))
-              return
-            }
-            if (value !== settings.daily_cap_usd) void save({ daily_cap_usd: value })
-          }}
-          className={field}
+      <Section title={t('conversation.duringCall')}>
+        <Row
+          title={t('conversation.spokenApprovals')}
+          desc={t('conversation.spokenApprovalsDesc')}
+          control={<Switch checked={settings.spoken_approvals} onCheckedChange={(spoken_approvals) => void save({ spoken_approvals })} aria-label={t('conversation.spokenApprovals')} />}
         />
-        {usage && (
-          <p className="mt-2 text-xs text-[var(--text-subtle)]" data-testid="conversation-usage">
-            {t('conversation.spentToday', { spent: usd(usage.spent_today_usd) })}
-          </p>
-        )}
-
-        <label className="mt-4 block text-sm font-semibold text-[var(--text)]" htmlFor="conversation-language">{t('conversation.language')}</label>
-        <select id="conversation-language" value={settings.language} onChange={(event) => void save({ language: event.target.value as VoiceSettings['language'] })} className={field}>
-          <option value="app">{t('conversation.languageApp')}</option>
-          <option value="es">Español</option>
-          <option value="en">English</option>
-        </select>
-      </div>
+        <Row
+          title={t('conversation.idle')}
+          desc={t('conversation.idleDesc')}
+          control={<Select id="conversation-idle" value={String(settings.idle_hangup_seconds)} options={idleOptions} label={t('conversation.idle')} onChange={(value) => void save({ idle_hangup_seconds: Number(value) })} className="conversation-control" />}
+        />
+        <Row
+          title={t('conversation.cap')}
+          desc={t('conversation.capDesc')}
+          control={
+            <input
+              id="conversation-cap"
+              aria-label={t('conversation.cap')}
+              inputMode="decimal"
+              className="field-input conversation-control"
+              value={cap}
+              placeholder={t('conversation.noCap')}
+              onChange={(event) => setCap(event.target.value)}
+              onBlur={saveCap}
+              onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }}
+            />
+          }
+        />
+        <Row
+          title={t('conversation.language')}
+          desc={t('conversation.languageDesc')}
+          control={<Select id="conversation-language" value={settings.language} options={languageOptions} label={t('conversation.language')} onChange={(language) => void save({ language })} className="conversation-control" />}
+        />
+      </Section>
 
       <p className="text-xs text-[var(--text-subtle)]">{t('conversation.privacy')}</p>
-    </section>
+    </div>
   )
 }

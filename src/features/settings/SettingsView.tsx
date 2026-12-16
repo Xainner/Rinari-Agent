@@ -102,7 +102,7 @@ export default function SettingsView({
         />
       )}
       {section === 'presence' && <PresenceSettings />}
-      {section === 'conversation' && <ConversationSettings models={models} />}
+      {section === 'conversation' && <ConversationSettings models={models} providers={providers} />}
       {section === 'soul' && <SoulsView onChanged={onCatalogChanged} />}
       {section === 'skills' && <SkillsView />}
       {section === 'mcp' && <ConnectorsView onChanged={onCatalogChanged} engineCapabilities={engineCapabilities} />}

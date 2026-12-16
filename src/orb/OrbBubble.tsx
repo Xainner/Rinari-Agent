@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react'
-import { ArrowUp, ChevronDown, LoaderCircle, Maximize2, Mic, Paperclip, Phone, PhoneOff, Square, X } from 'lucide-react'
+import { ArrowUp, AudioLines, ChevronDown, LoaderCircle, Maximize2, Mic, Paperclip, PhoneOff, Square, X } from 'lucide-react'
 
 import { MAX_ORB_INLINE_BYTES, type OrbFile, type OrbState, type OrbTranscript, type OrbView } from '../../electron/shared/orb'
 import { attachmentCategory, maxBytes } from '../components/composer/attachmentRules'
@@ -328,7 +328,7 @@ export function OrbBubble({ view, bridge, focusTick, onActivity }: {
             onClick={() => void bridge.act({ kind: 'call' })}
             data-testid="orb-call"
           >
-            {view.call === 'live' ? <PhoneOff size={14} aria-hidden="true" /> : <Phone size={14} aria-hidden="true" />}
+            {view.call === 'live' ? <PhoneOff size={14} aria-hidden="true" /> : <AudioLines size={14} aria-hidden="true" />}
           </button>
         )}
         <button

@@ -3165,6 +3165,8 @@ export const en: Record<I18nKey, string> = {
   'app.zoneFailed': "Something failed here.",
   'app.zoneFailedHint': 'The rest of Rinari keeps working. «Reload» reopens only this part.',
   'app.zoneReload': "Reload this view",
+  'app.zoneStaleHint': "Rinari was updated while it was open and this part now belongs to the new version. Reloading the window brings it; your chats and drafts stay.",
+  'app.zoneStaleReload': "Reload the window",
   'app.openLink': 'Open link',
   'app.copyAddress': 'Copy address',
   'app.newConversation': 'New conversation',

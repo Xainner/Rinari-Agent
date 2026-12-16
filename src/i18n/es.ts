@@ -3183,6 +3183,8 @@ export const es = {
   'app.zoneFailed': "Algo falló aquí.",
   'app.zoneFailedHint': 'El resto de Rinari sigue funcionando. «Recargar» vuelve a abrir solo esta parte.',
   'app.zoneReload': "Recargar esta vista",
+  'app.zoneStaleHint': "Rinari se actualizó mientras estaba abierta y esta parte ya es de la versión nueva. Recargar la ventana la trae; tus chats y borradores se quedan.",
+  'app.zoneStaleReload': "Recargar la ventana",
   'app.openLink': 'Abrir enlace',
   'app.copyAddress': 'Copiar dirección',
   'app.newConversation': 'Nueva conversación',

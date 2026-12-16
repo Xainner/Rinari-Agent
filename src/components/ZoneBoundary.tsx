@@ -15,6 +15,17 @@ export function reportUiError(zone: string, error: unknown, componentStack?: str
   console.error(`[rinari] ui error in ${zone}: ${message}${stack ? ` | components: ${stack}` : ''}`)
 }
 
+/**
+ * A part of the app that loads on demand (the terminal, Boards, Settings…)
+ * whose file is gone: the app's files were replaced while it stayed open.
+ * Mounting the part again cannot help, because the browser remembers the
+ * failed import; only loading the whole window again picks up the new files.
+ */
+export function isStaleBuildError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? '')
+  return /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed/i.test(message)
+}
+
 interface Props {
   /** chat, side-panel, board-pane, settings… */
   zone: string
@@ -28,7 +39,8 @@ interface State {
 
 /**
  * Si una zona falla, muestra «Algo falló aquí · Recargar esta vista» y el
- * resto de la app sigue en pie (#58). «Recargar» vuelve a montar la zona.
+ * resto de la app sigue en pie (#58). «Recargar» vuelve a montar la zona;
+ * si lo que falló es un archivo de la app que ya no está, recarga la ventana.
  */
 export class ZoneBoundary extends Component<Props, State> {
   state: State = { error: null, attempt: 0 }
@@ -44,18 +56,23 @@ export class ZoneBoundary extends Component<Props, State> {
   render() {
     if (this.state.error) {
       const lang = useUIStore.getState().lang
+      const stale = isStaleBuildError(this.state.error)
       return (
         <div role="alert" data-testid="zone-error" data-zone={this.props.zone} className="zone-error">
           <img src={art.chibi('oops')} alt="" aria-hidden="true" />
           <p className="zone-error-title">{translate(lang, 'app.zoneFailed')}</p>
-          <p className="zone-error-hint">{translate(lang, 'app.zoneFailedHint')}</p>
+          <p className="zone-error-hint">{translate(lang, stale ? 'app.zoneStaleHint' : 'app.zoneFailedHint')}</p>
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            onClick={() => this.setState((state) => ({ error: null, attempt: state.attempt + 1 }))}
+            data-testid="zone-reload"
+            onClick={() => {
+              if (stale) window.location.reload()
+              else this.setState((state) => ({ error: null, attempt: state.attempt + 1 }))
+            }}
           >
             <RotateCcw size={13} aria-hidden="true" />
-            {translate(lang, 'app.zoneReload')}
+            {translate(lang, stale ? 'app.zoneStaleReload' : 'app.zoneReload')}
           </button>
         </div>
       )

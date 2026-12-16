@@ -42,6 +42,8 @@ const compileTimeFlags = {
 const EXTERNAL = [
   'electron',
   'electron-updater',
+  // El runtime de ONNX es nativo: va desempaquetado del asar (electron-builder.yml).
+  'onnxruntime-node',
   /^node:/,
   ...['fs', 'path', 'url', 'child_process', 'events', 'os', 'crypto', 'stream', 'util'],
 ]
@@ -52,6 +54,8 @@ const TARGETS = [
   // La página del orbe (idea-orbe.md §3) tiene su propio preload, mucho más estrecho.
   { name: 'orb-preload', input: join(ROOT, 'electron/preload/orb.ts'), file: join(OUT, 'orb-preload.cjs') },
   { name: 'hands-preload', input: join(ROOT, 'electron/preload/hands.ts'), file: join(OUT, 'hands-preload.cjs') },
+  // «Oye Rinari»: el detector local corre en su propio proceso (utilityProcess).
+  { name: 'voice-worker', input: join(ROOT, 'electron/main/voice/worker.ts'), file: join(OUT, 'voice-worker.cjs') },
   // Sonda de viabilidad del browser (documento 03 §3). Es un proceso Electron
   // aparte, no parte de la app: entra aquí porque necesita el mismo empaquetado.
   {

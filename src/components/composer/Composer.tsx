@@ -3,6 +3,7 @@ import { EnvironmentChip } from '../../features/environments/EnvironmentChip'
 import { engineOfSession } from '../../platform/environments'
 import { ComposerStatus } from '../../features/activity/ComposerStatus'
 import DictationButton from '../../features/dictation/DictationButton'
+import CallButton from '../../features/conversation/CallButton'
 import { useDictationPrefs } from '../../features/dictation/dictationPrefs'
 import { useReducedMotion } from 'framer-motion'
 import { createPortal } from 'react-dom'
@@ -133,6 +134,7 @@ const SLASH_DESCRIPTION_KEYS: Record<string, I18nKey> = {
   learn: 'slash.learn',
   skills: 'slash.skills',
   compact: 'slash.compact',
+  autocompact: 'slash.autocompact',
   context: 'slash.context',
   model: 'slash.model',
   diff: 'slash.diff',
@@ -938,6 +940,7 @@ function Composer({
         <div className="composer-toolbar">
           <div className="composer-tools">
           <DictationButton textareaRef={textareaRef} disabled={isSubmitting} onText={insertDictation} />
+          <CallButton sessionId={sessionId} />
           <Popover open={attachmentOpen} onOpenChange={setAttachmentOpen}>
             <PopoverTrigger asChild>
               <button type="button" disabled={isStreaming} aria-label={t('attach.attachFiles')} title={t('attach.addToMessage')} className="composer-chip composer-chip-icon">

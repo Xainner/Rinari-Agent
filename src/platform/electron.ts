@@ -12,6 +12,7 @@
 
 import type { AttentionIndicators } from '../../electron/shared/indicators'
 import type { OrbAction, OrbSettings, OrbTranscript, OrbView } from '../../electron/shared/orb'
+import type { WakeEvent } from '../../electron/shared/wake'
 import type { HandsView } from '../../electron/shared/hands'
 import type { FlowResult } from '../types/protocol.generated'
 import type {
@@ -187,6 +188,12 @@ interface DesktopHostApi {
     publish(view: HandsView): Promise<void>
     onStop(callback: () => void): Unsubscribe
   }
+  wake: {
+    start(threshold: number): Promise<void>
+    stop(): Promise<void>
+    frame(pcm: ArrayBuffer): Promise<void>
+    onEvent(callback: (event: WakeEvent) => void): Unsubscribe
+  }
 }
 
 declare global {
@@ -339,6 +346,12 @@ export const electronBridge: DesktopBridge = {
     publish: (view) => required().hands.publish(view),
   },
 
+  wake: {
+    start: (threshold) => required().wake.start(threshold),
+    stop: () => required().wake.stop(),
+    frame: (pcm) => required().wake.frame(pcm),
+  },
+
   app: {
     backgroundSettings: () => required().app.background(),
     setBackgroundSettings: (patch) => required().app.setBackground(patch),
@@ -367,6 +380,7 @@ export const electronBridge: DesktopBridge = {
     onOpenRequest: (callback) => ready(required().handoff.onOpenRequest(callback)),
     onOrbAction: (callback) => ready(required().orb.onAction(callback)),
     onHandsStop: (callback) => ready(required().hands.onStop(callback)),
+    onWake: (callback) => ready(required().wake.onEvent(callback)),
   },
 
   window: {

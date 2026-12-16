@@ -121,7 +121,10 @@ function OrbStage({ view, layout, bridge, focusTick }: { view: OrbView | null; l
     }
   }
 
-  const label = view ? `${t('rinari.name')}: ${t(orbStateKey(state))}${view.pill ? ` · ${view.pill}` : ''}` : t('rinari.name')
+  const wake = view?.wake === true
+  const label = view
+    ? `${t('rinari.name')}: ${t(orbStateKey(state))}${view.pill ? ` · ${view.pill}` : ''}${wake ? ` · ${t('conversation.wake.indicator')}` : ''}`
+    : t('rinari.name')
 
   return (
     <div
@@ -157,6 +160,7 @@ function OrbStage({ view, layout, bridge, focusTick }: { view: OrbView | null; l
         >
           <OrbSphere state={state} />
         </button>
+        {wake && <span className="orb-wake" aria-hidden="true" data-testid="orb-wake" />}
       </div>
       {!layout.expanded && view?.pill && (
         <div className="orb-pill" role="status" data-testid="orb-pill" data-tone={ORB_TONE[state]}>

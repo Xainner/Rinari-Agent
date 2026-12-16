@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { translate } from '../../i18n'
 import { useBoardAttentionStore } from '../../stores/boardAttention'
 import { usePresenceStore } from '../../stores/presence'
+import { orbVoice } from '../conversation/orbVoice'
+import { useCallStore } from '../conversation/call'
 import { useUIStore } from '../../stores/ui'
 import { useOptionalEngineCommands } from '../engine/EngineContext'
 import { buildOrbView } from '../orb/orbView'
@@ -42,10 +44,14 @@ export function usePresenceScene(): PresenceScene {
         lang,
         calm: false,
         dictation: false,
+        voice: orbVoice(88),
         t,
       })
-      const next = sceneFromOrb(view, t)
-      setScene((current) => (current.state === next.state && current.line === next.line && current.tone === next.tone ? current : next))
+      const scene = sceneFromOrb(view, t)
+      // Bajo su orbe el subtítulo cabe entero; la burbuja del escritorio lo recorta.
+      const caption = scene.voice ? orbVoice(280).caption : null
+      const next = caption ? { ...scene, line: caption } : scene
+      setScene((current) => (current.state === next.state && current.line === next.line && current.tone === next.tone && current.voice === next.voice ? current : next))
     }
     const queue = () => {
       if (!timer && !disposed) timer = setTimeout(compute, SCENE_MS)
@@ -55,6 +61,7 @@ export function usePresenceScene(): PresenceScene {
       usePresenceStore.subscribe(queue),
       useBoardAttentionStore.subscribe(queue),
       useUIStore.subscribe(queue),
+      useCallStore.subscribe(queue),
     ]
     compute()
     return () => {

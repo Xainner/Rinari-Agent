@@ -6,7 +6,7 @@
  * herramientas y proveedores siguen siendo del Engine Python.
  */
 
-import { app, protocol, BrowserWindow, ClipboardItem, Menu, Notification, clipboard, crashReporter, dialog, nativeImage, powerMonitor, powerSaveBlocker, safeStorage, screen, shell } from 'electron'
+import { app, protocol, utilityProcess, BrowserWindow, ClipboardItem, Menu, Notification, clipboard, crashReporter, dialog, nativeImage, powerMonitor, powerSaveBlocker, safeStorage, screen, shell } from 'electron'
 import { spawn } from 'node:child_process'
 import { statSync } from 'node:fs'
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -59,6 +59,7 @@ import { createUpdates, logUpdate } from './updates/createUpdates'
 import { updateInProgress, updateLockPath } from './updates/updateLock'
 import { clampToWorkArea, createMainWindow, hardenAppContents, presentWindow } from './window'
 import { ORB_SHORTCUT, createOrbController, type OrbController } from './orb/orbWindow'
+import { createWakeDetector } from './voice/wake'
 import { registerOrbIpc } from './orb/ipc'
 import { createHandsFrame, type HandsFrame } from './hands/handsFrame'
 import { registerHandsIpc } from './hands/ipc'
@@ -249,6 +250,20 @@ const orbRegistry = new SenderRegistry(TRUSTED_ORIGIN)
 const handsRegistry = new SenderRegistry(TRUSTED_ORIGIN)
 /** «Rinari está usando tu PC» (idea-orbe.md §4.5): el marco de cada pantalla y la píldora. */
 let handsFrame: HandsFrame | null = null
+/** «Oye Rinari» (idea-conversacion.md §6): el detector local de la frase. */
+const wakeWord = createWakeDetector({
+  fork: () =>
+    utilityProcess.fork(join(__dirname, 'voice-worker.cjs'), [], {
+      serviceName: 'Rinari Oye Rinari',
+      stdio: 'ignore',
+    }),
+  modelDirectory: app.isPackaged ? join(process.resourcesPath, 'voice') : join(__dirname, '..', 'resources', 'voice'),
+  emit: (event) => send(PUSH.wake, event),
+  // En la bandeja la ventana sigue viva pero Chromium la frena: el micrófono no.
+  throttle: (enabled) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.setBackgroundThrottling(enabled)
+  },
+})
 let unregisterHandsIpc: (() => void) | null = null
 const handoff = new HandoffQueue()
 const migration = new MigrationService(defaultMigrationDirectory())
@@ -1363,6 +1378,11 @@ function buildServices(): HostServices {
     hands: {
       publish: (view) => handsFrame?.update(view),
     },
+    wake: {
+      start: (threshold) => wakeWord.start(threshold),
+      stop: () => wakeWord.stop(),
+      frame: (pcm) => wakeWord.frame(pcm),
+    },
     app: {
       background: () => requireBackground().settings(),
       setBackground: (patch) => requireBackground().update(patch),
@@ -1527,6 +1547,7 @@ const quitCoordinator = new QuitCoordinator({
       if (!window.isDestroyed()) window.destroy()
     }
     orb?.dispose()
+    wakeWord.stop()
     unregisterIpc?.()
     unregisterIpc = null
     unregisterOrbIpc?.()
@@ -2125,6 +2146,11 @@ if (!app.requestSingleInstanceLock({ handoff: launchRequest, update: launchUpdat
       updateKeepAwake()
       pushOutside()
     })
+    // «Oye Rinari» no escucha con la pantalla bloqueada ni al suspender.
+    powerMonitor.on('lock-screen', () => wakeWord.pause())
+    powerMonitor.on('suspend', () => wakeWord.pause())
+    powerMonitor.on('unlock-screen', () => wakeWord.resume())
+    powerMonitor.on('resume', () => wakeWord.resume())
     openWindow()
     if (launchUpdate) void runRequestedUpdate(updates)
 

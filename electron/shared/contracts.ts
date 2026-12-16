@@ -67,6 +67,10 @@ export const CHANNEL = {
   appStableReturnPreview: 'rinari:app.stableReturn.preview',
   appStableReturnApply: 'rinari:app.stableReturn.apply',
   /** El orbe (idea-orbe.md §3): el renderer publica en qué anda Presencia y responde al dictado. */
+  /** «Oye Rinari»: el detector local de la frase (electron/shared/wake.ts). */
+  wakeStart: 'rinari:wake.start',
+  wakeStop: 'rinari:wake.stop',
+  wakeFrame: 'rinari:wake.frame',
   orbPublish: 'rinari:orb.publish',
   orbTranscript: 'rinari:orb.transcript',
   /** Ajustes → Presencia → «Mostrar el orbe en el escritorio» y el atajo global. */
@@ -146,6 +150,8 @@ export const PUSH = {
   outsideChanged: 'rinari:push.outside',
   /** Lo que el dueño hizo en el orbe (escribir, detener, aprobar): lo hace el renderer. */
   orbAction: 'rinari:push.orbAction',
+  /** Lo que pasa con «Oye Rinari»: listo, la oyó, se cayó, pausa por bloqueo. */
+  wake: 'rinari:push.wake',
   /** «Detener» en la píldora de las manos: el renderer detiene esos chats. */
   handsStop: 'rinari:push.handsStop',
 } as const

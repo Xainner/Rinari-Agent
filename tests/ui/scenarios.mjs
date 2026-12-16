@@ -177,6 +177,11 @@ export const scenarios = {
     },
     model: () => startFakeModel(Array.from({ length: 6 }, () => ({ text: 'DICTADO RECIBIDO' }))),
   },
+  'wake-word': {
+    title: '«Oye Rinari»: Ajustes enciende la frase; con RINARI_E2E_WAKE_WAV un micrófono simulado la dice y la app llama a Presencia',
+    phases: ['exercise'],
+    model: () => startFakeModel(Array.from({ length: 8 }, () => ({ text: 'Aquí estoy' }))),
+  },
   'browser-agent-reveal': {
     title: 'Navegador: Rinari abre una página y el panel la muestra; la conversación siguiente no hereda su estado',
     phases: ['exercise'],

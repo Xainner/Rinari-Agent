@@ -6,8 +6,8 @@ iniciales vinieron de la captura de Tauri 0.1.3 hecha para la migración, y
 desde entonces el fichero es el inventario de Electron. La regla para añadir
 un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 
-- Comandos: **376**
-- Respaldados por Engine: **370**
+- Comandos: **389**
+- Respaldados por Engine: **383**
 - Resueltos por el host: **6**
 - Adaptadores manuales fail-closed: **8**
 - Imports Tauri activos: **0**
@@ -376,6 +376,19 @@ un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 | `vision_model_reset` | engine | `vision.model.reset` | `src/services/engine.ts` |
 | `vision_settings_get` | engine | `vision.settings.get` | `src/services/engine.ts` |
 | `vision_settings_set` | engine | `vision.settings.set` | `src/services/engine.ts` |
+| `voice_call_client_ready` | engine | `voice.call.client_ready` | `src/features/conversation/api.ts` |
+| `voice_call_control` | engine | `voice.call.control` | `src/features/conversation/api.ts` |
+| `voice_call_get` | engine | `voice.call.get` | `src/features/conversation/api.ts` |
+| `voice_call_hang_up` | engine | `voice.call.hang_up` | `src/features/conversation/api.ts` |
+| `voice_call_signaling_get` | engine | `voice.call.signaling.get` | `src/features/conversation/api.ts` |
+| `voice_call_start` | engine | `voice.call.start` | `src/features/conversation/api.ts` |
+| `voice_catalog_get` | engine | `voice.catalog.get` | `src/features/conversation/api.ts` |
+| `voice_settings_get` | engine | `voice.settings.get` | `src/features/conversation/api.ts` |
+| `voice_settings_update` | engine | `voice.settings.update` | `src/features/conversation/api.ts` |
+| `voice_target_resolve` | engine | `voice.target.resolve` | `src/features/conversation/api.ts` |
+| `voice_transcript_list` | engine | `voice.transcript.list` | `src/features/conversation/api.ts` |
+| `voice_usage_get` | engine | `voice.usage.get` | `src/features/conversation/api.ts` |
+| `voice_voice_design` | engine | `voice.voice.design` | `src/features/conversation/api.ts` |
 | `workspace_dir_list` | engine | `workspace.dir.list` | `src/services/engine.ts` |
 | `workspace_file_open` | host | — | **ninguno** |
 | `workspace_file_read` | engine | `workspace.file.read` | `src/services/desktop.ts` |

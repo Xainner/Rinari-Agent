@@ -11,6 +11,8 @@ export interface PresenceScene {
   /** Una línea: lo que hace ahora, lo que espera de ti o que está aquí. */
   line: string
   tone: SceneTone
+  /** La línea es un subtítulo de la llamada de voz: puede ocupar dos renglones. */
+  voice?: boolean
 }
 
 export const IDLE_SCENE: PresenceScene = { state: 'idle', line: '', tone: 'calm' }
@@ -34,6 +36,10 @@ export function sceneFromOrb(view: Pick<OrbView, 'presence' | 'state' | 'pill' |
       return { state: 'error', line: view.pill || t('presence.scene.failed'), tone: 'danger' }
     case 'message':
       return { state: 'message', line: t('presence.scene.done'), tone: 'done' }
+    case 'listening':
+      return { state: 'listening', line: view.pill || t('presence.scene.listening'), tone: 'live', voice: true }
+    case 'speaking':
+      return { state: 'speaking', line: view.pill || t('presence.scene.speaking'), tone: 'live', voice: true }
     case 'hands':
     case 'paused':
       return { state: view.state, line: view.pill || t('presence.scene.working'), tone: 'live' }

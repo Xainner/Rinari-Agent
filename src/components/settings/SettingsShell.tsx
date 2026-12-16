@@ -26,6 +26,7 @@ import {
   Bell,
   Globe,
   Server,
+  AudioLines,
 } from 'lucide-react'
 import { useI18n } from '../../i18n'
 import { useUIStore, type SettingsSection } from '../../stores/ui'
@@ -34,6 +35,7 @@ import { useUIStore, type SettingsSection } from '../../stores/ui'
 const GROUPS: Array<{ title: 'settings.group.rinari' | 'settings.group.models' | 'settings.group.tools' | 'settings.group.app'; items: Array<{ id: SettingsSection; icon: typeof Info }> }> = [
   { title: 'settings.group.rinari', items: [
     { id: 'presence', icon: Orbit },
+    { id: 'conversation', icon: AudioLines },
     { id: 'soul', icon: Sparkles },
     { id: 'profiles', icon: Layers },
     { id: 'memory', icon: Brain },

@@ -15,8 +15,18 @@ module.exports = {
   allowMissingDependencies: false,
   extraMetadata: { version },
   directories: { buildResources: 'build', output: 'release/electron-nightly' },
-  files: ['dist/**/*', 'dist-electron/**/*', 'package.json'],
+  // «Oye Rinari»: el runtime de ONNX es nativo; solo Windows x64 y solo CPU.
+  asarUnpack: ['node_modules/onnxruntime-node/**/*'],
+  files: [
+    'dist/**/*',
+    'dist-electron/**/*',
+    'package.json',
+    '!node_modules/onnxruntime-node/bin/napi-v*/{darwin,linux}/**',
+    '!node_modules/onnxruntime-node/bin/napi-v*/win32/arm64/**',
+    '!node_modules/onnxruntime-node/bin/napi-v*/win32/x64/{DirectML.dll,dxcompiler.dll}',
+  ],
   extraResources: [
+    { from: 'resources/voice', to: 'voice', filter: ['*.onnx', '*.txt', 'README.md'] },
     { from: 'engine-dist', to: 'engine-dist', filter: ['**/*'] },
     { from: 'build/app-update.yml', to: 'app-update.yml' },
     { from: 'build/nightly/tray.ico', to: 'tray.ico' },

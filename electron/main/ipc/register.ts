@@ -15,6 +15,7 @@ import { ipcMain, type IpcMainInvokeEvent } from 'electron'
 
 import { assertOrbTranscript, assertOrbView, type OrbSettings, type OrbTranscript, type OrbView } from '../../shared/orb'
 import { assertHandsView, type HandsView } from '../../shared/hands'
+import { WAKE_FRAME_BYTES, WAKE_THRESHOLD_MAX, WAKE_THRESHOLD_MIN } from '../../shared/wake'
 
 import {
   CHANNEL,
@@ -228,6 +229,12 @@ export interface HostServices {
   /** «Rinari está usando tu PC»: el renderer publica qué chats usan las manos. */
   hands: {
     publish(view: HandsView): void
+  }
+  /** «Oye Rinari»: el detector local (electron/main/voice/wake.ts). */
+  wake: {
+    start(threshold: number): void
+    stop(): void
+    frame(pcm: ArrayBuffer): void
   }
   /** Bandeja al cerrar e inicio con el sistema: preferencias que main necesita antes que el renderer. */
   app: {
@@ -675,6 +682,26 @@ export function registerIpc(registry: SenderRegistry, services: HostServices): (
       }),
     ],
     [CHANNEL.orbSettingsGet, guarded(registry, () => services.orb.settings())],
+    [
+      CHANNEL.wakeStart,
+      guarded(registry, (_event, threshold) => {
+        if (typeof threshold !== 'number' || !Number.isFinite(threshold) || threshold < WAKE_THRESHOLD_MIN || threshold > WAKE_THRESHOLD_MAX) {
+          throw new ValidationError('threshold must be a number between 0.5 and 1')
+        }
+        services.wake.start(threshold)
+      }),
+    ],
+    [CHANNEL.wakeStop, guarded(registry, () => services.wake.stop())],
+    [
+      CHANNEL.wakeFrame,
+      guarded(registry, (_event, pcm) => {
+        // Un bloque que no es audio de 80 ms se ignora: no es un error del dueño.
+        if (pcm instanceof ArrayBuffer && pcm.byteLength === WAKE_FRAME_BYTES) services.wake.frame(pcm)
+        else if (pcm instanceof Uint8Array && pcm.byteLength === WAKE_FRAME_BYTES) {
+          services.wake.frame(pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength) as ArrayBuffer)
+        }
+      }),
+    ],
     [
       CHANNEL.handsPublish,
       guarded(registry, (_event, view) => {

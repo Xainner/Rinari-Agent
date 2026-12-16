@@ -24,6 +24,7 @@ import AdvancedSettings from '../../components/settings/AdvancedSettings'
 import ShortcutsSettings from '../../components/settings/ShortcutsSettings'
 import MemorySettings from '../memory/MemorySettings'
 import DictationSettings from '../dictation/DictationSettings'
+import ConversationSettings from '../conversation/ConversationSettings'
 import NotificationSettings from '../../components/settings/NotificationSettings'
 import BrowserSettings from '../../components/settings/BrowserSettings'
 import ServerSettings from '../remote/ServerSettings'
@@ -101,6 +102,7 @@ export default function SettingsView({
         />
       )}
       {section === 'presence' && <PresenceSettings />}
+      {section === 'conversation' && <ConversationSettings models={models} providers={providers} />}
       {section === 'soul' && <SoulsView onChanged={onCatalogChanged} />}
       {section === 'skills' && <SkillsView />}
       {section === 'mcp' && <ConnectorsView onChanged={onCatalogChanged} engineCapabilities={engineCapabilities} />}
@@ -118,7 +120,7 @@ export default function SettingsView({
       {section === 'advanced' && <AdvancedSettings models={models} providers={providers} activeSessionId={activeSessionId} />}
       {section === 'about' && <AboutSettings version={appVersion} />}
       {/* Solo lo que aún no tiene página: Dictado, Notificaciones y Navegador ya la tienen. */}
-      {!['presence', 'context', 'memory', 'vision', 'general', 'shortcuts', 'appearance', 'providers', 'models', 'agents', 'soul', 'skills', 'mcp', 'plugins', 'tools', 'profiles', 'terminal', 'dictation', 'notifications', 'browser', 'advanced', 'servers', 'library', 'about'].includes(section) && (
+      {!['presence', 'conversation', 'context', 'memory', 'vision', 'general', 'shortcuts', 'appearance', 'providers', 'models', 'agents', 'soul', 'skills', 'mcp', 'plugins', 'tools', 'profiles', 'terminal', 'dictation', 'notifications', 'browser', 'advanced', 'servers', 'library', 'about'].includes(section) && (
         <SoonSettings />
       )}
       </ZoneBoundary>

@@ -102,6 +102,8 @@ import AutonomyNotifier from './features/presence/AutonomyNotifier'
 import { useOrbBridge } from './features/orb/useOrbBridge'
 import { useHandsFrame } from './features/hands/useHandsFrame'
 import { latestTimeline } from './features/orb/orbView'
+import CallBar from './features/conversation/CallBar'
+import { useWakeWord } from './features/conversation/wake'
 
 const BoardView = lazy(() => import('./features/board/BoardView'))
 const SchedulesView = lazy(() => import('./features/schedules/SchedulesView'))
@@ -501,6 +503,8 @@ function App() {
   // paleta. En Boards es el panel enfocado y **nunca** todos los docks
   // montados; en Normal, la sesión activa.
   const dockTargetSessionId = (view === 'board' ? focusedBoardPane?.sessionId : session.activeSession) || null
+  // «Oye Rinari»: llama a Presencia, o al chat que se está mirando si no la hay.
+  useWakeWord(dockTargetSessionId)
   // Los botones de las vistas solo aparecen con una conversación de verdad:
   // no en la pantalla de inicio, en una conversación nueva sin enviar, en
   // Ajustes ni en las demás pantallas sin sesión (#47).
@@ -1452,6 +1456,9 @@ function App() {
         root={view === 'project' ? projectRoot : activeRecord?.project_root ?? null}
         enabled={session.status?.capabilities.mcp_catalog_v1 === true}
       />
+
+      {/* La llamada de voz en curso, en cualquier vista (idea-conversacion.md). */}
+      <CallBar labelFor={boardLabelFor} />
 
       <CommandPalette
         open={paletteOpen}

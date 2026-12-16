@@ -20,7 +20,10 @@ const VIEW: OrbView = {
 
 describe('assertOrbView', () => {
   it('accepts the view the renderer publishes', () => {
-    expect(assertOrbView(VIEW)).toEqual(VIEW)
+    // Without a call or wake field (an older renderer), the orb offers no call and shows no dot.
+    expect(assertOrbView(VIEW)).toEqual({ ...VIEW, call: 'off', wake: false })
+    expect(assertOrbView({ ...VIEW, call: 'live' }).call).toBe('live')
+    expect(() => assertOrbView({ ...VIEW, call: 'ringing' })).toThrow(/call/)
   })
 
   it('rejects an unknown state, a wrong language or a missing flag', () => {
@@ -48,6 +51,7 @@ describe('assertOrbAction', () => {
     expect(assertOrbAction({ kind: 'stop' })).toEqual({ kind: 'stop' })
     expect(assertOrbAction({ kind: 'open' })).toEqual({ kind: 'open' })
     expect(assertOrbAction({ kind: 'seen' })).toEqual({ kind: 'seen' })
+    expect(assertOrbAction({ kind: 'call' })).toEqual({ kind: 'call' })
     expect(assertOrbAction({ kind: 'approval', id: 'a1', decision: 'allow_once' })).toEqual({ kind: 'approval', id: 'a1', decision: 'allow_once' })
     expect(assertOrbAction({ kind: 'transcribe', id: 't1', audio: 'UklGRg==' })).toEqual({ kind: 'transcribe', id: 't1', audio: 'UklGRg==' })
     const send = assertOrbAction({ kind: 'send', text: 'hola', files: [{ name: 'a.pdf', path: 'C:/a.pdf', mime: 'application/pdf', size: 10, dataUrl: null }] })

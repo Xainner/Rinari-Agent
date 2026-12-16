@@ -4,9 +4,12 @@ const toast = vi.hoisted(() => Object.assign(vi.fn(), { error: vi.fn() }))
 vi.mock('sonner', () => ({ toast }))
 const projectInitStart = vi.hoisted(() => vi.fn(async () => ({ status: 'started', turn_id: 't1', session_id: 's1' })))
 const goalSet = vi.hoisted(() => vi.fn(async (sessionId: string, objective: string) => ({ goal: { session_id: sessionId, objective, state: 'active' } })))
+const contextStatus = vi.hoisted(() => vi.fn())
+const contextSettingsGet = vi.hoisted(() => vi.fn())
+const contextSettingsSet = vi.hoisted(() => vi.fn(async (value: unknown) => value))
 vi.mock('../../services/engine', async (original) => ({
   ...(await original<typeof import('../../services/engine')>()),
-  engineApi: { projectInitStart, goalSet },
+  engineApi: { projectInitStart, goalSet, contextStatus, contextSettingsGet, contextSettingsSet },
 }))
 
 import { runUiCommand, type UiCommandDeps } from './slashUi'
@@ -72,5 +75,43 @@ describe('/goal in a new conversation', () => {
   it('a failed command gives its text back', async () => {
     goalSet.mockRejectedValueOnce(new Error('boom'))
     expect(await runUiCommand('goal', 'ship the menu', deps())).toBe(false)
+  })
+})
+
+describe('/autocompact', () => {
+  const settings = { enabled: true, compact_at_percent: 80, model_id: null, model_windows: {}, compact_at_tokens: null, model_compact_at: { other: 300000 } }
+  beforeEach(() => {
+    toast.mockClear()
+    toast.error.mockClear()
+    contextSettingsSet.mockClear()
+    contextSettingsGet.mockResolvedValue({ ...settings })
+  })
+
+  it('sets the amount for this chat\'s model and says what applies now', async () => {
+    contextStatus
+      .mockResolvedValueOnce({ model_id: 'opus', model_alias: 'claude-opus-5-5', compact_at_tokens: 800000, compact_at_percent: 80, compact_at_source: 'percent' })
+      .mockResolvedValueOnce({ model_id: 'opus', model_alias: 'claude-opus-5-5', compact_at_tokens: 500000, compact_at_percent: 80, compact_at_source: 'model' })
+    expect(await runUiCommand('autocompact', '500k', deps())).toBe(true)
+    expect(contextStatus).toHaveBeenCalledWith({ session_id: 's1' })
+    expect(contextSettingsSet).toHaveBeenCalledWith({ ...settings, model_compact_at: { other: 300000, opus: 500000 } })
+    expect(String(toast.mock.calls.at(-1)?.[0])).toContain('claude-opus-5-5 compacta al llegar a 500k tokens')
+  })
+
+  it('off removes it, and an unreadable amount changes nothing and keeps the text', async () => {
+    contextSettingsGet.mockResolvedValue({ ...settings, model_compact_at: { opus: 500000 } })
+    contextStatus.mockResolvedValue({ model_id: 'opus', model_alias: 'opus', compact_at_tokens: 800000, compact_at_percent: 80, compact_at_source: 'percent' })
+    await runUiCommand('autocompact', 'off', deps())
+    expect(contextSettingsSet).toHaveBeenCalledWith({ ...settings, model_compact_at: {} })
+    contextSettingsSet.mockClear()
+    expect(await runUiCommand('autocompact', 'mucho', deps())).toBe(false)
+    expect(contextSettingsSet).not.toHaveBeenCalled()
+    expect(toast.error).toHaveBeenCalledTimes(1)
+  })
+
+  it('alone it only tells', async () => {
+    contextStatus.mockResolvedValue({ model_id: 'opus', model_alias: 'opus', compact_at_tokens: 800000, compact_at_percent: 80, compact_at_source: 'percent' })
+    await runUiCommand('autocompact', '', deps())
+    expect(contextSettingsSet).not.toHaveBeenCalled()
+    expect(String(toast.mock.calls.at(-1)?.[0])).toContain('80 %')
   })
 })

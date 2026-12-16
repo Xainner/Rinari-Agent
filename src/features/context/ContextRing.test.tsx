@@ -101,3 +101,16 @@ it('reads the limits again a few seconds after the next reset (#27)', () => {
   expect(nextResetDelay([{ resets_at: '2026-10-18T20:00:00Z' }], now)).toBeNull()
   expect(nextResetDelay([{ resets_at: null }], now)).toBeNull()
 })
+
+it('with an amount set for the model, fills toward it and says so (/autocompact)', async () => {
+  const opus = { ...(measured(227400) as object), window_tokens: 1_000_000, compact_at_tokens: 400_000, compact_at_source: 'model' }
+  expect(ringFigures(opus as never)).toMatchObject({ total: 400_000, window: 1_000_000, scale: 'model', near: false })
+  expect(ringFigures({ ...opus, last_request: { input_tokens: 400_000, measurement: 'reported', at: '2026-09-23T00:00:00Z' } } as never)?.near).toBe(true)
+  // An amount above the window, or compaction off, changes nothing.
+  expect(ringFigures({ ...opus, compact_at_tokens: 2_000_000 } as never)?.scale).toBe('window')
+  expect(ringFigures({ ...opus, compaction_enabled: false } as never)?.total).toBe(1_000_000)
+  vi.mocked(engineApi.contextStatus).mockResolvedValue(opus as never)
+  ring()
+  await flush()
+  expect(screen.getByRole('img').getAttribute('aria-label')).toMatch(/^Contexto: 227\.400 de 400\.000 tokens \(57\s%\)$/)
+})

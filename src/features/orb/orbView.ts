@@ -28,7 +28,23 @@ export interface OrbViewInput {
   dictation: boolean
   /** Aviso pasajero: el último envío desde la burbuja falló. */
   notice?: string | null
+  /**
+   * La conversación por voz (idea-conversacion.md): si se puede llamar y, con
+   * una llamada a Presencia, si su voz suena y el último subtítulo.
+   */
+  voice?: OrbVoice
+  /** «Oye Rinari» está escuchando. */
+  wake?: boolean
   t: Translate
+}
+
+export interface OrbVoice {
+  available: boolean
+  /** La llamada en curso es con esta sesión. */
+  sessionId: string | null
+  live: boolean
+  speaking: boolean
+  caption: string | null
 }
 
 const clip = (text: string, max: number): string => {
@@ -115,9 +131,9 @@ function questionOf(timeline: TurnTimeline | null): string | null {
  */
 export function buildOrbView(input: OrbViewInput): OrbView {
   const { presence, t } = input
-  const base = { lang: input.lang, calm: input.calm, dictation: input.dictation, notice: input.notice ?? null }
+  const base = { lang: input.lang, calm: input.calm, dictation: input.dictation, notice: input.notice ?? null, wake: input.wake === true }
   if (!presence.enabled || !presence.sessionId) {
-    return { ...base, presence: false, state: 'idle', pill: null, ask: null, reply: null, busy: false, approval: null, question: null }
+    return { ...base, presence: false, state: 'idle', pill: null, ask: null, reply: null, busy: false, approval: null, question: null, call: 'off' }
   }
   const sessionId = presence.sessionId
   const timeline = latestTimeline(input.timelines, sessionId)
@@ -170,6 +186,21 @@ export function buildOrbView(input: OrbViewInput): OrbView {
     pill = firstLine(reply)
   }
 
+  // Hablando con ella: su voz suena, o escucha mientras no trabaja. Una
+  // aprobación o una pregunta siguen mandando; el trabajo se ve mientras calla.
+  const voice = input.voice
+  const talking = voice?.live === true && voice.sessionId === sessionId
+  if (talking && state !== 'approval') {
+    if (voice.speaking) {
+      state = 'speaking'
+      pill = voice.caption ?? t('orb.pill.speaking')
+    } else if (!busy) {
+      state = 'listening'
+      pill = voice.caption ?? t('orb.pill.listening')
+    }
+  }
+  const call = talking ? 'live' : voice?.available ? 'ready' : 'off'
+
   // Un turno que falló sin respuesta: la burbuja lo dice aunque ya se haya visto.
   const failure = !busy && timeline?.status === 'failed' && !reply
     ? (timeline.error ? `${t('orb.pill.failed')}: ${firstLine(timeline.error)}` : t('orb.pill.failed'))
@@ -186,5 +217,6 @@ export function buildOrbView(input: OrbViewInput): OrbView {
     busy,
     approval,
     question,
+    call,
   }
 }

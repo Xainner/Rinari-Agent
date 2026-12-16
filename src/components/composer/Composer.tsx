@@ -1,4 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent } from 'react'
+import { toast } from 'sonner'
+import { selectOverlayDepth, useOverlayStore } from '../../stores/overlay'
 import { EnvironmentChip } from '../../features/environments/EnvironmentChip'
 import { engineOfSession } from '../../platform/environments'
 import { ComposerStatus } from '../../features/activity/ComposerStatus'
@@ -86,7 +88,7 @@ interface ComposerProps {
   /** `now`: «Enviar ahora» (#31), corta el paso en curso. */
   onSteer?: (text: string, attachments?: AttachmentRef[], now?: boolean) => Promise<boolean>
   /** Tab mientras trabaja: el mensaje espera a que termine el turno. */
-  onQueue?: (text: string) => Promise<boolean>
+  onQueue?: (text: string, files?: AttachmentRef[]) => Promise<boolean>
   models: ModelSummary[]
   /** Catálogo de proveedores para resolver el logo por alias/endpoint. */
   providers?: ProviderSummary[]
@@ -118,6 +120,18 @@ const MODES = ['plan', 'build', 'review'] as const
 
 /** Comandos `/` de interfaz que resuelve el propio compositor. */
 const LOCAL_SLASH = new Set(['help', 'model'])
+/** Plazo del segundo Escape que detiene el turno cuando hay texto escrito. */
+const ESCAPE_AGAIN_MS = 1_500
+
+/**
+ * Escape es antes de lo que esté encima que del turno: un diálogo, la vista
+ * previa de un panel o el panel lateral ampliado se cierran primero.
+ */
+function escapeWantedAbove(from: HTMLElement): boolean {
+  if (selectOverlayDepth(useOverlayStore.getState()) > 0) return true
+  if (document.querySelector('[role="dialog"][aria-modal="true"], [data-testid="pane-peek"]')) return true
+  return Boolean(from.closest('.session-workspace[data-amp]'))
+}
 /** Comandos de interfaz del Engine que el escritorio ya no ofrece: su vista se quitó del panel (0.4.0). */
 const DROPPED_SLASH = new Set(['tasks'])
 
@@ -411,16 +425,18 @@ function Composer({
   const { armSendReset, cancelSendReset } = useComposerHeight(textareaRef, text, draftKey, placement, reducePillMotion)
 
   const canSteer = isStreaming && Boolean(onSteer)
+  /** Cuándo se pulsó el primer Escape con texto escrito (0: ninguno). */
+  const escapeArmedAt = useRef(0)
 
   /**
-   * Mensaje durante el turno: ahora (guiar) o al terminar (cola). Al guiar,
-   * los adjuntos listos van con el texto (#54); a la cola, solo el texto.
+   * Mensaje durante el turno: ahora (guiar) o al terminar (cola). Los adjuntos
+   * listos van con el texto en los dos casos (#54; la cola, auditoría 2026-11 D3).
    */
   async function handleSteer(later: boolean, now = false) {
     const submissionSessionKey = draftKey
     const draft = useComposerStore.getState().getDraft(submissionSessionKey)
     const content = draft.text
-    const files = later ? [] : draft.attachments.filter((item) => item.status !== 'error' && item.status !== 'preparing')
+    const files = draft.attachments.filter((item) => item.status !== 'error' && item.status !== 'preparing')
     if (later ? !onQueue : !onSteer) return
     if ((!content.trim() && files.length === 0) || isSubmitting) return
     armSendReset()
@@ -428,7 +444,7 @@ function Composer({
     textareaRef.current?.focus()
     setIsSubmitting(true)
     try {
-      const delivered = later ? await onQueue!(content.trim()) : (now ? await onSteer!(content.trim(), files, true) : await onSteer!(content.trim(), files))
+      const delivered = later ? await onQueue!(content.trim(), files) : (now ? await onSteer!(content.trim(), files, true) : await onSteer!(content.trim(), files))
       if (!delivered) {
         setTextFor(submissionSessionKey, content)
         cancelSendReset()
@@ -915,6 +931,21 @@ function Composer({
               if (e.key === 'Tab') { e.preventDefault(); completeSlash(slashMatches[slashHighlight] ?? slashMatches[0]); return }
               if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); pickSlash(slashMatches[slashHighlight] ?? slashMatches[0]); return }
               if (e.key === 'Escape') { e.preventDefault(); setText(''); return }
+            }
+            if (e.key === 'Escape' && isStreaming && !e.nativeEvent.isComposing && !e.defaultPrevented && !escapeWantedAbove(e.currentTarget)) {
+              // Escape detiene el turno (auditoría 2026-11 D4). Con texto
+              // escrito, hace falta un segundo Escape seguido: el borrador se
+              // queda donde está.
+              e.preventDefault()
+              const now = Date.now()
+              if (!text.trim() || now - escapeArmedAt.current < ESCAPE_AGAIN_MS) {
+                escapeArmedAt.current = 0
+                onStop()
+              } else {
+                escapeArmedAt.current = now
+                toast(t('composer.escapeAgain'), { id: 'composer-escape-again', duration: ESCAPE_AGAIN_MS })
+              }
+              return
             }
             const sendWithEnter = useUIStore.getState().enterToSend
             const mod = e.ctrlKey || e.metaKey

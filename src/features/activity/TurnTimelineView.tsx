@@ -384,7 +384,7 @@ function ActivityRow({ item, onResolveApproval }: { item: Exclude<TimelineItem, 
             {open && <div className="font-display text-[15px] font-bold tracking-[-0.01em]">{t('approval.heading')}</div>}
             <div className={open ? 'mt-0.5 text-[13px] text-[var(--text-muted)]' : ''} title={item.description}>{copy.title}{copy.tool && <span className="ml-2 font-mono text-[11px] text-[var(--text-subtle)]">{copy.tool}</span>}</div>
           </div>
-          {open ? <span className="approval-badge">{t('approval.waiting')}</span> : <span className="text-[12px] text-[var(--text-muted)]">{status}</span>}
+          {open ? <ApprovalBadge expiresAt={item.expiresAt} /> : <span className="text-[12px] text-[var(--text-muted)]">{status}</span>}
         </div>
         {copy.note && <div className="mt-2 text-[12px] text-[var(--warning)]">{copy.note}</div>}
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-[var(--text-subtle)]">
@@ -415,7 +415,7 @@ function ActivityRow({ item, onResolveApproval }: { item: Exclude<TimelineItem, 
   if (item.type === 'system') return null
   if (item.type === 'verification') return <VerificationRow item={item} active={active} />
   const labels = !active && 'status' in item && item.status === 'running' ? t('activity.interrupted') : item.type === 'context'
-      ? (item.status === 'running' ? t('context.row.compactingAuto') : item.status === 'failed' ? t('context.row.failed') : item.status === 'cancelled' ? t('context.row.cancelled') : item.status === 'skipped' ? compactionSkipped(item, t) : t('context.row.done'))
+      ? (item.status === 'running' ? t('context.row.compactingAuto') : item.status === 'failed' ? t(item.continued ? 'context.row.failedContinued' : 'context.row.failed') : item.status === 'cancelled' ? t('context.row.cancelled') : item.status === 'skipped' ? compactionSkipped(item, t) : t('context.row.done'))
       : ''
   if (!labels) return null
   if (item.type === 'context') return <CompactionRow item={item} active={active} label={labels} />
@@ -443,8 +443,9 @@ function CompactionRow({ item, active, label }: { item: ContextTimelineItem; act
   useEffect(() => { if (running) sawRunning.current = true }, [running])
   const animate = !calm && sawRunning.current && item.status === 'completed'
   const shownAfter = useCountTo(used, after, animate)
-  const stopped = item.status === 'failed' || item.status === 'cancelled'
-  const tone = running ? 'running' : item.status === 'failed' ? 'failed' : item.status === 'cancelled' || item.status === 'skipped' || (!active && item.status === 'running') ? 'warn' : 'done'
+  // Si el turno siguió con todo el historial, no se detuvo: aviso, sin botones.
+  const stopped = (item.status === 'failed' && !item.continued) || item.status === 'cancelled'
+  const tone = running ? 'running' : item.status === 'failed' && !item.continued ? 'failed' : item.continued ? 'warn' : item.status === 'cancelled' || item.status === 'skipped' || (!active && item.status === 'running') ? 'warn' : 'done'
   const text = running
     ? (used !== undefined ? t('context.row.compactingTokens', { tokens: shortTokens(used, lang) }) : item.reason === 'manual' ? t('context.row.compacting') : t('context.row.compactingAuto'))
     : label
@@ -631,6 +632,35 @@ type AgentItem = Extract<TimelineItem, { type: 'agent' }>
  * el final. Nunca mueve la conversación exterior ni otras tarjetas.
  */
 /** El nombre del paso que pedía permiso, como lo dice su tarjeta. */
+/** Los últimos minutos de una aprobación se marcan en aviso. */
+const APPROVAL_WARN_MS = 5 * 60_000
+
+/**
+ * «En espera» y, con la caducidad que manda el Engine, cuánto le queda; los
+ * últimos cinco minutos en aviso (auditoría 2026-11 A7).
+ */
+function ApprovalBadge({ expiresAt }: { expiresAt?: number }) {
+  const { t } = useI18n()
+  const [now, setNow] = useState(() => Date.now())
+  const left = expiresAt === undefined ? null : expiresAt - now
+  const urgent = left !== null && left <= 120_000
+  useEffect(() => {
+    if (expiresAt === undefined) return
+    const timer = window.setInterval(() => setNow(Date.now()), urgent ? 1_000 : 15_000)
+    return () => window.clearInterval(timer)
+  }, [expiresAt, urgent])
+  const label = left === null || left <= 0
+    ? t('approval.waiting')
+    : left < 60_000
+      ? t('approval.expiresInSeconds', { s: Math.ceil(left / 1000) })
+      : t('approval.expiresIn', { m: Math.ceil(left / 60_000) })
+  return (
+    <span className="approval-badge" data-testid="approval-badge" data-warn={left !== null && left > 0 && left <= APPROVAL_WARN_MS ? true : undefined}>
+      {label}
+    </span>
+  )
+}
+
 function approvalStep(copy: ReturnType<typeof approvalCopy>): string {
   return `${copy.title}${copy.tool ? ` (${copy.tool})` : ''}${copy.target ? `: ${copy.target}` : ''}`
 }

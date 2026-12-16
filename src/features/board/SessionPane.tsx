@@ -227,7 +227,7 @@ function LiveSessionPane({
               onImplementPlan={session.implementPlan}
               onStop={session.stop}
               onSteer={steering ? (text, files, now) => commands.steerTo(pane.sessionId, text, files, now) : undefined}
-              onQueue={steering ? (text) => commands.queueTo(pane.sessionId, text) : undefined}
+              onQueue={steering ? (text, files) => commands.queueTo(pane.sessionId, text, files) : undefined}
               onOpenProviders={onOpenProviders}
               models={data.models}
               providers={data.providers}

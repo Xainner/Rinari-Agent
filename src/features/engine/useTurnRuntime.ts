@@ -226,9 +226,9 @@ export function useTurnRuntime(options: { onSessionsChanged: () => void }) {
   }, [dispatch])
 
   /** Tab mientras trabaja: espera a que termine el turno (cola del Engine). */
-  const queueMessage = useCallback(async (sessionId: string, message: string): Promise<boolean> => {
+  const queueMessage = useCallback(async (sessionId: string, message: string, attachments: AttachmentRef[] = []): Promise<boolean> => {
     try {
-      await engineApi.queueAdd(sessionId, message)
+      await engineApi.queueAdd(sessionId, message, attachments)
       toast(translate(useUIStore.getState().lang, 'steer.queued'))
       return true
     } catch (error) {

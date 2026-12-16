@@ -10,7 +10,7 @@ import { ActivityText } from './ActivityText'
 type Translate = ReturnType<typeof useI18n>['t']
 
 /** Lo que Rinari hace ahora mismo, en una línea («Leyendo un archivo…», «Pensando…»). */
-export function liveActionLabel(timeline: TurnTimeline, t: Translate): string {
+export function liveActionLabel(timeline: TurnTimeline, t: Translate, now?: number): string {
   const state = activityState(timeline)
   if (state.kind === 'action') {
     const item = state.item
@@ -29,7 +29,13 @@ export function liveActionLabel(timeline: TurnTimeline, t: Translate): string {
     }
     return t(item.type === 'context' ? 'activity.live.context' : 'activity.live.verification')
   }
-  if (state.kind === 'retrying') return t('activity.live.retrying', { n: state.retry.attempt, total: state.retry.maxAttempts })
+  if (state.kind === 'retrying') {
+    // Con la espera del Engine, la cuenta atrás hasta el reintento (auditoría 2026-11 A3).
+    const left = now !== undefined && state.retry.retryAt !== undefined ? Math.ceil((state.retry.retryAt - now) / 1000) : 0
+    return left > 0
+      ? t('activity.live.retryingIn', { s: left, n: state.retry.attempt, total: state.retry.maxAttempts })
+      : t('activity.live.retrying', { n: state.retry.attempt, total: state.retry.maxAttempts })
+  }
   if (state.kind === 'thinking' && state.input) {
     const parts = (state.input.path ?? '').split(/[\\/]/).filter(Boolean)
     const target = parts.length ? parts.slice(-2).join('/') : state.input.tool
@@ -52,7 +58,7 @@ export function ActivityHeader({ timeline, now, previous = false }: { timeline: 
     label = t(`activity.terminal.${ending}` as I18nKey)
     if (duration !== null) label = t(`activity.terminal.${ending}Duration` as I18nKey, { duration: elapsedLabel(duration) })
     else label += ` · ${t('activity.durationUnknown')}`
-  } else label = liveActionLabel(timeline, t)
+  } else label = liveActionLabel(timeline, t, now)
   return <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
     {active && <span className="w-full tabular-nums">{duration === null ? t('activity.inProgressUnknown') : t('activity.inProgress', { duration: elapsedLabel(duration) })}</span>}
     {active && <LoaderCircle size={13} aria-hidden="true" className="shrink-0 animate-spin motion-reduce:animate-none" />}

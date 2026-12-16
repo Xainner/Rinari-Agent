@@ -249,7 +249,7 @@ export const COMMAND_MAP: Record<string, CommandTranslation> = {
   "pty_write": {"method":"pty.write","params":[{"key":"pty_id","from":"pty_id","optional":false},{"key":"data","from":"data","optional":false},{"key":"raw","from":"raw","optional":true}]},
   "question_list": {"method":"question.list","params":[{"key":"session_id","from":"session_id","optional":false}]},
   "question_resolve": {"method":"question.resolve","params":[{"key":"session_id","from":"session_id","optional":false},{"key":"request_id","from":"request_id","optional":false},{"key":"status","from":"status","optional":false},{"key":"answers","from":"answers","optional":false}]},
-  "queue_add": {"method":"session.queue.add","params":[{"key":"session_id","from":"session_id","optional":false},{"key":"message","from":"message","optional":false}]},
+  "queue_add": {"method":"session.queue.add","params":[{"key":"session_id","from":"session_id","optional":false},{"key":"message","from":"message","optional":false},{"key":"attachments","from":"attachments","optional":true}]},
   "queue_clear": {"method":"session.queue.clear","params":[{"key":"session_id","from":"session_id","optional":false}]},
   "queue_list": {"method":"session.queue.list","params":[{"key":"session_id","from":"session_id","optional":false}]},
   "queue_resume": {"method":"session.queue.resume","params":[{"key":"session_id","from":"session_id","optional":false}]},

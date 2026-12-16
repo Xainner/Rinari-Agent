@@ -69,7 +69,7 @@ interface ChatViewProps {
   onStop: () => void
   /** El Engine anuncia `turn_steering_v1`: escribir mientras trabaja la guía. */
   onSteer?: (text: string, attachments?: AttachmentRef[], now?: boolean) => Promise<boolean>
-  onQueue?: (text: string) => Promise<boolean>
+  onQueue?: (text: string, files?: AttachmentRef[]) => Promise<boolean>
   /** Mensajes que esperan al final del turno, sobre el compositor. */
   queue?: ReactNode
   /** Quién responde en esta conversación, si no es Rinari (un agente de la Agency). */

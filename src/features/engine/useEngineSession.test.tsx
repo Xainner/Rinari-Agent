@@ -321,6 +321,29 @@ describe('new conversations are drafts until their first message', () => {
     expect(hook.result.current.activeSession).toBe('ses_new')
   })
 
+  it('a turn whose start answered late is kept, not handed back as a draft (audit 2026-11 A8)', async () => {
+    const hook = await mount([session('s1')])
+    const base = vi.mocked(invoke).getMockImplementation() as (command: string, args?: unknown) => Promise<unknown>
+    let running = true
+    vi.mocked(invoke).mockImplementation(async (command: string, args?: unknown) => {
+      if (command === 'turn_start') {
+        calls.push([command, args as Record<string, unknown>])
+        throw { code: 'ENGINE_TIMEOUT', message: 'session.turn.start timed out' }
+      }
+      if (command === 'session_list') return { sessions: [session('s1', { running })] }
+      return base(command, args)
+    })
+    let ok = false
+    await act(async () => { ok = await hook.result.current.sendTo('s1', 'empezó tarde') })
+    expect(ok).toBe(true)
+    // Nothing started: the draft comes back as before.
+    running = false
+    await act(async () => { await hook.result.current.cancelTurnFor?.('s1') })
+    let again = true
+    await act(async () => { again = await hook.result.current.sendTo('s1', 'esta no empezó') })
+    expect(again).toBe(false)
+  })
+
   it('adding files to a draft prepares nothing and creates nothing', async () => {
     const hook = await mount([session('s1')])
     act(() => hook.result.current.openDraft())

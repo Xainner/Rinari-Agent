@@ -41,7 +41,7 @@ import { PROTOCOL_NAME, type EnvironmentIdentity, type Hello } from '../shared/p
 import { registerIpc, type HostServices } from './ipc/register'
 import { SenderRegistry, originOf } from './ipc/validateSender'
 import { canPush } from './ipc/pushGuard'
-import { QuitCoordinator, confirmsQuit } from './lifecycle/QuitCoordinator'
+import { QuitCoordinator, confirmsQuit, quitQuestion } from './lifecycle/QuitCoordinator'
 import { defaultMigrationDirectory, MigrationService } from './migration/MigrationService'
 import { createBackground, HIDDEN_START_ARG, type Background } from './native/background'
 import { HandoffQueue, openRequestFromData, parseOpenRequest } from './native/handoff'
@@ -1479,11 +1479,22 @@ function rinariHome(): string {
  *
  * Una sola autoridad para el botón X, el menú Salir, `Cmd+Q`/`Alt+F4` y
  * `app.quit()`: todas detienen el Engine de forma coordinada antes de
- * terminar. Cerrar no pregunta (`confirmsQuit`); solo aplicar una
- * actualización lo hace, **antes** de detener nada, y cancelarla no toca el
- * Engine. Antes había dos rutas y la de `before-quit` cerraba el Engine antes
- * del diálogo.
+ * terminar. Cerrar solo pregunta con turnos en curso (con «Seguir en la
+ * bandeja» si fue la X) o al aplicar una actualización, **antes** de detener
+ * nada, y cancelar no toca el Engine. Antes había dos rutas y la de
+ * `before-quit` cerraba el Engine antes del diálogo.
  */
+/** Los turnos que corren ahora en el Engine local; ante cualquier duda, ninguno. */
+async function activeTurnCount(): Promise<number> {
+  if (engine.status().state !== 'ready') return 0
+  try {
+    const result = (await engine.request('runtime.snapshot.get', {}, 3_000)) as { snapshot?: { active_turns?: unknown[] } } | null
+    return Array.isArray(result?.snapshot?.active_turns) ? result.snapshot.active_turns.length : 0
+  } catch {
+    return 0
+  }
+}
+
 /**
  * Al salir del todo se detiene lo que el modelo dejó corriendo (#90),
  * salvo lo que pidió mantener (`persist`): eso se pregunta, una vez, con la
@@ -1523,9 +1534,34 @@ async function askAboutPersistentProcesses(): Promise<void> {
 
 const quitCoordinator = new QuitCoordinator({
   shouldConfirm: (reason) => confirmsQuit(reason, engine.status().state === 'ready'),
-  async confirm() {
+  async confirm(reason) {
     const target = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
     const text = currentHostText()
+    const turns = reason === 'update' ? 0 : await activeTurnCount()
+    const question = quitQuestion(reason, turns)
+    if (question === null) return true
+    if (question === 'turns') {
+      // Salir corta los turnos en curso (auditoría 2026-11 D5). Desde la X se
+      // ofrece seguir en la bandeja, que deja la bandeja encendida.
+      const toTray = reason === 'window-close'
+      const buttons = toTray ? [text.quitTurnsTray, text.quitTurnsQuit, text.updateCancel] : [text.quitTurnsQuit, text.updateCancel]
+      const turnsOptions = {
+        type: 'question' as const,
+        buttons,
+        defaultId: 0,
+        cancelId: buttons.length - 1,
+        message: (turns === 1 ? text.quitTurnsQuestionOne : text.quitTurnsQuestion).replace('{n}', String(turns)),
+        detail: toTray ? text.quitTurnsDetailTray : text.quitTurnsDetail,
+      }
+      const { response } = target ? await dialog.showMessageBox(target, turnsOptions) : await dialog.showMessageBox(turnsOptions)
+      if (toTray && response === 0) {
+        background?.update({ backgroundMode: true })
+        target?.hide()
+        notifications.send({ title: text.trayNoticeTitle, body: text.trayNoticeBody })
+        return false
+      }
+      return response === (toTray ? 1 : 0)
+    }
     const options = {
       type: 'question' as const,
       buttons: [text.updateRestart, text.updateCancel],

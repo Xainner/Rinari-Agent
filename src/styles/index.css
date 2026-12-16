@@ -1942,7 +1942,9 @@ html[data-motion='reduced'] .turn-rail[data-live='true']::after { display: none;
 .approval-card { position: relative; border-radius: var(--r-lg); padding: 16px 18px; background: linear-gradient(180deg, rgb(43 32 64 / 0.72), rgb(23 17 38 / 0.88)); border: 1px solid rgb(246 197 109 / 0.38); box-shadow: 0 0 0 4px rgb(246 197 109 / 0.05), 0 24px 60px -30px rgb(246 197 109 / 0.35); animation: rinari-rise var(--dur-slow) var(--ease-out) both; }
 .approval-card[data-state='settled'] { border-color: var(--line-2); box-shadow: none; background: rgb(16 12 27 / 0.62); padding: 10px 14px; }
 .approval-icon { display: grid; width: 34px; height: 34px; flex-shrink: 0; place-items: center; border-radius: 10px; color: var(--warning); background: rgb(246 197 109 / 0.12); border: 1px solid rgb(246 197 109 / 0.35); }
-.approval-badge { margin-left: auto; border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 600; color: var(--warning); border: 1px solid rgb(246 197 109 / 0.4); background: rgb(246 197 109 / 0.08); }
+.approval-badge { margin-left: auto; border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 600; color: var(--warning); border: 1px solid rgb(246 197 109 / 0.4); background: rgb(246 197 109 / 0.08); font-variant-numeric: tabular-nums; }
+/* Los últimos minutos antes de caducar: más presente, sin parpadear. */
+.approval-badge[data-warn] { color: var(--danger); border-color: rgb(255 120 120 / 0.45); background: rgb(255 120 120 / 0.1); }
 
 /* Terminal dentro de la conversación. */
 .term-card { overflow: hidden; border-radius: var(--r-md); border: 1px solid var(--line-2); background: #07060c; }

@@ -34,6 +34,8 @@ export interface PendingApproval {
   risk: string
   description: string
   status?: 'pending' | 'resolving' | 'expired'
+  /** Cuándo caduca, en ms, si el Engine lo dijo (auditoría 2026-11 A7). */
+  expires_at?: number
 }
 
 export interface TurnStopReason {

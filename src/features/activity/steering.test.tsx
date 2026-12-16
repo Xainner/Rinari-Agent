@@ -90,7 +90,7 @@ describe('editing or withdrawing an unread message (#54)', () => {
 })
 
 describe('composer while Rinari works', () => {
-  const renderComposer = (props: { onSteer?: (text: string, files?: import('../../types').AttachmentRef[]) => Promise<boolean>; onQueue?: (text: string) => Promise<boolean> }) =>
+  const renderComposer = (props: { onSteer?: (text: string, files?: import('../../types').AttachmentRef[]) => Promise<boolean>; onQueue?: (text: string, files?: import('../../types').AttachmentRef[]) => Promise<boolean>; onStop?: () => void }) =>
     render(<I18nProvider lang="es"><Composer placement="bottom" sessionId="s1" onSend={vi.fn()} isStreaming onStop={vi.fn()} {...props} models={[]} activeAlias="" onUseModel={vi.fn()} onDiscoverModels={vi.fn()} onOpenProviders={vi.fn()} sessionMode="build" onModeChange={vi.fn()} reasoningEffort="off" onReasoningChange={vi.fn()} permissionProfile="workspace" effectivePermissionProfile="workspace" permissionProfilesV2 onPermissionChange={vi.fn()} onSearchFiles={async () => ({ root: '/', files: [] })} /></I18nProvider>)
 
   it('Enter steers the running turn and Tab leaves it for later', async () => {
@@ -107,7 +107,46 @@ describe('composer while Rinari works', () => {
     expect(screen.getByRole('button', { name: 'Detener generación' })).toBeTruthy()
     fireEvent.change(box, { target: { value: 'luego los tests' } })
     fireEvent.keyDown(box, { key: 'Tab' })
-    await vi.waitFor(() => expect(onQueue).toHaveBeenCalledWith('luego los tests'))
+    await vi.waitFor(() => expect(onQueue).toHaveBeenCalledWith('luego los tests', []))
+  })
+
+  it('a message left for later takes its ready files along too (audit 2026-11 D3)', async () => {
+    const onQueue = vi.fn(async () => true)
+    useComposerStore.getState().addAttachmentFor('s1', { id: 'att_q', path: 'C:/notes/n.txt', name: 'n.txt', source: 'native', kind: 'text', status: 'ready' })
+    renderComposer({ onSteer: vi.fn(async () => true), onQueue })
+    const box = screen.getByRole('textbox', { name: /mensaje/i })
+    fireEvent.change(box, { target: { value: 'después lee esto' } })
+    fireEvent.keyDown(box, { key: 'Tab' })
+    await vi.waitFor(() => expect(onQueue).toHaveBeenCalledWith('después lee esto', [expect.objectContaining({ id: 'att_q' })]))
+    await vi.waitFor(() => expect(useComposerStore.getState().getDraft('s1').attachments).toHaveLength(0))
+  })
+
+  it('Escape stops the turn; with text written it takes a second Escape and keeps the text (audit 2026-11 D4)', () => {
+    const onStop = vi.fn()
+    renderComposer({ onStop })
+    const box = screen.getByRole('textbox', { name: /mensaje/i })
+    fireEvent.keyDown(box, { key: 'Escape' })
+    expect(onStop).toHaveBeenCalledTimes(1)
+    fireEvent.change(box, { target: { value: 'a medio escribir' } })
+    fireEvent.keyDown(box, { key: 'Escape' })
+    expect(onStop).toHaveBeenCalledTimes(1)
+    fireEvent.keyDown(box, { key: 'Escape' })
+    expect(onStop).toHaveBeenCalledTimes(2)
+    expect(useComposerStore.getState().getDraft('s1').text).toBe('a medio escribir')
+  })
+
+  it('Escape closes what is on top first: with a panel preview open it does not stop the turn', () => {
+    const onStop = vi.fn()
+    renderComposer({ onStop })
+    const peek = document.createElement('div')
+    peek.setAttribute('data-testid', 'pane-peek')
+    document.body.appendChild(peek)
+    try {
+      fireEvent.keyDown(screen.getByRole('textbox', { name: /mensaje/i }), { key: 'Escape' })
+      expect(onStop).not.toHaveBeenCalled()
+    } finally {
+      peek.remove()
+    }
   })
 
   it('Ctrl+Enter sends it now, cutting the current step (#31)', async () => {

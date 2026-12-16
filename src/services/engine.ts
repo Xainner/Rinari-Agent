@@ -2356,10 +2356,12 @@ export const engineApi = {
     platform().command<{ context: SessionContext }>("context_get", { reference }),
   usageGet: (reference?: string) =>
     platform().command<{ usage: SessionUsage }>("usage_get", { reference: reference ?? null }),
-  queueAdd: (session_id: string, message: string) =>
+  /** A la cola, con sus archivos (auditoría 2026-11 D3): el turno que la cola arranca los lleva. */
+  queueAdd: (session_id: string, message: string, attachments: Array<AttachmentInput | AttachmentRef> = []) =>
     platform().command<{ session_id: string; position: number; pending: number }>("queue_add", {
       session_id,
       message,
+      ...(attachments.length > 0 ? { attachments: attachmentInputs(attachments) } : {}),
     }),
   /**
    * Mensaje para el turno en curso: Rinari lo lee al terminar el paso actual,

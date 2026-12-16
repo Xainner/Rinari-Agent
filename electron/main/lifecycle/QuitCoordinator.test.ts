@@ -5,7 +5,7 @@
 // con el turno ya interrumpido.
 import { describe, expect, it, vi } from 'vitest'
 
-import { QuitCoordinator, confirmsQuit, type QuitDeps } from './QuitCoordinator'
+import { QuitCoordinator, confirmsQuit, quitQuestion, type QuitDeps } from './QuitCoordinator'
 
 function coordinator(overrides: Partial<QuitDeps> = {}) {
   const calls = {
@@ -214,12 +214,25 @@ describe('no hay bucle entre cerrar y salir', () => {
   })
 })
 
-// Cerrar ya es la decisión de salir: solo un reinicio para actualizar pregunta.
+// Cerrar ya es la decisión de salir: pregunta un reinicio para actualizar, o
+// salir con turnos en curso (auditoría 2026-11 D5).
 describe('confirmsQuit', () => {
-  it('no pregunta al cerrar la ventana, salir o cerrar la última ventana', () => {
-    for (const reason of ['window-close', 'app', 'menu', 'window-all-closed', 'parity'] as const) {
+  it('sin Engine, o al cerrar la última ventana o la sonda, nunca pregunta', () => {
+    for (const reason of ['window-all-closed', 'parity'] as const) {
       expect(confirmsQuit(reason, true)).toBe(false)
     }
+    for (const reason of ['window-close', 'app', 'menu', 'tray', 'update'] as const) {
+      expect(confirmsQuit(reason, false)).toBe(false)
+    }
+  })
+
+  it('al cerrar o salir con el Engine en marcha mira los turnos: sin turnos no pregunta', () => {
+    for (const reason of ['window-close', 'app', 'menu', 'tray'] as const) {
+      expect(confirmsQuit(reason, true)).toBe(true)
+      expect(quitQuestion(reason, 0)).toBeNull()
+      expect(quitQuestion(reason, 2)).toBe('turns')
+    }
+    expect(quitQuestion('update', 0)).toBe('update')
   })
 
   it('pregunta antes de reiniciar para actualizar con el Engine en marcha', () => {
@@ -227,15 +240,33 @@ describe('confirmsQuit', () => {
     expect(confirmsQuit('update', false)).toBe(false)
   })
 
-  it('al cerrar sin preguntar detiene el Engine antes de terminar', async () => {
+  it('al cerrar sin turnos no muestra ningún diálogo y detiene el Engine antes de terminar', async () => {
     const order: string[] = []
     const quit = new QuitCoordinator({
       shouldConfirm: (reason) => confirmsQuit(reason, true),
-      confirm: async () => { order.push('confirm'); return true },
+      // Como en main: la pregunta depende de los turnos que haya.
+      confirm: async (reason) => { if (quitQuestion(reason, 0)) order.push('dialog'); return true },
       shutdown: async () => { order.push('shutdown') },
       commit: () => { order.push('commit') },
     })
     await expect(quit.requestQuit('window-close')).resolves.toBe(true)
     expect(order).toEqual(['shutdown', 'commit'])
+  })
+
+  it('con turnos en curso pregunta antes de detener nada, y cancelar no toca el Engine', async () => {
+    const order: string[] = []
+    let answer = false
+    const quit = new QuitCoordinator({
+      shouldConfirm: (reason) => confirmsQuit(reason, true),
+      confirm: async (reason) => { if (quitQuestion(reason, 2)) order.push('dialog'); return answer },
+      shutdown: async () => { order.push('shutdown') },
+      commit: () => { order.push('commit') },
+    })
+    await expect(quit.requestQuit('window-close')).resolves.toBe(false)
+    expect(order).toEqual(['dialog'])
+    expect(quit.current).toBe('idle')
+    answer = true
+    await expect(quit.requestQuit('menu')).resolves.toBe(true)
+    expect(order).toEqual(['dialog', 'dialog', 'shutdown', 'commit'])
   })
 })

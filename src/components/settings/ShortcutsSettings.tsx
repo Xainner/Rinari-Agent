@@ -68,8 +68,13 @@ export default function ShortcutsSettings() {
           <span className="min-w-0 flex-1 text-sm text-[var(--text)]">{t('settings.shortcuts.goToPane')}</span>
           <span className="min-w-24 rounded-lg px-2.5 py-1.5 text-center font-mono text-xs text-[var(--text-subtle)]">Ctrl+1…9</span>
         </div>
+        {/* Fijo: Escape detiene el turno desde el composer (auditoría 2026-11 D4). */}
+        <div className="mt-2 flex min-h-11 items-center gap-4 rounded-xl border border-[var(--border)] px-3" data-testid="shortcut-stop-turn" title={t('settings.shortcuts.escNote')}>
+          <span className="min-w-0 flex-1 text-sm text-[var(--text)]">{t('settings.shortcuts.stopTurn')}</span>
+          <span className="min-w-24 rounded-lg px-2.5 py-1.5 text-center font-mono text-xs text-[var(--text-subtle)]">Esc</span>
+        </div>
         <div className="mt-3 flex items-center justify-between gap-3">
-          <p className="text-xs text-[var(--text-subtle)]">{t('settings.shortcuts.howTo')} {t('settings.shortcuts.closeContext')}</p>
+          <p className="text-xs text-[var(--text-subtle)]">{t('settings.shortcuts.howTo')} {t('settings.shortcuts.closeContext')} {t('settings.shortcuts.escNote')}</p>
           <button type="button" onClick={resetShortcutBindings} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
             <RotateCcw size={13} /> {t('settings.shortcuts.reset')}
           </button>

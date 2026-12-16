@@ -92,6 +92,13 @@ function busyCopy(current: Set<string>, sessionId: string, busy: boolean): Set<s
   return next
 }
 
+/** Una fecha ISO del Engine en ms, o nada si no viene o no se entiende. */
+function expiryOf(value: unknown): number | undefined {
+  if (typeof value !== 'string' || !value) return undefined
+  const parsed = Date.parse(value)
+  return Number.isFinite(parsed) ? parsed : undefined
+}
+
 function defaultTimeline(turnId: string, sessionId: string, now: number): TurnTimeline {
   return {
     turnId,
@@ -380,6 +387,7 @@ function mergeEventItem(
           attempt: number(payload.attempt) ?? 2,
           maxAttempts: number(payload.max_attempts) ?? 3,
           reason: text(payload.reason),
+          ...((number(payload.delay_s) ?? 0) > 0 ? { retryAt: occurredAt + (number(payload.delay_s) ?? 0) * 1000 } : {}),
         },
       }
     }
@@ -553,6 +561,7 @@ function mergeEventItem(
       ruleId: text(payload.rule_id) || prior?.ruleId,
       reusable: typeof payload.reusable === 'boolean' ? payload.reusable : prior?.reusable,
       grantScope: payload.grant_scope === 'project' || payload.grant_scope === 'chats' ? payload.grant_scope : prior?.grantScope,
+      expiresAt: expiryOf(payload.expires_at) ?? prior?.expiresAt,
     }
   }
   if (event.startsWith('turn.changes.')) {
@@ -624,6 +633,7 @@ function mergeEventItem(
       error: text(payload.error) || undefined,
       reason: text(payload.reason) || undefined,
       skipReason: text(payload.skip_reason) || undefined,
+      ...(payload.continued === true ? { continued: true } : {}),
       contextDetails: { window: payload.window_tokens, source: payload.window_source, used: payload.used_tokens, after: payload.after_tokens, accounting: payload.usage_source, checks: payload.checks, duration: payload.duration_ms, dropped: payload.dropped_messages, messages: payload.history_messages, history: payload.history_tokens },
       activitySeq,
       occurredAt,
@@ -925,6 +935,7 @@ export function turnTimelineReducer(state: TurnTimelineState, action: TimelineAc
         risk: text(card.risk) || 'medium',
         description: text(card.description),
         status: 'pending',
+        ...(expiryOf(card.expires_at) !== undefined ? { expires_at: expiryOf(card.expires_at) } : {}),
       })
     }
     return added.length === 0 ? state : { ...state, approvals: [...state.approvals, ...added] }
@@ -1052,6 +1063,7 @@ export function turnTimelineReducer(state: TurnTimelineState, action: TimelineAc
           risk: text(payload.risk) || 'medium',
           description: text(payload.description),
           status: 'pending',
+          ...(expiryOf(payload.expires_at) !== undefined ? { expires_at: expiryOf(payload.expires_at) } : {}),
         },
       ]
     : event === 'approval.resolved' || event === 'approval.expired'

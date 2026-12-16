@@ -60,8 +60,11 @@ function TurnMeta({ timeline, user, actions, emphasis, durationInHeader = false,
   const [saving, setSaving] = useState(false)
   if (!outcome) return null
   // Un límite de seguridad o un bucle cortado no es un fallo: el trabajo sigue
-  // donde quedó con un mensaje nuevo, sin volver a escribir la petición.
-  const canContinue = outcome === 'stopped' && timeline.stopReason?.recoverable === true && Boolean(sessionId && commands)
+  // donde quedó con un mensaje nuevo, sin volver a escribir la petición. Un
+  // fallo que conservó el historial (el proveedor, la red, un Engine que se
+  // cayó) sigue igual, con un clic (auditoría 2026-11 A2): con el modelo que
+  // tenga la conversación ahora, si se cambió después del fallo.
+  const canContinue = continuable(outcome, timeline) && Boolean(sessionId && commands)
   const continueWork = async () => {
     if (!sessionId || !commands || continuing) return
     setContinuing(true)
@@ -155,6 +158,13 @@ function TurnMeta({ timeline, user, actions, emphasis, durationInHeader = false,
 }
 
 export default memo(TurnMeta)
+
+/** Si el turno puede seguir con «Continuar»: un corte recuperable o un fallo que conservó el historial. */
+export function continuable(outcome: ReturnType<typeof terminalOutcomeOf>, timeline: TurnTimeline): boolean {
+  if (outcome === 'stopped') return timeline.stopReason?.recoverable === true
+  if (outcome === 'failed') return timeline.errorDetails?.history_preserved === true || timeline.errorDetails?.recoverable === true
+  return false
+}
 
 const BUDGET_KINDS = ['model-calls', 'tool-calls', 'wall-time']
 const LOOP_KINDS = ['same-tool-args', 'two-action-oscillation', 'repeated-rewrites', 'same-error', 'repeated-denied-approval', 'duplicated-subagent-work', 'stagnation']

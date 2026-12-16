@@ -134,9 +134,11 @@ diseño, en su sección de arte.
   con `requestAnimationFrame` (como `dock-pill-resize` y `boards-fold` en
   `ui-tour`). Las pruebas que miden tamaños o geometría esperan antes a que
   acaben las animaciones finitas.
-- Antes de subir: los escenarios tocados varias veces, también con la máquina
-  cargada y con `RINARI_UI_REDUCED_MOTION=1` (el CI corre con movimiento
-  reducido), y la batería completa `npm run ui:e2e -- --all`.
+- El CI de un PR no corre `ui-e2e`: corre entero en cada push a `main`, a
+  mano o con la etiqueta `ci:full`. La batería completa `npm run ui:e2e --
+  --all` se pasa en local una vez al final de una entrega, con todo junto: los
+  escenarios tocados varias veces, también con la máquina cargada y con
+  `RINARI_UI_REDUCED_MOTION=1` (el CI corre con movimiento reducido).
 - Mientras el CI de un PR está en curso, los cambios nuevos se dejan en
   commits locales y se suben cuando termina, para no reiniciarlo.
 - Los PR se fusionan con el CI en verde y solo con la autorización del dueño.

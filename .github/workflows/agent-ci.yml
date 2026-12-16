@@ -133,8 +133,8 @@ jobs:
 
   # Pruebas nativas de interfaz (tests/ui): la app construida con el Engine
   # fijado, perfil y home temporales, sin llavero ni red, y un modelo falso en
-  # loopback. En Windows, donde corre el producto y se escribieron. Solo si el
-  # cambio puede romperlas (scripts/ci-scope.mjs).
+  # loopback. En Windows, donde corre el producto y se escribieron. No corren en
+  # un PR: en push a main, workflow_dispatch y con `ci:full` (scripts/ci-scope.mjs).
   ui-e2e:
     needs: changes
     if: needs.changes.outputs.ui == 'true'

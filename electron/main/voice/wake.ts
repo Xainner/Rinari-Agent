@@ -26,13 +26,19 @@ export interface WakeDeps {
 
 /** Dos frases seguidas no son dos llamadas. */
 const COOLDOWN_MS = 2000
+/**
+ * Bloques que esperan mientras el detector puntúa uno: el micrófono los da en
+ * ráfagas (128 ms traen dos). Más que esto (640 ms) es un detector atrasado.
+ */
+const QUEUE_MAX = 8
 
 /**
  * El detector local de «Oye Rinari» (idea-conversacion.md §6). Corre en un
  * proceso aparte para que un fallo del runtime de ONNX no tumbe la app; el
- * audio no sale del equipo. Un bloque a la vez: si el detector va atrasado,
- * los bloques que llegan mientras tanto se descartan y el siguiente le avisa
- * del salto.
+ * audio no sale del equipo. Un bloque a la vez, en orden: los que llegan
+ * mientras puntúa esperan en una cola corta. Solo si la cola se llena (el
+ * detector va atrasado) se descartan, y el siguiente le avisa del salto para
+ * que no junte audio que no es seguido.
  */
 export function createWakeDetector(deps: WakeDeps) {
   const now = deps.now ?? (() => Date.now())
@@ -40,6 +46,7 @@ export function createWakeDetector(deps: WakeDeps) {
   let ready = false
   let inFlight = false
   let skipped = false
+  let queue: ArrayBuffer[] = []
   let lastWake = -Infinity
   let paused = false
 
@@ -49,6 +56,7 @@ export function createWakeDetector(deps: WakeDeps) {
     ready = false
     inFlight = false
     skipped = false
+    queue = []
     if (previous) {
       previous.kill()
       deps.throttle(true)
@@ -84,6 +92,8 @@ export function createWakeDetector(deps: WakeDeps) {
           lastWake = now()
           deps.emit({ type: 'wake', score: data.score })
         }
+        const next = queue.shift()
+        if (next) send(next)
       } else if (data.type === 'error') {
         stop()
         deps.emit({ type: 'error', message: data.message })
@@ -97,17 +107,26 @@ export function createWakeDetector(deps: WakeDeps) {
     worker.postMessage({ type: 'init', threshold, directory: deps.modelDirectory })
   }
 
+  function send(buffer: ArrayBuffer): void {
+    if (!child) return
+    inFlight = true
+    child.postMessage({ type: 'frame', pcm: buffer, reset: skipped })
+    skipped = false
+  }
+
   function frame(pcm: unknown): void {
     if (!child || !ready) return
     const buffer = toArrayBuffer(pcm)
     if (!buffer || buffer.byteLength !== WAKE_FRAME_BYTES) return
-    if (inFlight) {
-      skipped = true
+    if (!inFlight) {
+      send(buffer)
       return
     }
-    inFlight = true
-    child.postMessage({ type: 'frame', pcm: buffer, reset: skipped })
-    skipped = false
+    queue.push(buffer)
+    if (queue.length > QUEUE_MAX) {
+      queue = []
+      skipped = true
+    }
   }
 
   return {

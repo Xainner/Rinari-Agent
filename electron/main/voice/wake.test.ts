@@ -41,14 +41,28 @@ describe('Oye Rinari in main', () => {
     expect(child.posted).toHaveLength(1) // not ready yet
     child.say({ type: 'ready' })
     expect(events).toEqual([{ type: 'ready' }])
+    // The microphone gives two blocks at once: the second waits its turn, in order.
     detector.frame(frame())
-    detector.frame(frame()) // busy: skipped, and the next one says so
+    detector.frame(frame())
     expect(child.posted).toHaveLength(2)
     child.say({ type: 'frame', wake: false, score: 0.1 })
-    detector.frame(frame())
-    expect(child.posted[2]).toMatchObject({ type: 'frame', reset: true })
+    expect(child.posted).toHaveLength(3)
+    expect(child.posted[2]).toMatchObject({ type: 'frame', reset: false })
     child.say({ type: 'frame', wake: true, score: 0.999 })
     expect(events.at(-1)).toEqual({ type: 'wake', score: 0.999 })
+  })
+
+  it('only a detector that falls far behind drops audio, and then starts clean', () => {
+    const { detector, children } = setup()
+    detector.start(0.9)
+    const child = children[0]
+    child.say({ type: 'ready' })
+    detector.frame(frame()) // in flight
+    for (let i = 0; i < 9; i++) detector.frame(frame()) // one more than the queue holds
+    child.say({ type: 'frame', wake: false, score: 0 })
+    expect(child.posted).toHaveLength(2) // the queue was dropped: nothing waiting
+    detector.frame(frame())
+    expect(child.posted[2]).toMatchObject({ type: 'frame', reset: true })
   })
 
   it('does not call twice for one phrase, and refuses blocks of the wrong size or a bad threshold', () => {

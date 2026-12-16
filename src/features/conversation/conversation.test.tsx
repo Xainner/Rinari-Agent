@@ -14,7 +14,7 @@ import { sceneFromOrb } from '../presence/scene'
 import { useConversationAvailability } from './availability'
 import CallBar from './CallBar'
 import CallButton from './CallButton'
-import { callController, liveCaption, useCallStore } from './call'
+import { callController, failureText, liveCaption, useCallStore } from './call'
 import ConversationSettings from './ConversationSettings'
 
 const SETTINGS: VoiceSettings = {
@@ -36,7 +36,7 @@ const MODELS = [
 
 const call = (state: VoiceCall['state'], extra: Partial<VoiceCall> = {}): VoiceCall => ({
   id: 'voice_1', session_id: 'ses_a', state, layer: 'gpt-live', model: 'gpt-live-1.1', voice: 'marin',
-  provider_id: 'prv_1', brain_model_id: null, created_at: '', updated_at: '', ended_at: null, detail: null,
+  provider_id: 'prv_1', brain_model_id: null, created_at: '', updated_at: '', ended_at: null, detail: null, reason: null,
   usage: {}, cost_usd: null, ...extra,
 })
 const fragment = (seq: number, speaker: VoiceFragment['speaker'], text: string): VoiceFragment => ({
@@ -302,6 +302,18 @@ describe('Una llamada de punta a punta (audio falso)', () => {
     await callController.start('ses_a')
     expect(useCallStore.getState().phase).toBe('error')
     expect(useCallStore.getState().error?.text).toContain('Enciéndela en Ajustes')
+  })
+})
+
+describe('Por qué se cortó', () => {
+  it('el motivo del Engine se dice en el idioma de la app; uno nuevo queda con su frase', () => {
+    expect(failureText({ reason: 'unreachable', detail: 'The voice service could not be reached.' })).toBe(
+      'No se pudo llegar a la capa de voz. Revisa tu conexión a internet y vuelve a llamar.',
+    )
+    useUIStore.setState({ lang: 'en' })
+    expect(failureText({ reason: 'rejected', detail: 'The voice service rejected the request (HTTP 401).' })).toContain('refused the call')
+    expect(failureText({ reason: 'brand-new', detail: 'Something new.' })).toBe('Something new.')
+    expect(failureText({ reason: null, detail: null })).toBeUndefined()
   })
 })
 

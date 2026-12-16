@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { platform, type Unsubscribe } from '../../platform'
+import { hasTranslation, translate } from '../../i18n'
 import { commandMessage } from '../../services/engine'
 import { useUIStore } from '../../stores/ui'
 import type { VoiceCall, VoiceFragment } from '../../types/protocol.generated'
@@ -203,7 +204,8 @@ export class CallController {
       useCallStore.setState({ call, costUsd: call.cost_usd ?? state.costUsd })
       if (ENDED_STATES.has(call.state)) {
         const failed = call.state !== 'closed'
-        void this.stop(failed ? { text: call.detail ?? undefined, key: call.detail ? undefined : 'conversation.error.connection' } : undefined, false)
+        const text = failureText(call)
+        void this.stop(failed ? { text, key: text ? undefined : 'conversation.error.connection' } : undefined, false)
       }
     } else if (event === 'voice.usage.updated' && payload.call_id === callId && typeof payload.cost_usd === 'number') {
       useCallStore.setState({ costUsd: payload.cost_usd })
@@ -301,6 +303,17 @@ export class CallController {
 export const callController = new CallController()
 
 /** El último subtítulo: lo que la voz o el dueño están diciendo ahora. */
+/**
+ * Por qué falló una llamada, en el idioma de la app: el Engine da el código
+ * (`reason`) y su frase en inglés (`detail`), que queda solo si el código es
+ * nuevo para esta versión de la app.
+ */
+export function failureText(call: Pick<VoiceCall, 'reason' | 'detail'>): string | undefined {
+  const key = call.reason ? `error.reason.voice_${call.reason}` : ''
+  if (key && hasTranslation(key)) return translate(useUIStore.getState().lang, key)
+  return call.detail ?? undefined
+}
+
 export function liveCaption(fragments: readonly VoiceFragment[]): { speaker: VoiceFragment['speaker']; text: string } | null {
   const last = fragments.at(-1)
   if (!last) return null

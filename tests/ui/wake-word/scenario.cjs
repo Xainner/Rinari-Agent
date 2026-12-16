@@ -60,6 +60,8 @@ scenario(async () => {
   await wait(`document.querySelector('${BAR}')?.dataset.state === 'error'`, 45_000)
   const failure = await evaluate(`document.querySelector('${BAR}').innerText`)
   await screenshot('call-failed')
+  // The Engine gives the reason as a code; the bar says it in the app's language.
+  assert.match(failure, /capa de voz/, `the failure is worded in Spanish: ${failure}`)
   await wait(`Boolean(document.querySelector('${DOT}'))`, 30_000)
   await screenshot('listening-again')
   const presence = (await command('presence_get')).presence
@@ -67,6 +69,6 @@ scenario(async () => {
   report({
     bar,
     failure,
-    passed: ['the detector loads and listens', 'the phrase starts a call', 'no listening while the call is open', 'listens again after the call'],
+    passed: ['the detector loads and listens', 'the phrase starts a call', 'no listening while the call is open', 'listens again after the call', 'the failure is said in Spanish'],
   })
 }, { width: 1400, height: 900, timeout: 240_000 })

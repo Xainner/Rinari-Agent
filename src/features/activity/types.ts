@@ -99,6 +99,12 @@ export interface ToolPresentation {
   capture_truncated?: boolean
   artifacts?: string[]
   stream_sequences?: Record<string, number>
+  /**
+   * La última línea en vivo de una herramienta en curso (`stream: "status"`):
+   * no es salida, solo dice qué espera. Hoy, las manos esperando a que el
+   * dueño suelte el mouse (CU-2).
+   */
+  live?: string
   data?: unknown
   error?: { code?: string; message?: string; retryable?: boolean }
 }

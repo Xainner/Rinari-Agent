@@ -47,6 +47,13 @@ describe('buildHandsView', () => {
     expect(buildHandsView(input([timeline('s1', [running])], ['s1'])).view).toMatchObject({ active: true, label: 'Escribiendo…' })
   })
 
+  it('says she waits for the owner to let go of the mouse, without the paused look', () => {
+    const waiting = tool('desktop.click', { status: 'running', occurredAt: NOW - 10, presentation: { kind: 'tool', live: 'Waiting for the owner to let go of the mouse…' } })
+    expect(buildHandsView(input([timeline('s1', [waiting])], ['s1'])).view).toMatchObject({ active: true, paused: false, label: 'Esperando a que sueltes el mouse…' })
+    const moved = tool('desktop.click', { status: 'failed', occurredAt: NOW - 10, presentation: { kind: 'tool', data: { reason: 'moved' } } })
+    expect(buildHandsView(input([timeline('s1', [moved])], ['s1'])).view).toMatchObject({ active: true, paused: false, label: 'Esperó a que soltaras el mouse; vuelve a mirar' })
+  })
+
   it('counts every chat «Detener» will stop and says when the owner’s touch paused her', () => {
     const paused = tool('desktop.click', { status: 'failed', occurredAt: NOW - 10, presentation: { kind: 'tool', data: { reason: 'paused' } } })
     const built = buildHandsView(input([timeline('s1', [tool('desktop.key')]), timeline('s2', [paused])], ['s1', 's2'], { lang: 'en', calm: true }))

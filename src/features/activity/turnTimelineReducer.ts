@@ -472,7 +472,14 @@ function mergeEventItem(
     if (event === 'tool.output.delta') {
       const stream = text(payload.stream)
       const delta = text(payload.delta)
-      if ((stream === 'stdout' || stream === 'stderr') && delta) {
+      if (stream === 'status' && delta.trim()) {
+        const base = nextPresentation ?? { kind: 'tool' as const, tool: text(payload.tool), status: 'running' as const }
+        const sequence = number(payload.stream_seq)
+        const previous = base.stream_sequences?.status ?? 0
+        if (sequence === undefined || sequence > previous) {
+          nextPresentation = { ...base, live: delta.trim().slice(0, 200), stream_sequences: { ...base.stream_sequences, status: sequence ?? previous + 1 } }
+        }
+      } else if ((stream === 'stdout' || stream === 'stderr') && delta) {
         const base = nextPresentation ?? { kind: 'command' as const, tool: text(payload.tool), status: 'running' as const }
         const existing = base[stream] ?? ''
         const sequence = number(payload.stream_seq)

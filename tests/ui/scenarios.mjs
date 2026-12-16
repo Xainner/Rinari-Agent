@@ -120,6 +120,15 @@ function presenceHandsLaneOf(body) {
   return 'main'
 }
 
+function presenceAutonomyLaneOf(body) {
+  const messages = body.messages ?? []
+  if (contentText(messages[0]?.content).includes('concise conversation title')) return 'title'
+  if (messages.some((m) => m.role === 'user' && /CHAT-DEL-DUENO|\[A message from Rinari, writing from the owner's Presencia conversation/.test(contentText(m.content)))) return 'chat'
+  const owner = messages.filter((m) => m.role === 'user' && !/^(<turn-context>|Local time now: )/.test(contentText(m.content)))
+  if (contentText(owner.at(-1)?.content).includes('[Autonomy:')) return 'auto'
+  return 'main'
+}
+
 function laneOf(body) {
   const messages = body.messages ?? []
   if (contentText(messages[0]?.content).includes('concise conversation title')) return 'title'
@@ -863,6 +872,25 @@ export const scenarios = {
       chat: [{ text: 'README REVISADO: faltan 2 secciones.' }, { text: 'EXTRA CHAT' }],
       report: [{ text: 'YA ACABÓ: al README le faltan 2 secciones.' }, { text: 'EXTRA INFORME' }],
     }, presenceHandsLaneOf),
+  },
+  'presence-autonomy': {
+    title: 'La autonomía de Presencia: ajustes en el Engine, un encargo pedido en su conversación la despierta sola cuando termina un chat, «Hice sola» con su costo y «Deshacer», la campana y el freno',
+    phases: ['exercise'],
+    model: () => startRoutedModel({
+      title: Array.from({ length: 4 }, () => ({ text: 'Revisar el chat' })),
+      main: [
+        { tool: 'orders.create', args: { text: 'Cuando termine uno de mis chats, revisa qué hizo.', categories: ['chat_finished'] }, say: 'Lo apunto.' },
+        { text: 'LO VIGILO: cuando termine uno de tus chats, lo reviso.' },
+        { text: 'EXTRA' },
+      ],
+      chat: [{ text: 'README RESUMIDO.' }, { text: 'REVISADO.' }, { text: 'EXTRA CHAT' }],
+      auto: [
+        { tool: 'chat.open', args: { title: 'Revisar el chat', message: 'Revisa lo que hizo el chat del dueño. Hecho cuando tengas dos líneas.', watch: false }, say: 'Lo reviso aparte.' },
+        { tool: 'autonomy.note', args: { attention: 'now', summary: 'El chat del dueño terminó bien; abrí uno para revisarlo.' }, say: '' },
+        { text: 'REVISÉ SOLA: el chat terminó bien.' },
+        { text: 'EXTRA SOLA' },
+      ],
+    }, presenceAutonomyLaneOf),
   },
   'desktop-switch': {
     title: '«Permitir que Rinari use esta PC» y «Confirmar lo que no tiene vuelta atrás»: encendidos por defecto en Ajustes → Permisos, y el Engine guarda cada cambio',

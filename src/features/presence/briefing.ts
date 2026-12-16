@@ -2,18 +2,25 @@ import type { SessionAttention } from '../../stores/boardAttention'
 import { visibleIn, type CenterNotification, type NotificationTarget } from '../../stores/notificationCenter'
 import type { TurnTimeline } from '../activity/types'
 import type { SessionPending } from '../notifications/attentionIndicators'
+import type { PresenceAction, PresenceInboxItem } from '../../services/engine'
+import { CHAT_CATEGORIES, isoMs } from './autonomy'
 
 /**
  * «Mientras no estabas» y «Su día» (idea-presencia.md §3.5): lo que pasó en
  * tus chats y en la app, contado por Presencia. Solo lo que la app ya sabe
  * (resultados sin leer, chats que te esperan, avisos de la campana y su
- * propia conversación); nada se inventa ni se le pregunta al modelo.
+ * propia conversación); nada se inventa ni se le pregunta al modelo. Con
+ * autonomía, también lo que hizo sola y lo que te guardó el Engine.
  */
 
 export type BriefItem =
   | { kind: 'waiting'; id: string; sessionId: string; title: string; at: null }
   | { kind: 'done' | 'failed'; id: string; sessionId: string; turnId: string; title: string; at: number }
   | { kind: 'notice'; id: string; title: string; tone: CenterNotification['tone']; at: number; target?: NotificationTarget }
+  /** Lo que hizo sola (en su conversación): su resumen. */
+  | { kind: 'action'; id: string; sessionId: string; turnId: string | null; title: string; at: number }
+  /** Lo que te guardó para luego: un evento que la app no cuenta por su lado. */
+  | { kind: 'kept'; id: string; sessionId: string | null; title: string; at: number }
 
 interface Common {
   presenceId: string | null
@@ -29,6 +36,13 @@ export interface BriefInput extends Common {
   /** Desde cuándo no estabas (ms epoch). */
   since: number
   pending: Record<string, SessionPending>
+  /** «Hice sola» (`presence_autonomy_v1`), lo más nuevo primero. */
+  actions?: readonly PresenceAction[]
+  /** Lo que te guardó y no viste. */
+  kept?: readonly PresenceInboxItem[]
+  keptTitle?: (item: PresenceInboxItem) => string
+  /** El texto de una acción sin resumen. */
+  actionTitle?: (action: PresenceAction) => string
 }
 
 const noticeKey = (target: NotificationTarget | undefined) =>
@@ -69,6 +83,19 @@ export function buildBriefing(input: BriefInput): BriefItem[] {
     const key = noticeKey(item.target)
     if (key && (told.has(key) || told.has(`${key.split(':')[0]}:`))) continue
     recent.push({ kind: 'notice', id: `notice:${item.id}`, title: input.noticeTitle(item), tone: item.tone, at: item.at, target: item.target })
+  }
+  for (const action of input.actions ?? []) {
+    const at = isoMs(action.ended_at)
+    if (action.status === 'running' || action.attention === 'log' || at <= input.since || !input.presenceId) continue
+    const title = action.summary || input.actionTitle?.(action) || ''
+    if (!title) continue
+    recent.push({ kind: 'action', id: `action:${action.id}`, sessionId: input.presenceId, turnId: action.turn_id, title, at })
+  }
+  // Lo de los chats ya lo cuenta la app; lo que no podía esperar ya está en la campana.
+  for (const item of input.kept ?? []) {
+    const at = isoMs(item.updated_at)
+    if (CHAT_CATEGORIES.has(item.category) || item.attention !== 'later' || at <= input.since) continue
+    recent.push({ kind: 'kept', id: `kept:${item.id}`, sessionId: item.session_id, title: input.keptTitle?.(item) ?? item.title, at })
   }
   recent.sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
   return [...waiting, ...recent]

@@ -4,6 +4,7 @@ import { useI18n } from '../../i18n'
 import { engineApi, type ScheduledTask } from '../../services/engine'
 import type { NotificationTarget } from '../../stores/notificationCenter'
 import { clockLabel, startOfDay, type DayEntry } from './briefing'
+import PresenceAutonomy from './PresenceAutonomy'
 
 export interface PresenceChat {
   id: string
@@ -22,6 +23,7 @@ const REFRESH_MS = 60_000
  * «Su día» (idea-presencia.md §3.5), el panel al entrar del todo: lo que te
  * espera, lo que trabaja, la línea de hoy y lo que vigila (tus tareas
  * programadas). Cada fila lleva a lo suyo. Solo lo que la app ya sabe.
+ * Con autonomía, también lo que hizo sola, lo que te guardó y sus encargos.
  */
 export default function PresencePanel({ waiting, working, today, schedules, onOpen, onOpenTarget, onOpenSchedules }: {
   waiting: PresenceChat[]
@@ -73,7 +75,9 @@ export default function PresencePanel({ waiting, working, today, schedules, onOp
         ))}
       </Group>
 
-      <Group testId="presence-today" icon={<Sun size={13} aria-hidden="true" />} title={t('presence.day.today')} index={2}>
+      <PresenceAutonomy index={2} />
+
+      <Group testId="presence-today" icon={<Sun size={13} aria-hidden="true" />} title={t('presence.day.today')} index={3}>
         {today.length === 0 ? <p className="presence-empty">{t('presence.day.todayEmpty')}</p> : (
           <ol className="presence-line-list">
             {today.map((entry) => {
@@ -93,7 +97,7 @@ export default function PresencePanel({ waiting, working, today, schedules, onOp
       </Group>
 
       {schedules && (
-        <Group testId="presence-watching" icon={<CalendarClock size={13} aria-hidden="true" />} title={t('presence.day.watching')} index={3}>
+        <Group testId="presence-watching" icon={<CalendarClock size={13} aria-hidden="true" />} title={t('presence.day.watching')} index={4}>
           {watching === null ? null : watching.length === 0 ? (
             <p className="presence-empty">{t('presence.day.watchingEmpty')}</p>
           ) : watching.map((task) => (

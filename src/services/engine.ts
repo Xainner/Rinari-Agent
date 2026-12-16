@@ -14,10 +14,13 @@ import type {
   MessageOrigin,
   QueuedPromptEntry,
 } from '../types/protocol.generated'
-import type { Checklist, ContinuedLink, DesktopState, FollowupSuggestion, Goal, GoalBudget, PresenceState, ProjectFolderCheck, ConversationSummary, RepoStatus, SessionResume } from '../types/protocol.generated'
+import type { Checklist, ContinuedLink, DesktopState, FollowupSuggestion, Goal, GoalBudget, PresenceAction, PresenceAutonomy, PresenceInboxItem, PresenceOrder, PresenceState, ProjectFolderCheck, ConversationSummary, RepoStatus, SessionResume } from '../types/protocol.generated'
 
 /** `full-access`: los de Presencia (por defecto); `project`: los que recibe un chat nuevo en ese proyecto. */
 export type PresenceChatPermissions = NonNullable<PresenceState['chat_permissions']>
+export type { PresenceAction, PresenceAutonomy, PresenceInboxItem, PresenceOrder }
+/** Lo que el dueño cambia de la autonomía de Presencia (`presence_autonomy_v1`). */
+export type PresenceAutonomyChange = Partial<Pick<PresenceAutonomy, 'paused' | 'quiet_hours' | 'budget_turn_usd' | 'budget_day_usd' | 'pulse_minutes'>>
 import type { AttachmentRef, Language } from '../types'
 import { contextEngine, rememberSessionEngine } from '../platform/environments'
 import type {
@@ -1893,6 +1896,27 @@ export const engineApi = {
   /** Con qué permisos trabajan los chats que abre Presencia (`presence_hands_v1`, plan 0.4.6 §9.2). */
   presenceSetChatPermissions: (chatPermissions: PresenceChatPermissions, engine?: string) =>
     platform().command<{ presence: PresenceState }>("presence_set", { chat_permissions: chatPermissions }, engine ? { engine } : undefined),
+  /**
+   * La autonomía de Presencia (`presence_autonomy_v1`, idea-presencia §5): el
+   * freno, las horas de silencio, los topes y el pulso; sus encargos, su
+   * bandeja y «Hice sola». Van al entorno donde vive (`engine`).
+   */
+  presenceSetAutonomy: (autonomy: PresenceAutonomyChange, engine?: string) =>
+    platform().command<{ presence: PresenceState }>("presence_set", { autonomy }, engine ? { engine } : undefined),
+  presenceOrders: (engine?: string) =>
+    platform().command<{ orders: PresenceOrder[] }>("presence_orders_list", {}, engine ? { engine } : undefined),
+  presenceOrderUpdate: (id: string, change: { status?: 'active' | 'paused'; text?: string }, engine?: string) =>
+    platform().command<{ order: PresenceOrder }>("presence_order_update", { id, ...change }, engine ? { engine } : undefined),
+  presenceOrderDelete: (id: string, engine?: string) =>
+    platform().command<{ deleted: string }>("presence_order_delete", { id }, engine ? { engine } : undefined),
+  presenceInbox: (query: { attention?: 'now' | 'later' | 'log'; unseen?: boolean; since?: string; limit?: number }, engine?: string) =>
+    platform().command<{ items: PresenceInboxItem[] }>("presence_inbox_list", query, engine ? { engine } : undefined),
+  presenceInboxSeen: (change: { ids?: string[]; all?: boolean }, engine?: string) =>
+    platform().command<{ ok: boolean }>("presence_inbox_seen", change, engine ? { engine } : undefined),
+  presenceActions: (query: { before?: string; limit?: number }, engine?: string) =>
+    platform().command<{ actions: PresenceAction[]; spent_today_usd: number }>("presence_actions_list", query, engine ? { engine } : undefined),
+  presenceActionUndo: (id: string, engine?: string) =>
+    platform().command<{ action: PresenceAction }>("presence_action_undo", { id }, engine ? { engine } : undefined),
   /** «Permitir que Rinari use esta PC» (`desktop_v1`, plan 0.4.6 §8): abrir, multimedia y ventanas. */
   desktopGet: () =>
     platform().command<{ desktop: DesktopState }>("desktop_get"),

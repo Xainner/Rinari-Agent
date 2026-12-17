@@ -6,8 +6,9 @@ import { useI18n } from '../../i18n'
 import { LOCAL_ENGINE } from '../../platform/environments'
 import { commandMessage, engineApi } from '../../services/engine'
 import { environmentLabel, useEnvironments, type EnvironmentView } from '../../stores/environments'
-import { usePresenceStore } from '../../stores/presence'
+import { markRecovered, recoveredFrom, usePresenceStore } from '../../stores/presence'
 import { CONTINUE_CAPABILITY, movePresence, presenceMoving } from '../environments/continueElsewhere'
+import { copyWhen } from './presenceCopy'
 
 const ASKED_KEY = 'rinari.presence.moveOffer.v1'
 
@@ -61,6 +62,10 @@ function presenceEngines(): string[] {
  *
  * Pieza 3: nunca hay dos. Si también está encendida en otro sitio, manda la del
  * servidor; la otra se suelta (queda como chat «Rinari (anterior)») y se dice.
+ *
+ * Pieza 4: recuperada en esta PC desde la copia de un servidor que no
+ * respondía, si ese servidor vuelve con la suya, el dueño elige con cuál se
+ * queda; cerrar la pregunta no cuenta como elegir.
  */
 export default function PresenceMoveOffer() {
   const { t, lang } = useI18n()
@@ -69,9 +74,44 @@ export default function PresenceMoveOffer() {
   const enabled = usePresenceStore((state) => state.enabled)
   const engine = usePresenceStore((state) => state.engine)
   const duplicates = usePresenceStore((state) => state.duplicates)
+  const contested = usePresenceStore((state) => state.contested)
   const { ask, dialog } = useConfirm()
   const busy = useRef(false)
   const releasing = useRef(false)
+  const choosing = useRef(false)
+
+  useEffect(() => {
+    if (!contested || choosing.current) return
+    choosing.current = true
+    const server = environmentLabel(useEnvironments.getState().environments.find((item) => item.engine === contested), t('servers.thisComputer'))
+    const recovered = recoveredFrom()
+    void (async () => {
+      try {
+        const keepHere = await ask({
+          title: t('presence.contest.title', { name: server }),
+          body: t('presence.contest.body', { name: server, when: recovered ? copyWhen(recovered.at, lang) : '' }),
+          confirmLabel: t('presence.contest.here'),
+          cancelLabel: t('presence.contest.there', { name: server }),
+          dismissable: false,
+        })
+        if (keepHere) {
+          await engineApi.presenceRelease(contested, lang)
+          markRecovered(null)
+          toast.success(t('presence.contest.keptHere', { name: server }))
+        } else {
+          await engineApi.presenceRelease(LOCAL_ENGINE, lang)
+          markRecovered(null)
+          usePresenceStore.getState().setEngine(contested)
+          toast.success(t('presence.home.moved', { name: server }))
+        }
+      } catch (error) {
+        toast.error(commandMessage(error))
+      } finally {
+        await usePresenceStore.getState().load(presenceEngines()).catch(() => undefined)
+        choosing.current = false
+      }
+    })()
+  }, [contested, ask, t, lang])
 
   useEffect(() => {
     if (duplicates.length === 0 || releasing.current || presenceMoving.current) return

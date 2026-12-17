@@ -153,6 +153,7 @@ interface DesktopHostApi {
     openExternal(input: { session_id: string; path: string; turn_id?: string }): Promise<void>
     revealInFolder(input: { session_id: string; path: string; turn_id?: string }): Promise<void>
     media(input: { session_id: string; path: string; turn_id?: string }): Promise<WorkspaceMedia>
+    keep(input: { path: string; slot: string }): Promise<{ path: string; size: number }>
   }
   clipboard: { writeText(text: string): Promise<void> }
   images: {
@@ -318,6 +319,7 @@ export const electronBridge: DesktopBridge = {
     openExternal: (input) => required().files.openExternal(input),
     revealInFolder: (input) => required().files.revealInFolder(input),
     media: (input) => required().files.media(input),
+    keep: (input) => required().files.keep(input),
   },
 
   clipboard: {

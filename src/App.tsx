@@ -102,6 +102,7 @@ import ReconnectNotifier from './features/connectors/ReconnectNotifier'
 import AutonomyNotifier from './features/presence/AutonomyNotifier'
 import PresenceMoveOffer from './features/presence/PresenceMoveOffer'
 import PresenceOutboxSender from './features/presence/PresenceOutbox'
+import PresenceCopyKeeper from './features/presence/PresenceCopyKeeper'
 import { useOrbBridge } from './features/orb/useOrbBridge'
 import { useHandsFrame } from './features/hands/useHandsFrame'
 import { latestTimeline } from './features/orb/orbView'
@@ -1050,6 +1051,7 @@ function App() {
       {presenceSupported && <AutonomyNotifier />}
       {presenceSupported && <PresenceMoveOffer />}
       {presenceSupported && <PresenceOutboxSender />}
+      {presenceSupported && <PresenceCopyKeeper />}
       <ScheduleForm />
       <DesktopContextMenu />
       <ProcessRuntimeProvider

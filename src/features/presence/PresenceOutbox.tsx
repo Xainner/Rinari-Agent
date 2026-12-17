@@ -6,6 +6,7 @@ import { environmentLabel, useEnvironments } from '../../stores/environments'
 import { usePresenceStore } from '../../stores/presence'
 import { outboxFor, outboxMessage, usePresenceOutbox } from '../../stores/presenceOutbox'
 import { useEngineCommands, useEngineData } from '../engine/EngineContext'
+import { presenceCopyOf } from './presenceCopy'
 
 /**
  * Entrega lo que esperaba en `presenceOutbox` cuando su servidor vuelve
@@ -61,6 +62,7 @@ export function PresenceAwayNotice() {
       <span className="min-w-0 flex-1">
         {t('presence.away.notice', { name })}
         {waiting > 0 && <> {t('presence.away.waiting', { count: waiting })}</>}
+        {presenceCopyOf(engine) && <> {t('presence.away.recoverHint')}</>}
       </span>
       {waiting > 0 && sessionId && (
         <button type="button" className="act-notice-action" data-testid="presence-away-discard" onClick={() => usePresenceOutbox.getState().clear(sessionId)}>

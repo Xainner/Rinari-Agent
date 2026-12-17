@@ -41,6 +41,8 @@ export const CHANNEL = {
   filesOpenExternal: 'rinari:files.openExternal',
   filesRevealInFolder: 'rinari:files.revealInFolder',
   filesMedia: 'rinari:files.media',
+  /** Guarda en esta PC, fuera de la caché, un archivo bajado de un servidor (la copia de Rinari). */
+  filesKeep: 'rinari:files.keep',
   clipboardWriteText: 'rinari:clipboard.writeText',
   /** «Copiar» y «Descargar» del visor: la imagen que resolvió el Engine. */
   imagesCopy: 'rinari:images.copy',
@@ -515,6 +517,21 @@ export interface OpenExternalFileRequest {
   session_id: string
   path: string
   turn_id?: string
+}
+
+/**
+ * Guardar un archivo bajado de un servidor en un hueco propio de esta PC: la
+ * caché se vacía al abrir la app y una copia de Rinari debe sobrevivir a eso.
+ * Un hueco nuevo reemplaza al anterior con el mismo nombre.
+ */
+export interface KeepFileRequest {
+  path: string
+  slot: string
+}
+
+export interface KeptFile {
+  path: string
+  size: number
 }
 
 /** Archivos que llevaría el paquete de diagnóstico, con su tamaño. */

@@ -272,3 +272,22 @@ describe('the seq a result is read up to (E5)', () => {
     expect(state.timelines.t1.terminalSeq).toBe(14)
   })
 })
+
+describe('a model thinking for a long time (audit 2026-11 C4)', () => {
+  it('shows its last line, or how much it has thought, until it answers', async () => {
+    const { liveActionLabel } = await import('./ActivityHeader')
+    const t = (key: string, vars?: Record<string, string | number>) => `${key}:${JSON.stringify(vars ?? {})}`
+    const ids = { turn_id: 't1', session_id: 's1' }
+    let state = turnTimelineReducer(createInitialTimelineState(), event('turn.started', ids))
+    state = turnTimelineReducer(state, event('model.started', { ...ids, model_call_id: 'm1', activity_seq: 1 }))
+    state = turnTimelineReducer(state, event('model.reasoning', { ...ids, model_call_id: 'm1', activity_seq: 1, chars: 3100 }))
+    expect(liveActionLabel(state.timelines.t1, t as never)).toBe('activity.live.reasoning:{"size":"3 KB"}')
+    state = turnTimelineReducer(state, event('model.reasoning', { ...ids, model_call_id: 'm1', activity_seq: 1, chars: 3400, tail: 'The parser fails on empty input.' }))
+    expect(liveActionLabel(state.timelines.t1, t as never)).toBe('activity.live.reasoningTail:{"tail":"The parser fails on empty input."}')
+    const long = 'x'.repeat(200)
+    state = turnTimelineReducer(state, event('model.reasoning', { ...ids, model_call_id: 'm1', activity_seq: 1, chars: 3600, tail: long }))
+    expect(liveActionLabel(state.timelines.t1, t as never)).toBe(`activity.live.reasoningTail:{"tail":"…${'x'.repeat(89)}"}`)
+    state = turnTimelineReducer(state, event('model.content.delta', { ...ids, model_call_id: 'm1', activity_seq: 1, delta: 'Done.' }))
+    expect(liveActionLabel(state.timelines.t1, t as never)).toBe('activity.live.responding:{}')
+  })
+})

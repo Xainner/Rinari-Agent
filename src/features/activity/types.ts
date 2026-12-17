@@ -32,6 +32,8 @@ export interface ModelTimelineItem extends TimelineItemBase {
   retry?: ModelRetry
   /** `model.tool_input`: lo que lleva escrito de una llamada a herramienta larga (F26). */
   toolInput?: { tool: string; chars: number; path?: string }
+  /** `model.reasoning`: cuánto lleva pensando y la última línea (auditoría 2026-11 C4). */
+  reasoning?: { chars: number; tail?: string }
   /** `turn.finish` (plan 0.4.6 §7.2): lo que quedó abierto, cada cosa con su motivo. */
   left?: LeftItem[]
 }

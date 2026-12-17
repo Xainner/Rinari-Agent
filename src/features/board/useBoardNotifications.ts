@@ -9,6 +9,8 @@ import type { SystemPermission } from '../../services/notificationPolicy'
 import { useBoardStore } from '../../stores/board'
 import { useBoardAttentionStore, type TerminalOutcome } from '../../stores/boardAttention'
 import { notificationPrefs } from '../../stores/notificationPrefs'
+import { usePresenceStore } from '../../stores/presence'
+import { useSessionDockStore } from '../../stores/sessionDock'
 import { useUIStore } from '../../stores/ui'
 import type { RuntimeStore } from '../engine/runtimeStore'
 import type { TurnTimeline } from '../activity/types'
@@ -68,6 +70,20 @@ function finalText(turn: TurnTimeline | undefined): string | null {
  * avisos: lo que ya estaba sin leer al montar se reclama en silencio. Un
  * fallo al avisar jamás revierte el resultado.
  */
+/**
+ * La conversación de Rinari está a la vista en el panel lateral del chat que
+ * tienes delante (plan 0.4.6 §11.1): su vista «Rinari» abierta, el panel
+ * visible y sin otra vista ampliada encima. Lo que termina ahí ya lo estás
+ * viendo, igual que el chat principal.
+ */
+export function presenceBeside(hostSessionId: string | null | undefined, sessionId: string): boolean {
+  if (!hostSessionId || hostSessionId === sessionId) return false
+  if (usePresenceStore.getState().sessionId !== sessionId) return false
+  const layout = useSessionDockStore.getState().layoutFor(hostSessionId)
+  if (!layout.visible || !layout.views.includes('presence')) return false
+  return layout.amp === null || layout.amp === 'all' || layout.amp === 'presence'
+}
+
 export function useBoardNotifications(options: UseBoardNotificationsOptions): void {
   const { runtime, memberKey } = options
   const { t, lang } = useI18n()
@@ -83,10 +99,11 @@ export function useBoardNotifications(options: UseBoardNotificationsOptions): vo
     const targetVisible = (sessionId: string): boolean => {
       const ui = useUIStore.getState()
       const board = useBoardStore.getState()
-      if (ui.view === 'chat') return latest.current.activeSessionId === sessionId
+      const active = latest.current.activeSessionId
+      if (ui.view === 'chat') return active === sessionId || presenceBeside(active, sessionId)
       if (ui.view !== 'board') return false
       const pane = board.panes.find((item) => item.paneId === board.focusedPaneId)
-      return Boolean(pane && pane.sessionId === sessionId && !pane.collapsed)
+      return Boolean(pane && !pane.collapsed && (pane.sessionId === sessionId || presenceBeside(pane.sessionId, sessionId)))
     }
     const goBoard = () => useUIStore.getState().goBoard()
     // En Boards (o si no hay cómo abrirla en Normal) se abre su panel; si no, la conversación.

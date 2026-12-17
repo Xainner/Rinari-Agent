@@ -7,27 +7,56 @@ const BATCH_MS = 900
 const STEP_MS = 45
 
 /**
- * Una respuesta corta y sin formato (sin código, listas, enlaces ni tablas):
- * en la escena de Presencia se dice como subtítulo, palabra a palabra.
+ * Negrita y cursiva (`**así**`, `__así__`, `*así*`, `_así_`): lo único de
+ * Markdown que cabe en un subtítulo. La marca va pegada al texto, así que
+ * «2 * 3» o `nombre_de_archivo` no cuentan como énfasis.
+ */
+const EMPHASIS = /(\*\*|__)(?!\s)([^*_\n]+?)(?<!\s)\1|(?<![\p{L}\p{N}])([*_])(?![\s*_])([^*_\n]+?)(?<![\s*_])\3(?![\p{L}\p{N}])/gu
+
+type Segment = { text: string; strong?: boolean; em?: boolean }
+
+/** El texto en tramos, cada uno con su énfasis, sin las marcas. */
+export function spokenSegments(text: string): Segment[] {
+  const segments: Segment[] = []
+  let last = 0
+  for (const match of text.matchAll(EMPHASIS)) {
+    const index = match.index ?? 0
+    if (index > last) segments.push({ text: text.slice(last, index) })
+    if (match[1]) segments.push({ text: match[2], strong: true })
+    else segments.push({ text: match[4], em: true })
+    last = index + match[0].length
+  }
+  if (last < text.length) segments.push({ text: text.slice(last) })
+  return segments
+}
+
+/**
+ * Una respuesta corta y sin más formato que negrita o cursiva (sin código,
+ * listas, enlaces, tablas ni títulos): en la escena de Presencia se dice como
+ * subtítulo, palabra a palabra.
  */
 export function isSpokenText(text: string): boolean {
   const flat = text.trim()
   if (!flat || flat.length > SPOKEN_MAX) return false
   if ((flat.match(/\n/g) ?? []).length > 2) return false
-  return !/[`*_#>|[\]<]|https?:\/\/|^\s*(?:[-+]|\d+\.)\s/m.test(flat)
+  const plain = spokenSegments(flat).map((segment) => segment.text).join('')
+  return !/[`*_#>|[\]<]|https?:\/\/|^\s*(?:[-+]|\d+\.)\s/m.test(plain)
 }
 
 /**
  * Lo que dice ella, como subtítulo. Con `animate` cada palabra nueva entra
  * con un fundido corto, en tandas: si el texto llega por partes, solo lo
  * nuevo aparece y lo ya dicho se queda quieto. Sin `animate` (al volver a la
- * conversación) el texto ya está ahí.
+ * conversación) el texto ya está ahí. La negrita y la cursiva se ven como
+ * énfasis, palabra por palabra.
  */
 export function SpokenText({ text, animate }: { text: string; animate: boolean }) {
   // Retraso de cada palabra la primera vez que se vio (-1: ya estaba, sin animación).
   const delays = useRef<number[]>([])
-  const parts = text.trim().split(/(\s+)/)
-  const total = parts.filter((part) => part && !/^\s+$/.test(part)).length
+  const words = spokenSegments(text.trim()).flatMap((segment) =>
+    segment.text.split(/(\s+)/).filter(Boolean).map((part) => ({ part, strong: segment.strong, em: segment.em })),
+  )
+  const total = words.filter(({ part }) => !/^\s+$/.test(part)).length
   const known = delays.current.length
   if (total > known) {
     const fresh = total - known
@@ -37,13 +66,13 @@ export function SpokenText({ text, animate }: { text: string; animate: boolean }
   let word = 0
   return (
     <p className="spoken-text" data-testid="spoken-text">
-      {parts.map((part, index) => {
-        if (!part) return null
+      {words.map(({ part, strong, em }, index) => {
         if (/^\s+$/.test(part)) return part.includes('\n') ? <br key={index} /> : ' '
         const delay = delays.current[word++] ?? -1
+        const shown = strong ? <strong>{part}</strong> : em ? <em>{part}</em> : part
         return delay < 0
-          ? <span key={index} className="spoken-w">{part}</span>
-          : <span key={index} className="spoken-w is-new" style={{ animationDelay: `${delay}ms` }}>{part}</span>
+          ? <span key={index} className="spoken-w">{shown}</span>
+          : <span key={index} className="spoken-w is-new" style={{ animationDelay: `${delay}ms` }}>{shown}</span>
       })}
     </p>
   )

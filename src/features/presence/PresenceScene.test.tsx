@@ -15,7 +15,7 @@ import { buildBriefing, buildDay, type BriefItem } from './briefing'
 import PresenceBrief from './PresenceBrief'
 import PresencePanel, { nextLabel } from './PresencePanel'
 import { sceneFromOrb } from './scene'
-import { isSpokenText, SpokenText } from './SpokenText'
+import { isSpokenText, SpokenText, spokenSegments } from './SpokenText'
 import { AWAY_MS, readSeenAt, usePresenceAway, writeSeenAt } from './usePresenceAway'
 
 const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate('es', key, vars)
@@ -66,10 +66,31 @@ describe('spoken answers', () => {
     expect(isSpokenText('Terminó el build.\nLas pruebas pasan.')).toBe(true)
     expect(isSpokenText('Usa `npm test` para probar.')).toBe(false)
     expect(isSpokenText('Pasos:\n- uno\n- dos')).toBe(false)
-    expect(isSpokenText('Mira **esto**')).toBe(false)
+    // Bold and italics fit a subtitle (real use: «Ya suena **«Again»** de YUI…»).
+    expect(isSpokenText('Ya suena **«Again»** de YUI, el opening 1 de Fullmetal Alchemist.')).toBe(true)
+    expect(isSpokenText('Eso fue _rapidísimo_, ¿verdad? *Otra* vez.')).toBe(true)
+    expect(isSpokenText('2 * 3 = 6')).toBe(false)
+    expect(isSpokenText('Mira **esto')).toBe(false)
+    expect(isSpokenText('Abre nombre_de_archivo.txt')).toBe(false)
+    expect(isSpokenText('# Título\nAlgo')).toBe(false)
     expect(isSpokenText('Está en https://rinari.ai')).toBe(false)
     expect(isSpokenText('x'.repeat(321))).toBe(false)
     expect(isSpokenText('   ')).toBe(false)
+  })
+
+  it('shows bold and italics as emphasis, without their marks', () => {
+    expect(spokenSegments('Ya suena **«Again»** de _YUI_.')).toEqual([
+      { text: 'Ya suena ' },
+      { text: '«Again»', strong: true },
+      { text: ' de ' },
+      { text: 'YUI', em: true },
+      { text: '.' },
+    ])
+    render(<SpokenText text="Ya suena **Again de YUI** ahora" animate={false} />)
+    const line = screen.getByTestId('spoken-text')
+    expect(line.textContent).toBe('Ya suena Again de YUI ahora')
+    expect([...line.querySelectorAll('strong')].map((word) => word.textContent)).toEqual(['Again', 'de', 'YUI'])
+    expect(line.querySelectorAll('.spoken-w')).toHaveLength(6)
   })
 
   it('animates only the words that arrive, never the ones already said', () => {

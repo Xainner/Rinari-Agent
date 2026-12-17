@@ -22,6 +22,7 @@ import { useProjectExpansionStore } from '../../stores/projectExpansion'
 import { useUnknownProjectRefresh } from '../projects/useUnknownProjectRefresh'
 import { useContextEngine, useEnvironmentSync } from '../environments/useEnvironmentSync'
 import { useEnvironments } from '../../stores/environments'
+import { holdWhileAway } from '../../stores/presenceOutbox'
 import { LOCAL_ENGINE, engineOfSession } from '../../platform/environments'
 
 export interface SendOptions {
@@ -178,6 +179,10 @@ export function useEngineSession() {
       return false
     }
     if (trimmed === '' && attachments.length === 0) return false
+    // Rinari vive en un servidor que ahora no responde: lo escrito espera aquí
+    // y sale al reconectar («vivir en el servidor», pieza 3).
+    const held = holdWhileAway(sessionId, trimmed, attachments.length)
+    if (held) return held === 'held'
     if (runtime.store.getState().busySessions.has(sessionId) || sendLocks.current.has(sessionId)) return false
     sendLocks.current.add(sessionId)
     const effort = options.reasoningEffort ?? useSessionUiStore.getState().reasoningFor(sessionId)

@@ -131,14 +131,25 @@ export async function continueIn(sessionId: string, target: string, thisComputer
  * sigue donde estaba; repetir no duplica (el destino reconoce el paquete).
  */
 export async function movePresence(from: string, to: string, language: Language, thisComputer: string): Promise<SessionSummary> {
-  const { presence } = await engineApi.presenceGet(from)
-  const sessionId = presence.session?.id
-  if (!sessionId) throw new Error('presence-missing')
-  rememberSessionEngine(sessionId, from)
-  const made = await copyTo(sessionId, to)
-  const adopted = await engineApi.presenceAdopt(to, made.id, language)
-  await engineApi.presenceRelease(from, language)
-  // La que se quedó, ya un chat, dice dónde siguió.
-  await engineApi.sessionContinued(sessionId, linkTo(to, made.id, thisComputer)).catch(() => undefined)
-  return adopted.presence.session ? { ...adopted.presence.session, engine: to } : made
+  presenceMoving.current = true
+  try {
+    const { presence } = await engineApi.presenceGet(from)
+    const sessionId = presence.session?.id
+    if (!sessionId) throw new Error('presence-missing')
+    rememberSessionEngine(sessionId, from)
+    const made = await copyTo(sessionId, to)
+    const adopted = await engineApi.presenceAdopt(to, made.id, language)
+    await engineApi.presenceRelease(from, language)
+    // La que se quedó, ya un chat, dice dónde siguió.
+    await engineApi.sessionContinued(sessionId, linkTo(to, made.id, thisComputer)).catch(() => undefined)
+    return adopted.presence.session ? { ...adopted.presence.session, engine: to } : made
+  } finally {
+    presenceMoving.current = false
+  }
 }
+
+/**
+ * Mientras se mueve, un instante vive en los dos lados (primero adopta el
+ * destino): nadie debe tomarlo por una segunda y soltarla.
+ */
+export const presenceMoving = { current: false }

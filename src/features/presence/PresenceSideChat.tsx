@@ -14,6 +14,7 @@ import { useEngineCommands, useEngineData } from '../engine/EngineContext'
 import { runUiCommand } from '../engine/slashUi'
 import type { SendOptions } from '../engine/useEngineSession'
 import { art } from '../rinari/art'
+import { PresenceAwayNotice } from './PresenceOutbox'
 
 /**
  * La vista «Rinari» del panel lateral (plan 0.4.6 §11.1, idea-presencia §3.3):
@@ -59,6 +60,7 @@ function PresenceSideConversation({ presenceId, hostSessionId }: { presenceId: s
   return (
     <ReadTrackingContext.Provider value={readTracking}>
       <div className="presence-side" data-testid="presence-side" data-session-id={presenceId}>
+        <PresenceAwayNotice />
         <ZoneBoundary zone="presence-side">
           <ChatView
             processesInPanel={data.status?.capabilities.desktop_terminal_v1 === true}

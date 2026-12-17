@@ -19,6 +19,8 @@ import { createRuntimeStore } from '../engine/runtimeStore'
 import { useBoardStore, defaultBoard } from '../../stores/board'
 import { useBoardAttentionStore } from '../../stores/boardAttention'
 import { useUIStore } from '../../stores/ui'
+import { usePresenceStore } from '../../stores/presence'
+import { useSessionDockStore } from '../../stores/sessionDock'
 import { resetNotificationPrefsForTests, useNotificationPrefs } from '../../stores/notificationPrefs'
 import { useBoardNotifications } from './useBoardNotifications'
 import { NOTIFICATION_GROUP_WINDOW_MS } from '../../services/notificationPolicy'
@@ -27,11 +29,11 @@ import { refreshWindowAttentionForTests } from '../../hooks/useWindowAttention'
 const NOW = 1_700_000_000_000
 const event = (name: string, payload: Record<string, unknown>) => engineEventAction({ type: 'event', event: name, payload }, NOW)!
 
-function Harness({ runtime, memberKey }: { runtime: ReturnType<typeof createRuntimeStore>; memberKey: string }) {
+function Harness({ runtime, memberKey, activeSessionId = '' }: { runtime: ReturnType<typeof createRuntimeStore>; memberKey: string; activeSessionId?: string }) {
   useBoardNotifications({
     runtime,
-    labelFor: (id) => (id === 'ses_a' ? 'Backend API' : id === 'ses_b' ? 'Docs' : null),
-    activeSessionId: '',
+    labelFor: (id) => (id === 'ses_a' ? 'Backend API' : id === 'ses_b' ? 'Docs' : id === 'ses_rinari' ? 'Rinari' : null),
+    activeSessionId,
     systemPermission: 'unsupported',
     memberKey,
   })
@@ -106,6 +108,31 @@ it('suppresses the toast when the user is attending that session, and respects t
     vi.advanceTimersByTime(NOTIFICATION_GROUP_WINDOW_MS + 10)
   })
   expect(toastCalls).toHaveLength(0)
+})
+
+it('does not toast what ends in Rinari beside the chat in front, and does once that panel closes (plan 0.4.6 §11.1)', () => {
+  const runtime = createRuntimeStore()
+  usePresenceStore.setState({ sessionId: 'ses_rinari' })
+  useBoardStore.getState().addPane('ses_rinari')
+  useBoardAttentionStore.getState().initializeSessionAttention('ses_rinari', [])
+  useSessionDockStore.getState().openView('ses_host', 'presence')
+  render(<I18nProvider lang="es"><Harness runtime={runtime} memberKey="a|b|r" activeSessionId="ses_host" /></I18nProvider>)
+  document.hasFocus = () => true
+  refreshWindowAttentionForTests()
+  act(() => {
+    useBoardAttentionStore.getState().observeTerminal('ses_rinari', 't1', 'completed', 'live')
+    vi.advanceTimersByTime(NOTIFICATION_GROUP_WINDOW_MS + 10)
+  })
+  expect(toastCalls).toHaveLength(0)
+  // Panel closed: the chat in front is another one, so it tells you.
+  act(() => useSessionDockStore.getState().closeView('ses_host', 'presence'))
+  act(() => {
+    useBoardAttentionStore.getState().observeTerminal('ses_rinari', 't2', 'completed', 'live')
+    vi.advanceTimersByTime(NOTIFICATION_GROUP_WINDOW_MS + 10)
+  })
+  expect(toastCalls).toHaveLength(1)
+  expect(toastCalls[0].text).toContain('Rinari')
+  usePresenceStore.setState({ sessionId: null })
 })
 
 it('notifies new interventions by request id, once, in any conversation (#33)', () => {

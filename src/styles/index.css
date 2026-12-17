@@ -2378,6 +2378,8 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 [data-presence-row='now'] .user-bubble { max-width: min(70%, 560px); padding: 5px 13px; border-radius: var(--r-pill); border-color: var(--line-1); background: rgb(147 88 255 / 0.08); box-shadow: none; font-size: 13px; line-height: 1.45; color: var(--text-muted); text-align: center; }
 [data-presence-row='now'] .turn-result[data-spoken] { text-align: center; }
 .spoken-text { max-width: 640px; margin: 4px auto 0; font-family: var(--font-display); font-size: clamp(19px, 1.8vw, 25px); font-weight: 500; line-height: 1.34; letter-spacing: -0.005em; text-wrap: balance; color: var(--text); }
+.spoken-text strong { font-weight: 700; }
+.spoken-text em { font-style: italic; }
 .spoken-w.is-new { animation: spoken-word 0.42s var(--ease-out) both; }
 @keyframes spoken-word { from { opacity: 0; filter: blur(5px); } to { opacity: 1; filter: none; } }
 

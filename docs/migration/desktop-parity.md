@@ -6,8 +6,8 @@ iniciales vinieron de la captura de Tauri 0.1.3 hecha para la migración, y
 desde entonces el fichero es el inventario de Electron. La regla para añadir
 un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 
-- Comandos: **398**
-- Respaldados por Engine: **392**
+- Comandos: **399**
+- Respaldados por Engine: **393**
 - Resueltos por el host: **6**
 - Adaptadores manuales fail-closed: **8**
 - Imports Tauri activos: **0**
@@ -386,9 +386,10 @@ un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 | `voice_call_relay` | engine | `voice.call.relay` | `src/features/conversation/api.ts` |
 | `voice_call_signaling_get` | engine | `voice.call.signaling.get` | `src/features/conversation/api.ts` |
 | `voice_call_start` | engine | `voice.call.start` | `src/features/conversation/api.ts` |
-| `voice_catalog_get` | engine | `voice.catalog.get` | `src/features/conversation/api.ts` |
+| `voice_catalog_get` | engine | `voice.catalog.get` | **ninguno** |
 | `voice_key_clear` | engine | `voice.key.clear` | **ninguno** |
 | `voice_key_set` | engine | `voice.key.set` | **ninguno** |
+| `voice_notes_test` | engine | `voice.notes.test` | **ninguno** |
 | `voice_settings_get` | engine | `voice.settings.get` | `src/features/conversation/api.ts` |
 | `voice_settings_update` | engine | `voice.settings.update` | `src/features/conversation/api.ts` |
 | `voice_target_resolve` | engine | `voice.target.resolve` | `src/features/conversation/api.ts` |
@@ -396,7 +397,7 @@ un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 | `voice_usage_get` | engine | `voice.usage.get` | `src/features/conversation/api.ts` |
 | `voice_voice_design` | engine | `voice.voice.design` | `src/features/conversation/api.ts` |
 | `voice_voice_suggest` | engine | `voice.voice.suggest` | `src/features/conversation/api.ts` |
-| `voice_voices_list` | engine | `voice.voices.list` | `src/features/conversation/api.ts` |
+| `voice_voices_list` | engine | `voice.voices.list` | **ninguno** |
 | `voice_voices_preview` | engine | `voice.voices.preview` | **ninguno** |
 | `workspace_dir_list` | engine | `workspace.dir.list` | `src/services/engine.ts` |
 | `workspace_file_open` | host | — | **ninguno** |

@@ -386,6 +386,7 @@ export const COMMAND_MAP: Record<string, CommandTranslation> = {
   "voice_catalog_get": {"method":"voice.catalog.get","params":[]},
   "voice_key_clear": {"method":"voice.key.clear","params":[{"key":"layer","from":"layer","optional":false}]},
   "voice_key_set": {"method":"voice.key.set","params":[{"key":"layer","from":"layer","optional":false},{"key":"api_key","from":"api_key","optional":false}]},
+  "voice_notes_test": {"method":"voice.notes.test","params":[{"key":"language","from":"language","optional":true}]},
   "voice_settings_get": {"method":"voice.settings.get","params":[]},
   "voice_settings_update": {"method":"voice.settings.update","params":[{"key":"settings","from":"settings","optional":false}]},
   "voice_target_resolve": {"method":"voice.target.resolve","params":[{"key":"focused_session_id","from":"focused_session_id","optional":true}]},

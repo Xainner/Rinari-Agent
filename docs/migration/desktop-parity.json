@@ -3126,9 +3126,7 @@
       "kind": "engine",
       "method": "voice.catalog.get",
       "manual": false,
-      "callers": [
-        "src/features/conversation/api.ts"
-      ]
+      "callers": []
     },
     {
       "command": "voice_key_clear",
@@ -3141,6 +3139,13 @@
       "command": "voice_key_set",
       "kind": "engine",
       "method": "voice.key.set",
+      "manual": false,
+      "callers": []
+    },
+    {
+      "command": "voice_notes_test",
+      "kind": "engine",
+      "method": "voice.notes.test",
       "manual": false,
       "callers": []
     },
@@ -3212,9 +3217,7 @@
       "kind": "engine",
       "method": "voice.voices.list",
       "manual": false,
-      "callers": [
-        "src/features/conversation/api.ts"
-      ]
+      "callers": []
     },
     {
       "command": "voice_voices_preview",
@@ -3343,10 +3346,10 @@
     }
   ],
   "summary": {
-    "commands": 398,
-    "engine_backed": 392,
+    "commands": 399,
+    "engine_backed": 393,
     "host_only": 6,
     "manual_adapters": 8,
-    "without_callers": 125
+    "without_callers": 128
   }
 }

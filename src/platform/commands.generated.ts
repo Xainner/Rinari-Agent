@@ -377,6 +377,7 @@ export type DesktopCommand =
   | "voice_catalog_get"
   | "voice_key_clear"
   | "voice_key_set"
+  | "voice_notes_test"
   | "voice_settings_get"
   | "voice_settings_update"
   | "voice_target_resolve"
@@ -777,6 +778,7 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   "voice_catalog_get",
   "voice_key_clear",
   "voice_key_set",
+  "voice_notes_test",
   "voice_settings_get",
   "voice_settings_update",
   "voice_target_resolve",
@@ -1192,6 +1194,7 @@ export const ENGINE_BACKED_COMMANDS: readonly EngineBackedCommand[] = [
   "voice_catalog_get",
   "voice_key_clear",
   "voice_key_set",
+  "voice_notes_test",
   "voice_settings_get",
   "voice_settings_update",
   "voice_target_resolve",

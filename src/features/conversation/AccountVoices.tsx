@@ -5,7 +5,7 @@ import { Select, type SelectOption } from '../../components/ui/select'
 import { hasTranslation, useI18n } from '../../i18n'
 import { commandMessage } from '../../services/engine'
 import type { VoiceSettings } from '../../types/protocol.generated'
-import { voiceApi, type AccountVoice, type VoiceChoice } from './api'
+import { voiceApi, type AccountModel, type AccountVoice, type VoiceChoice } from './api'
 
 const DEFAULT = '__layer_default__'
 
@@ -29,19 +29,23 @@ function detailOf(voice: AccountVoice, t: (key: string) => string): string | und
  * fábrica, las clonadas y las diseñadas allá. Cada una se escucha antes de
  * elegirla; la muestra la trae el Engine.
  */
-export default function AccountVoices({ layer, product, value, enabled, onChange }: {
+export default function AccountVoices({ layer, product, value, enabled, onChange, id = 'conversation-voice', onModels }: {
   layer: string
   product: string
-  value: VoiceSettings['voice']
+  value: VoiceSettings['voice'] | null
   enabled: boolean
   onChange: (voice: VoiceChoice) => void
+  /** El id del selector (y su testId): dos en la misma pantalla no se pisan. */
+  id?: string
+  /** Los modelos de voz de la cuenta, que vienen con la lista de voces. */
+  onModels?: (models: AccountModel[]) => void
 }) {
   const { t } = useI18n()
   const [voices, setVoices] = useState<AccountVoice[] | null>(null)
   const [playing, setPlaying] = useState(false)
   const [loadingPreview, setLoadingPreview] = useState(false)
   const audio = useRef<HTMLAudioElement | null>(null)
-  const chosen = typeof value === 'string' ? null : (value as { id?: unknown; name?: unknown })
+  const chosen = typeof value === 'string' || value === null ? null : (value as { id?: unknown; name?: unknown })
   const selected = typeof chosen?.id === 'string' ? chosen.id : ''
   const savedName = typeof chosen?.name === 'string' ? chosen.name : undefined
 
@@ -55,7 +59,9 @@ export default function AccountVoices({ layer, product, value, enabled, onChange
     voiceApi
       .voices(layer)
       .then((found) => {
-        if (alive) setVoices(found.voices)
+        if (!alive) return
+        setVoices(found.voices)
+        onModels?.(found.models ?? [])
       })
       .catch((err) => {
         if (!alive) return
@@ -108,7 +114,7 @@ export default function AccountVoices({ layer, product, value, enabled, onChange
       <div className="flex items-end gap-2">
         <div className="flex-1">
           <Select
-            id="conversation-voice"
+            id={id}
             value={selected || DEFAULT}
             options={options}
             label={t('conversation.voice')}
@@ -120,11 +126,11 @@ export default function AccountVoices({ layer, product, value, enabled, onChange
                 onChange({ id: next, ...(voice ? { name: voice.name } : {}) })
               }
             }}
-            testId="conversation-voice"
+            testId={id}
           />
         </div>
         {current?.has_preview && (
-          <button type="button" className="btn btn-secondary btn-sm" disabled={loadingPreview} onClick={() => void preview()} data-testid="conversation-voice-preview">
+          <button type="button" className="btn btn-secondary btn-sm" disabled={loadingPreview} onClick={() => void preview()} data-testid={`${id}-preview`}>
             {playing ? <Square size={13} aria-hidden="true" /> : <Play size={13} aria-hidden="true" />}
             {playing ? t('conversation.voicePreviewStop') : t('conversation.voicePreview')}
           </button>

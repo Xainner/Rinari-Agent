@@ -44,6 +44,28 @@ export interface AccountVoice {
   has_preview: boolean
 }
 
+/** Un modelo de voz de la cuenta (ElevenLabs), para las notas de voz. */
+export interface AccountModel {
+  id: string
+  name: string
+}
+
+/** Lo que pueden usar sus notas de voz (`voice_notes_v1`). */
+export interface VoiceNotesCatalog {
+  sources: Array<'conversation' | 'openai' | 'elevenlabs'>
+  openai_voices: string[]
+  openai_default_voice: string
+  elevenlabs_default_model: string
+}
+
+/** De dónde salen sus notas de voz (ajuste `notes` de la conversación). */
+export type VoiceNotes = {
+  source: 'conversation' | 'openai' | 'elevenlabs'
+  provider_id: string | null
+  voice: VoiceChoice | null
+  model: string | null
+}
+
 export interface VoiceTranscriptPage {
   items: VoiceFragment[]
   next_cursor: number | null
@@ -53,7 +75,7 @@ export type VoiceControl = 'heartbeat' | 'mute' | 'unmute' | 'language' | 'speec
 
 /** La conversación por voz (`voice_conversation_v1`, idea-conversacion.md). */
 export const voiceApi = {
-  catalog: () => platform().command<{ layers: VoiceLayer[] }>('voice_catalog_get'),
+  catalog: () => platform().command<{ layers: VoiceLayer[]; notes?: VoiceNotesCatalog }>('voice_catalog_get'),
   settings: () => platform().command<VoiceSettings>('voice_settings_get'),
   update: (settings: Partial<Omit<VoiceSettings, 'voice'>> & { voice?: VoiceChoice }) =>
     platform().command<VoiceSettings>('voice_settings_update', { settings }),
@@ -65,7 +87,10 @@ export const voiceApi = {
     platform().command<{ description: string }>('voice_voice_suggest', { language, ...(sessionId ? { session_id: sessionId } : {}) }),
   setKey: (layer: string, apiKey: string) => platform().command<{ layer: string; has_key: boolean }>('voice_key_set', { layer, api_key: apiKey }),
   clearKey: (layer: string) => platform().command<{ layer: string; has_key: boolean }>('voice_key_clear', { layer }),
-  voices: (layer: string) => platform().command<{ voices: AccountVoice[] }>('voice_voices_list', { layer }),
+  voices: (layer: string) => platform().command<{ voices: AccountVoice[]; models?: AccountModel[] }>('voice_voices_list', { layer }),
+  /** Una nota corta con la voz de las notas tal como está, para oírla antes de usarla. */
+  notesTest: (language: string) =>
+    platform().command<{ mime: string; data: string; voice: string; note?: string }>('voice_notes_test', { language }),
   preview: (layer: string, voiceId: string) =>
     platform().command<{ mime: string; data: string }>('voice_voices_preview', { layer, voice_id: voiceId }),
   relay: (callId: string, requestId: string, events: Record<string, unknown>[]) =>

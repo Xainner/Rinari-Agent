@@ -14,6 +14,32 @@ afterEach(cleanup)
 const NOW = 1_700_000_000_000
 
 describe('errands between environments (E6a)', () => {
+  it('a tool Rinari used here from the server reads as her line, naming the tool', () => {
+    render(
+      <I18nProvider lang="es">
+        <MessageBubble
+          message={{
+            id: 'm-direct',
+            role: 'user',
+            createdAt: 0,
+            content: 'fs.read',
+            origin: {
+              kind: 'environment',
+              direct: { run_id: 'direct_1', tool: 'fs.read', arguments: { path: 'C:/nota.txt' } },
+              environment: { id: 'env-server', name: 'Servidor' },
+              session_id: 'ses-remote',
+              request: 'fs.read',
+            } as never,
+          }}
+        />
+      </I18nProvider>,
+    )
+    const line = screen.getByTestId('direct-received')
+    expect(line.textContent).toContain('Rinari, desde')
+    expect(line.textContent).toContain('Servidor')
+    expect(screen.queryByTestId('errand-received')).toBeNull()
+  })
+
   it('an errand another environment sent reads as a line, not as the owner writing', () => {
     render(
       <I18nProvider lang="es">

@@ -9,6 +9,7 @@ import { environmentLabel, useEnvironments, type EnvironmentView } from '../../s
 import { markRecovered, recoveredFrom, usePresenceStore } from '../../stores/presence'
 import { CONTINUE_CAPABILITY, movePresence, presenceMoving } from '../environments/continueElsewhere'
 import { copyWhen } from './presenceCopy'
+import { offerDirectUse } from './PresenceDirect'
 
 const ASKED_KEY = 'rinari.presence.moveOffer.v1'
 
@@ -160,6 +161,8 @@ export default function PresenceMoveOffer() {
         store.setEngine(server.engine)
         await store.load(presenceEngines())
         toast.success(t('presence.home.moved', { name }))
+        // Ya allí: ¿puede usar esta PC desde el servidor? (idea-presencia §7.2)
+        await offerDirectUse(server, ask, t)
       } catch (error) {
         toast.error(commandMessage(error))
       } finally {

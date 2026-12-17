@@ -76,6 +76,18 @@ describe('offering to move her when a server connects (vivir en el servidor, pie
     expect(screen.queryByText('¿Mudar a Rinari a Servidor?')).toBeNull()
   })
 
+  it('once moved, asks whether she may use this computer from there', async () => {
+    serverHas(false)
+    useEnvironments.setState({ environments: [{ ...pc, capabilities: { ...CAN, environment_direct_v1: true } }, server] })
+    vi.spyOn(engineApi, 'environmentGet').mockResolvedValue({ environment: { id: 'env_pc', name: 'PC de casa', name_set: true, public_key: null, direct: false } })
+    const update = vi.spyOn(engineApi, 'environmentUpdate').mockResolvedValue({ environment: { id: 'env_pc', name: 'PC de casa', name_set: true, public_key: null, direct: true } })
+    mount()
+    await userEvent.click(await screen.findByRole('button', { name: 'Mudarla' }))
+    expect(await screen.findByText('¿Dejar que Rinari use esta PC desde Servidor?')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Permitir' }))
+    await waitFor(() => expect(update).toHaveBeenCalledWith('local', { direct: true }))
+  })
+
   it('a no leaves her here and is not asked again', async () => {
     serverHas(false)
     mount()

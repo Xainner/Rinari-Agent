@@ -104,6 +104,8 @@ export type DesktopCommand =
   | "engine_shutdown"
   | "engine_start"
   | "engine_status"
+  | "environment_get"
+  | "environment_update"
   | "execution_settings_get"
   | "execution_settings_set"
   | "followup_accept"
@@ -505,6 +507,8 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   "engine_shutdown",
   "engine_start",
   "engine_status",
+  "environment_get",
+  "environment_update",
   "execution_settings_get",
   "execution_settings_set",
   "followup_accept",
@@ -922,6 +926,8 @@ export const ENGINE_BACKED_COMMANDS: readonly EngineBackedCommand[] = [
   "documents_range_get",
   "documents_report_get",
   "documents_revisions_list",
+  "environment_get",
+  "environment_update",
   "execution_settings_get",
   "execution_settings_set",
   "followup_accept",

@@ -124,6 +124,12 @@ export interface ContinueCheck {
     checklist: boolean
     mode: string
     permission_profile: string
+    /**
+     * Lo que viaja con Presencia fuera de su conversación («vivir en el
+     * servidor», pieza 5): encargos, lo guardado, «Hice sola», respuestas,
+     * diario y recuerdos. `null` en un chat normal; sin el campo, un Engine anterior.
+     */
+    presence?: { orders: number; inbox: number; actions: number; replies: number; diary: number; memories: number } | null
   }
   stays: { grants: number; children: number; schedules: number }
   goal: { objective: string; state: string } | null

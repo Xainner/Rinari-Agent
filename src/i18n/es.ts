@@ -3486,6 +3486,7 @@ export const es = {
   'presence.away.notice': "Rinari está en {name} y no responde. Lo que le escribas le llega al reconectar.",
   'presence.away.waiting': "En espera: {count}.",
   'presence.away.discard': "Descartar",
+  'presence.away.unsent': "Mensajes que escribiste sin conexión y aún no salieron: {count}. Salen en cuanto Rinari pueda recibirlos.",
   'presence.away.noFiles': "Rinari está en tu servidor y no responde: los archivos necesitan la conexión. El texto sí puede esperar.",
   'presence.away.full': "Ya hay {count} mensajes esperando a Rinari. Espera a que su servidor vuelva o descarta la cola.",
   'presence.away.recoverHint': "Si no vuelve, puedes recuperarla en Ajustes → Entornos.",

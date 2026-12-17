@@ -45,7 +45,8 @@ export default function PresenceOutboxSender() {
 
 /**
  * La caja lo dice: vive en un servidor que ahora no responde, y lo escrito le
- * llega al reconectar. Con la cola, cuántos esperan y cómo descartarlos.
+ * llega al reconectar. Con la cola, cuántos esperan y cómo descartarlos. Si ya
+ * volvió y algo no pudo salir, también se ve: nunca queda una cola escondida.
  */
 export function PresenceAwayNotice() {
   const { t } = useI18n()
@@ -54,15 +55,15 @@ export function PresenceAwayNotice() {
   const sessionId = usePresenceStore((state) => state.sessionId)
   const environment = useEnvironments((state) => state.environments.find((item) => item.engine === engine))
   const waiting = usePresenceOutbox((state) => outboxFor(state.entries, sessionId).length)
-  if (!away) return null
+  if (!away && waiting === 0) return null
   const name = environmentLabel(environment, t('servers.thisComputer'))
   return (
     <p className="act-notice presence-away" data-tone="warning" role="status" data-testid="presence-away">
       <span className="act-notice-icon" aria-hidden="true"><CloudOff size={13} /></span>
       <span className="min-w-0 flex-1">
-        {t('presence.away.notice', { name })}
-        {waiting > 0 && <> {t('presence.away.waiting', { count: waiting })}</>}
-        {presenceCopyOf(engine) && <> {t('presence.away.recoverHint')}</>}
+        {away ? t('presence.away.notice', { name }) : t('presence.away.unsent', { count: waiting })}
+        {away && waiting > 0 && <> {t('presence.away.waiting', { count: waiting })}</>}
+        {away && presenceCopyOf(engine) && <> {t('presence.away.recoverHint')}</>}
       </span>
       {waiting > 0 && sessionId && (
         <button type="button" className="act-notice-action" data-testid="presence-away-discard" onClick={() => usePresenceOutbox.getState().clear(sessionId)}>

@@ -98,8 +98,21 @@ describe('never two at once, and a queue while her server is away (vivir en el s
     await usePresenceStore.getState().load(['local', 'srv'])
     await waitFor(() => expect(commands.sendTo).toHaveBeenCalledWith('ses_srv', '¿sigues ahí?\n\nrevisa el correo'))
     await waitFor(() => expect(usePresenceOutbox.getState().entries).toEqual([]))
-    expect(screen.queryByTestId('presence-away')).toBeNull()
+    await waitFor(() => expect(screen.queryByTestId('presence-away')).toBeNull())
     expect(commands.sendTo).toHaveBeenCalledTimes(1)
+  })
+
+  it('a queue that could not go out stays visible once she is back', async () => {
+    useEnvironments.setState({ environments: [pc, server] })
+    usePresenceStore.setState({ loaded: true, enabled: true, away: true, engine: 'srv', sessionId: 'ses_srv' })
+    holdWhileAway('ses_srv', 'uno', 0)
+    usePresenceStore.setState({ away: false })
+    commands.sendTo.mockResolvedValue(false)
+    render(<I18nProvider lang="es"><PresenceAwayNotice /><PresenceOutboxSender /></I18nProvider>)
+    await waitFor(() => expect(commands.sendTo).toHaveBeenCalled())
+    expect(screen.getByTestId('presence-away').textContent).toContain('aún no salieron: 1')
+    await userEvent.click(screen.getByTestId('presence-away-discard'))
+    expect(screen.queryByTestId('presence-away')).toBeNull()
   })
 
   it('waits for her turn to end before sending, and the queue can be discarded', async () => {

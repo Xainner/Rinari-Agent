@@ -3468,6 +3468,7 @@ export const en: Record<I18nKey, string> = {
   'presence.away.notice': "Rinari is on {name} and isn't answering. What you write reaches her when it's back.",
   'presence.away.waiting': "Waiting: {count}.",
   'presence.away.discard': "Discard",
+  'presence.away.unsent': "Messages you wrote while offline that have not gone out yet: {count}. They go as soon as Rinari can take them.",
   'presence.away.noFiles': "Rinari is on your server and isn't answering: files need the connection. Text can wait.",
   'presence.away.full': "{count} messages are already waiting for Rinari. Wait for her server to come back or discard them.",
   'presence.away.recoverHint': "If it doesn't come back, you can recover her in Settings → Environments.",

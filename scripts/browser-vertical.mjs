@@ -69,7 +69,23 @@ input,button{font-size:16px;padding:6px 10px;}</style></head>
 const HOSTILE_DOWNLOAD_NAME = '../../CON.txt'
 const DOWNLOAD_BODY = 'contenido-descargado-vertical'
 
+/**
+ * Una mensajería de mentira (paso INBOX): su título lleva el contador de no
+ * leídos, que sube a 1 y luego a 2.
+ */
+const INBOX = `<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Inbox</title></head>
+<body><p>inbox</p><script>
+setTimeout(() => { document.title = '(1) Inbox' }, 1500)
+setTimeout(() => { document.title = '(2) Inbox' }, 3500)
+</script></body></html>`
+
 const fixtureServer = createServer((request, response) => {
+  if ((request.url ?? '').startsWith('/inbox')) {
+    response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
+    response.end(INBOX)
+    return
+  }
   if ((request.url ?? '').startsWith('/descarga')) {
     response.writeHead(200, {
       'Content-Type': 'application/octet-stream',

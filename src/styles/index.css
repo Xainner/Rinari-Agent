@@ -2476,6 +2476,21 @@ html[data-motion='reduced'] .call-bar-pulse { animation: none; }
 .presence-card[data-tone='calm'] .presence-card-dot { background: var(--accent-2); }
 .presence-card[data-tone='off'] .presence-card-dot { background: var(--ink-5); }
 .presence-card > .btn { flex: none; }
+/* Una respuesta que propuso (plan 0.4.6 §11.2): el texto entero y sus botones debajo. */
+.presence-proposal { flex-wrap: wrap; align-items: flex-start; }
+.presence-proposal > .presence-card-dot { margin-top: 6px; }
+.presence-proposal-text { display: block; margin-top: 3px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; line-height: 1.45; color: var(--text-muted); quotes: '«' '»'; }
+.presence-proposal-edit { margin-top: 4px; width: 100%; min-height: 64px; resize: vertical; font-size: 12.5px; }
+.presence-proposal-actions { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; padding-left: 17px; }
+/* Ajustes → Presencia → Mensajes: bandejas, reglas y sus formularios. */
+.presence-msg-item { display: flex; min-width: 0; align-items: center; gap: 10px; min-height: 44px; padding: 6px 8px 6px 10px; border: 1px solid var(--line-1); border-radius: var(--r-md); background: rgb(255 255 255 / 0.02); }
+.presence-msg-item > .btn { flex: none; }
+.presence-msg-text { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 1px; }
+.presence-msg-text b { display: flex; min-width: 0; align-items: center; gap: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; color: var(--text); }
+.presence-msg-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--text-subtle); }
+.presence-msg-chip { font-size: 10px; }
+.presence-msg-form { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--glass-1); animation: rinari-rise var(--dur-base) var(--ease-out) both; }
+.presence-msg-field { display: flex; flex-direction: column; gap: 4px; }
 .presence-auto-brake { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; padding: 4px 4px 4px 10px; border: 1px solid var(--line-1); border-radius: var(--r-md); font-size: 11.5px; color: var(--text-subtle); animation: rinari-rise var(--dur-slow) var(--ease-out) both; }
 .presence-auto-brake[data-paused='true'] { border-color: color-mix(in srgb, var(--warning) 35%, transparent); background: color-mix(in srgb, var(--warning) 6%, transparent); color: var(--text-muted); }
 .presence-card-icon { display: grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 8px; background: rgb(147 88 255 / 0.12); color: var(--accent-2); }

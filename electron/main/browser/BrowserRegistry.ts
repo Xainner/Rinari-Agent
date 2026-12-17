@@ -44,6 +44,12 @@ import type { ResolvedLayout } from './ViewLayoutCoordinator'
  * siendo de su contexto (§5.3).
  */
 export const BROWSER_PARTITION = 'persist:rinari-browser'
+/**
+ * El perfil de Presencia (plan 0.4.6 §11.2): las bandejas del dueño (su
+ * WhatsApp Web, su correo) viven aquí y no en el de los chats, así que un
+ * chat con herramientas de navegador no ve las sesiones que ella vigila.
+ */
+export const PRESENCE_PARTITION = 'persist:rinari-presence'
 /** La barrera no guarda nada: es una página vacía que solo recibe clics. */
 const BARRIER_PARTITION = 'rinari-browser-barrier'
 /** Varios cambios de carga, título o dirección seguidos se avisan como uno. */
@@ -228,6 +234,12 @@ export interface TargetEntry {
   debugReady: Promise<void> | null
   /** Cuenta como visible aunque la ventana esté oculta (`keepPainting`). */
   painting?: boolean
+  /**
+   * Una bandeja que Presencia vigila (plan 0.4.6 §11.2): sin el freno de
+   * fondo, para que con la ventana en la bandeja siga recibiendo y cambie su
+   * título como una pestaña a la vista.
+   */
+  watched?: boolean
 }
 
 export interface ContextEntry {
@@ -306,6 +318,8 @@ export interface RegistryDeps {
    * la ventana oculta: necesitan un primer cuadro (`hiddenWake.ts`).
    */
   onPageNeedsFrame?: () => void
+  /** El perfil de una sesión; sin esto, el compartido de los chats. */
+  partitionFor?: (sessionId: string) => string
 }
 
 /**
@@ -371,8 +385,19 @@ export class BrowserRegistry {
   private applyPainting(entry: TargetEntry): void {
     const contents = entry.view.webContents
     if (contents.isDestroyed() || Boolean(entry.painting) === this.painting) return
-    contents.setBackgroundThrottling(!this.painting)
+    contents.setBackgroundThrottling(!(this.painting || entry.watched))
     entry.painting = this.painting
+  }
+
+  /**
+   * Una página que Presencia vigila (plan 0.4.6 §11.2): sin freno de fondo
+   * mientras viva, haga lo que haga `keepPainting`.
+   */
+  watchPage(entry: TargetEntry): void {
+    const contents = entry.view.webContents
+    if (contents.isDestroyed() || entry.watched) return
+    entry.watched = true
+    contents.setBackgroundThrottling(false)
   }
 
   /** Crea el contexto de una sesión, o devuelve el que ya tenga. */
@@ -384,7 +409,7 @@ export class BrowserRegistry {
     }
 
     const contextId = randomUUID()
-    const partition = BROWSER_PARTITION
+    const partition = this.deps.partitionFor?.(sessionId) ?? BROWSER_PARTITION
     const container = new View()
     // En el suelo, no a cero: ver `LAYOUT_FLOOR`. Un contexto que se usa antes
     // de que el usuario abra el panel tiene que maquetar igual.
@@ -824,7 +849,9 @@ export class BrowserRegistry {
    */
   private routeDownloads(): void {
     if (this.stopDownloadRouting) return
-    const profile = electronSession.fromPartition(BROWSER_PARTITION)
+    // También el de Presencia: sin oyente, una descarga allí abriría el
+    // diálogo de guardado del sistema.
+    const profiles = [BROWSER_PARTITION, PRESENCE_PARTITION].map((name) => electronSession.fromPartition(name))
     const onWillDownload = (_event: unknown, item: DownloadItem, contents: WebContents) => {
       const owner = [...this.contexts.values()].find((context) => this.owns(context, contents))
       if (owner?.downloads) {
@@ -836,9 +863,9 @@ export class BrowserRegistry {
         this.deps.onEvent({ kind: 'download-blocked', contextId: owner.contextId, detail: { suggested: item.getFilename() } })
       }
     }
-    profile.on('will-download', onWillDownload)
+    for (const profile of profiles) profile.on('will-download', onWillDownload)
     this.stopDownloadRouting = () => {
-      profile.off('will-download', onWillDownload)
+      for (const profile of profiles) profile.off('will-download', onWillDownload)
       this.stopDownloadRouting = null
     }
   }

@@ -2,9 +2,12 @@ import { Bell, CalendarClock, LoaderCircle, Sun } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useI18n } from '../../i18n'
 import { engineApi, type ScheduledTask } from '../../services/engine'
+import { usePresenceStore } from '../../stores/presence'
 import type { NotificationTarget } from '../../stores/notificationCenter'
 import { clockLabel, startOfDay, type DayEntry } from './briefing'
+import { isOpenProposal } from './autonomy'
 import PresenceAutonomy from './PresenceAutonomy'
+import { ProposalCard } from './PresenceReplies'
 
 export interface PresenceChat {
   id: string
@@ -38,6 +41,10 @@ export default function PresencePanel({ waiting, working, today, schedules, onOp
   const { t, lang } = useI18n()
   const now = useNow()
   const watching = useWatching(schedules)
+  // Las respuestas que propuso también te esperan (plan 0.4.6 §11.2).
+  const replies = usePresenceStore((state) => state.replies)
+  const proposals = replies.filter(isOpenProposal)
+  const waits = waiting.length + proposals.length
   return (
     <aside className="presence-panel" aria-label={t('presence.panel')} data-testid="presence-panel">
       <header className="presence-day-head">
@@ -45,8 +52,9 @@ export default function PresencePanel({ waiting, working, today, schedules, onOp
         <p>{t('presence.day.subtitle')}</p>
       </header>
 
-      <Group testId="presence-waiting" icon={<Bell size={13} aria-hidden="true" />} title={t('presence.panel.waiting')} count={waiting.length} index={0}>
-        {waiting.length === 0 ? <p className="presence-empty">{t('presence.panel.waitingEmpty')}</p> : waiting.map((chat) => (
+      <Group testId="presence-waiting" icon={<Bell size={13} aria-hidden="true" />} title={t('presence.panel.waiting')} count={waits} index={0}>
+        {proposals.map((proposal) => <ProposalCard key={proposal.id} proposal={proposal} />)}
+        {waits === 0 ? <p className="presence-empty">{t('presence.panel.waitingEmpty')}</p> : waiting.map((chat) => (
           <button key={chat.id} type="button" className="presence-card" data-tone="warning" onClick={() => onOpen(chat.id)}>
             <span className="presence-card-dot" aria-hidden="true" />
             <span className="presence-card-text">
@@ -91,7 +99,7 @@ export default function PresencePanel({ waiting, working, today, schedules, onOp
                 </li>
               )
             })}
-            <li data-kind="now"><div><time>{t('presence.day.now')}</time><span>{nowText(waiting.length, working.length, t)}</span></div></li>
+            <li data-kind="now"><div><time>{t('presence.day.now')}</time><span>{nowText(waits, working.length, t)}</span></div></li>
           </ol>
         )}
       </Group>

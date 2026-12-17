@@ -153,3 +153,31 @@ describe('botones y «Responder» (#64)', () => {
     expect(created[0].options.hasReply).toBeUndefined()
   })
 })
+
+describe('una respuesta que propuso Presencia (plan 0.4.6 §11.2)', () => {
+  it('«Enviar» y la caja de cambiarla vuelven con la respuesta, no con su chat', () => {
+    const notifications = service()
+    const target = { sessionId: 'ses_presence', proposalId: 'rep_1' }
+    notifications.send({
+      title: 'Respuesta para Ana',
+      body: 'Sí, a las 7 estoy.',
+      target,
+      actions: [{ id: 'send-reply', label: 'Enviar' }],
+      reply: { placeholder: 'Escribe otra respuesta…' },
+    })
+    const [native] = created
+    expect(native.options).toMatchObject({ actions: [{ type: 'button', text: 'Enviar' }], hasReply: true })
+    native.handlers.action({ actionIndex: 0 })
+    expect(activated).toEqual([{ ...target, action: 'send-reply' }])
+    native.handlers.reply({ reply: '  Llego 7:15  ' })
+    expect(replies).toEqual([{ target, text: 'Llego 7:15' }])
+  })
+
+  it('dos propuestas con el mismo texto no se deduplican entre sí', () => {
+    const notifications = service()
+    const aviso = { title: 'Respuesta para Ana', body: 'Sí', target: { sessionId: 'p', proposalId: 'rep_1' } }
+    expect(notifications.send(aviso)).toBe(true)
+    expect(notifications.send({ ...aviso, target: { sessionId: 'p', proposalId: 'rep_2' } })).toBe(true)
+    expect(notifications.send(aviso)).toBe(false)
+  })
+})

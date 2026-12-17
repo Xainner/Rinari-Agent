@@ -1,0 +1,257 @@
+// @vitest-environment jsdom
+// «Rinari atiende tus mensajes» en la app (plan 0.4.6 §11.2): las bandejas y
+// reglas en Ajustes, las respuestas que propuso en «Te espera» con Enviar,
+// Cambiar y Descartar, lo que salió en «Mensajes», y el aviso con «Enviar».
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { ReactNode } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { I18nProvider, translate } from '../../i18n'
+import * as notifications from '../../services/notifications'
+import * as engine from '../../services/engine'
+import { engineApi, type PresenceAction, type PresenceAutonomy as Autonomy, type PresenceMessages, type PresenceReply } from '../../services/engine'
+import { usePresenceStore } from '../../stores/presence'
+import { attentionText, isOpenProposal, isSentReply, proposalOf, replyMeta, triggerText } from './autonomy'
+import AutonomyNotifier from './AutonomyNotifier'
+import MessagesSettings from './MessagesSettings'
+import PresenceAutonomy from './PresenceAutonomy'
+import PresencePanel from './PresencePanel'
+
+const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate('es', key, vars)
+const wrap = (node: ReactNode) => render(<I18nProvider lang="es">{node}</I18nProvider>)
+
+const PAGE = { id: 'inb_page', kind: 'browser' as const, name: 'Mi mensajería', enabled: true, url: 'https://chat.example.com/' }
+const MESSAGES: PresenceMessages = {
+  inboxes: [PAGE],
+  rules: [{ id: 'rul_1', who: 'Ana', group: false, inbox_id: null, mode: 'propose', instructions: 'Breve', until: null }],
+  unknown: 'nothing',
+  max_in_row: 3,
+}
+const reply = (partial: Partial<PresenceReply> = {}): PresenceReply => ({
+  id: 'rep_1',
+  inbox_id: 'inb_page',
+  inbox_name: 'Mi mensajería',
+  who: 'Ana',
+  thread: '',
+  incoming: '¿Llegas a las 7?',
+  text: 'Sí, a las 7 estoy.',
+  kind: 'proposal',
+  status: 'pending',
+  how: null,
+  rule_id: 'rul_1',
+  action_id: null,
+  error: null,
+  created_at: '2026-12-16T15:00:00Z',
+  updated_at: '2026-12-16T15:00:00Z',
+  ...partial,
+})
+const AUTONOMY: Autonomy = { paused: false, quiet_hours: null, budget_turn_usd: null, budget_day_usd: null, pulse_minutes: 0, spent_today_usd: 0, running: false, orders: 0 }
+
+beforeEach(() => {
+  usePresenceStore.setState({
+    supported: true, loaded: true, enabled: true, engine: 'local', sessionId: 'p', session: null, full: true, chatPermissions: 'full-access',
+    autonomy: AUTONOMY, orders: [], actions: [], kept: [], messages: MESSAGES, replies: [],
+  })
+})
+afterEach(() => { cleanup(); vi.restoreAllMocks() })
+
+describe('the words', () => {
+  it('names a proposal, a sent reply and why she woke', () => {
+    const proposal = reply()
+    expect(proposalOf({ kind: 'proposal', proposal })).toEqual(proposal)
+    expect(proposalOf({ kind: 'event', item: {} })).toBeNull()
+    expect(attentionText({ kind: 'proposal', proposal }, t)).toEqual({ title: 'Respuesta para Ana · Mi mensajería', body: 'Sí, a las 7 estoy.', sessionId: null })
+    expect(isOpenProposal(proposal)).toBe(true)
+    expect(isOpenProposal(reply({ status: 'discarded' }))).toBe(false)
+    expect(isSentReply(reply({ kind: 'sent', status: 'sent', how: 'auto' }))).toBe(true)
+    expect(replyMeta(reply({ kind: 'sent', status: 'sent', how: 'auto' }), t)).toBe('Por su cuenta')
+    expect(replyMeta(reply({ status: 'failed', error: 'no page' }), t)).toBe('No se pudo enviar: no page')
+    const woke = { trigger: 'messages', reason: 'Mi mensajería' } as PresenceAction
+    expect(triggerText(woke, [], t)).toBe('Mensajes en «Mi mensajería»')
+    expect(triggerText({ ...woke, trigger: 'reply', reason: 'Ana' }, [], t)).toBe('Enviar la respuesta que aprobaste a Ana')
+  })
+})
+
+describe('«Te espera» with her proposals', () => {
+  const panel = () => wrap(
+    <PresencePanel waiting={[]} working={[]} today={[]} schedules={false} onOpen={() => {}} onOpenTarget={() => {}} onOpenSchedules={() => {}} />,
+  )
+
+  it('shows the proposal and counts it as waiting', () => {
+    usePresenceStore.setState({ replies: [reply(), reply({ id: 'rep_gone', status: 'discarded' })] })
+    panel()
+    const waiting = screen.getByTestId('presence-waiting')
+    expect(within(waiting).getAllByTestId('presence-proposal')).toHaveLength(1)
+    expect(within(waiting).getByText('Para Ana · Mi mensajería')).toBeTruthy()
+    expect(within(waiting).getByText('Te escribió: «¿Llegas a las 7?»')).toBeTruthy()
+    expect(within(waiting).getByTestId('presence-proposal-text').textContent).toBe('Sí, a las 7 estoy.')
+    expect(within(waiting).queryByText('Nada espera tu respuesta.')).toBeNull()
+  })
+
+  it('sends it as is', async () => {
+    const resolve = vi.spyOn(engineApi, 'presenceProposalResolve').mockResolvedValue({ proposal: reply({ status: 'approved' }) })
+    usePresenceStore.setState({ replies: [reply()] })
+    panel()
+    await userEvent.click(screen.getByTestId('presence-proposal-send'))
+    expect(resolve).toHaveBeenCalledWith('rep_1', 'send', undefined, 'local')
+    await waitFor(() => expect(screen.getByText('Rinari la está enviando…')).toBeTruthy())
+    expect(screen.queryByTestId('presence-proposal-send')).toBeNull()
+  })
+
+  it('sends it changed', async () => {
+    const resolve = vi.spyOn(engineApi, 'presenceProposalResolve').mockResolvedValue({ proposal: reply({ status: 'approved', text: 'Llego 7:15' }) })
+    usePresenceStore.setState({ replies: [reply()] })
+    panel()
+    await userEvent.click(screen.getByTestId('presence-proposal-change'))
+    const box = screen.getByTestId('presence-proposal-edit')
+    await userEvent.clear(box)
+    await userEvent.type(box, 'Llego 7:15')
+    await userEvent.click(screen.getByTestId('presence-proposal-send'))
+    expect(resolve).toHaveBeenCalledWith('rep_1', 'send', 'Llego 7:15', 'local')
+  })
+
+  it('discards it', async () => {
+    const resolve = vi.spyOn(engineApi, 'presenceProposalResolve').mockResolvedValue({ proposal: reply({ status: 'discarded' }) })
+    usePresenceStore.setState({ replies: [reply()] })
+    panel()
+    await userEvent.click(screen.getByTestId('presence-proposal-discard'))
+    expect(resolve).toHaveBeenCalledWith('rep_1', 'discard', undefined, 'local')
+    await waitFor(() => expect(screen.queryByTestId('presence-proposal')).toBeNull())
+    expect(screen.getByText('Nada espera tu respuesta.')).toBeTruthy()
+  })
+})
+
+describe('«Mensajes» in «Su día»', () => {
+  it('shows what went out and how', () => {
+    usePresenceStore.setState({
+      replies: [
+        reply({ id: 'rep_auto', kind: 'sent', status: 'sent', how: 'auto', text: 'Ya voy' }),
+        reply({ id: 'rep_ok', status: 'sent', how: 'approved', text: 'Sí' }),
+        reply({ id: 'rep_pending' }),
+      ],
+    })
+    wrap(<PresenceAutonomy index={2} />)
+    const group = screen.getByTestId('presence-replies')
+    const rows = within(group).getAllByTestId('presence-reply')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].textContent).toContain('A Ana · Mi mensajería: «Ya voy»')
+    expect(rows[0].textContent).toContain('Por su cuenta')
+    expect(rows[1].textContent).toContain('Aprobada por ti')
+  })
+})
+
+describe('Ajustes → Presencia → Mensajes', () => {
+  const echo = () =>
+    vi.spyOn(engineApi, 'presenceMessagesSet').mockImplementation(async (change) => ({
+      messages: {
+        ...usePresenceStore.getState().messages!,
+        ...change,
+        inboxes: (change.inboxes ?? usePresenceStore.getState().messages!.inboxes).map((inbox, index) => ({ id: inbox.id ?? `inb_new${index}`, ...inbox })),
+        rules: (change.rules ?? usePresenceStore.getState().messages!.rules).map((rule, index) => ({ id: rule.id ?? `rul_new${index}`, ...rule })),
+      } as PresenceMessages,
+    }))
+
+  it('lists the inboxes and rules, and shows nothing on a version without them', () => {
+    const { unmount } = wrap(<MessagesSettings />)
+    expect(screen.getByTestId('presence-msg-inbox').textContent).toContain('Mi mensajería')
+    expect(screen.getByTestId('presence-msg-inbox').textContent).toContain('https://chat.example.com/')
+    expect(screen.getByTestId('presence-msg-rule').textContent).toContain('Ana')
+    expect(screen.getByTestId('presence-msg-rule').textContent).toContain('«Breve»')
+    unmount()
+    usePresenceStore.setState({ messages: null })
+    const { container } = wrap(<MessagesSettings />)
+    expect(container.textContent).toBe('')
+  })
+
+  it('adds a page inbox with its whole list, and refuses an address that is not a page', async () => {
+    const set = echo()
+    wrap(<MessagesSettings />)
+    await userEvent.click(screen.getByTestId('presence-msg-add-inbox'))
+    await userEvent.type(screen.getByTestId('presence-msg-url'), 'chat.example.org')
+    await userEvent.click(screen.getByTestId('presence-msg-inbox-save'))
+    expect(set).not.toHaveBeenCalled()
+    await userEvent.clear(screen.getByTestId('presence-msg-url'))
+    await userEvent.type(screen.getByTestId('presence-msg-url'), 'https://mail.example.org/inbox')
+    await userEvent.click(screen.getByTestId('presence-msg-inbox-save'))
+    expect(set).toHaveBeenCalledWith({
+      inboxes: [PAGE, { kind: 'browser', name: 'mail.example.org', enabled: true, url: 'https://mail.example.org/inbox' }],
+    }, 'local')
+    await waitFor(() => expect(screen.getAllByTestId('presence-msg-inbox')).toHaveLength(2))
+    expect(screen.queryByTestId('presence-msg-inbox-form')).toBeNull()
+  })
+
+  it('adds a rule for everyone else, and refuses one without a name', async () => {
+    const set = echo()
+    wrap(<MessagesSettings />)
+    await userEvent.click(screen.getByTestId('presence-msg-add-rule'))
+    await userEvent.click(screen.getByTestId('presence-msg-rule-save'))
+    expect(set).not.toHaveBeenCalled()
+    await userEvent.type(screen.getByTestId('presence-msg-who'), '*')
+    await userEvent.click(screen.getByTestId('presence-msg-rule-save'))
+    expect(set).toHaveBeenCalledWith({
+      rules: [MESSAGES.rules[0], { who: '*', group: false, inbox_id: null, mode: 'propose', instructions: '', until: null }],
+    }, 'local')
+    await waitFor(() => expect(screen.getAllByTestId('presence-msg-rule')[1].textContent).toContain('Todos los demás'))
+  })
+
+  it('turns an inbox off, and asks before removing it', async () => {
+    const set = echo()
+    wrap(<MessagesSettings />)
+    await userEvent.click(screen.getByRole('switch', { name: 'Vigilar «Mi mensajería»' }))
+    expect(set).toHaveBeenLastCalledWith({ inboxes: [{ ...PAGE, enabled: false }] }, 'local')
+    await userEvent.click(screen.getByRole('button', { name: 'Quitar «Mi mensajería»' }))
+    const dialog = await screen.findByRole('alertdialog')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Quitar' }))
+    await waitFor(() => expect(set).toHaveBeenLastCalledWith({ inboxes: [] }, 'local'))
+  })
+
+  it('opens her browser to sign in to a page inbox', async () => {
+    const seen: string[] = []
+    const listen = (event: Event) => seen.push((event as CustomEvent<string>).detail)
+    window.addEventListener('rinari-action', listen)
+    wrap(<MessagesSettings />)
+    await userEvent.click(screen.getByTestId('presence-msg-sign-in'))
+    window.removeEventListener('rinari-action', listen)
+    expect(seen).toEqual(['presence-browser'])
+  })
+})
+
+describe('the notice of a proposal', () => {
+  it('carries «Enviar» and the box to change it, and both go to the proposal', async () => {
+    let emit: ((event: { event: string; engine?: string; payload: Record<string, unknown> }) => void) | null = null
+    vi.spyOn(engine, 'onEngineEvent').mockImplementation(async (callback) => {
+      emit = callback as never
+      return () => {}
+    })
+    let activate: ((target: { proposalId?: string; action?: string }) => void) | null = null
+    let replied: ((reply: { target: { proposalId?: string }; text: string }) => void) | null = null
+    vi.spyOn(notifications, 'onNotificationActivated').mockImplementation(async (callback) => { activate = callback as never; return () => {} })
+    vi.spyOn(notifications, 'onNotificationReplied').mockImplementation(async (callback) => { replied = callback as never; return () => {} })
+    const send = vi.spyOn(notifications, 'sendSystemNotification').mockResolvedValue(true)
+    vi.spyOn(engineApi, 'presenceGet').mockResolvedValue({ presence: { enabled: true, session: null, autonomy: AUTONOMY, messages: MESSAGES } } as never)
+    vi.spyOn(engineApi, 'presenceOrders').mockResolvedValue({ orders: [] })
+    vi.spyOn(engineApi, 'presenceActions').mockResolvedValue({ actions: [], spent_today_usd: 0 })
+    vi.spyOn(engineApi, 'presenceInbox').mockResolvedValue({ items: [] })
+    vi.spyOn(engineApi, 'presenceMessages').mockResolvedValue({ messages: MESSAGES, replies: [reply()] })
+    const resolve = vi.spyOn(engineApi, 'presenceProposalResolve').mockResolvedValue({ proposal: reply({ status: 'approved' }) })
+    wrap(<AutonomyNotifier />)
+    await waitFor(() => expect(emit).not.toBeNull())
+    act(() => emit!({ event: 'presence.attention', payload: { kind: 'proposal', proposal: reply() } }))
+    await waitFor(() => expect(send).toHaveBeenCalled())
+    expect(send.mock.calls[0][0]).toMatchObject({
+      title: 'Respuesta para Ana · Mi mensajería',
+      body: 'Sí, a las 7 estoy.',
+      target: { sessionId: 'p', proposalId: 'rep_1' },
+      actions: [{ id: 'send-reply', label: 'Enviar' }],
+      reply: { placeholder: 'Escribe otra respuesta…' },
+    })
+    await waitFor(() => expect(activate).not.toBeNull())
+    act(() => activate!({ proposalId: 'rep_1', action: 'send-reply' }))
+    await waitFor(() => expect(resolve).toHaveBeenCalledWith('rep_1', 'send', undefined, 'local'))
+    act(() => replied!({ target: { proposalId: 'rep_1' }, text: '  Llego 7:15 ' }))
+    await waitFor(() => expect(resolve).toHaveBeenLastCalledWith('rep_1', 'send', 'Llego 7:15', 'local'))
+    // A plain click opens; it sends nothing.
+    act(() => activate!({ proposalId: 'rep_1' }))
+    expect(resolve).toHaveBeenCalledTimes(2)
+  })
+})

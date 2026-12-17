@@ -1549,6 +1549,22 @@
       ]
     },
     {
+      "command": "presence_messages_get",
+      "kind": "engine",
+      "method": "presence.messages.get",
+      "manual": false,
+      "callers": []
+    },
+    {
+      "command": "presence_messages_set",
+      "kind": "engine",
+      "method": "presence.messages.set",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
+    },
+    {
       "command": "presence_order_delete",
       "kind": "engine",
       "method": "presence.order.delete",
@@ -1570,6 +1586,15 @@
       "command": "presence_orders_list",
       "kind": "engine",
       "method": "presence.orders.list",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
+    },
+    {
+      "command": "presence_proposal_resolve",
+      "kind": "engine",
+      "method": "presence.proposal.resolve",
       "manual": false,
       "callers": [
         "src/services/engine.ts"
@@ -3318,10 +3343,10 @@
     }
   ],
   "summary": {
-    "commands": 395,
-    "engine_backed": 389,
+    "commands": 398,
+    "engine_backed": 392,
     "host_only": 6,
     "manual_adapters": 8,
-    "without_callers": 124
+    "without_callers": 125
   }
 }

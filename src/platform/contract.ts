@@ -108,12 +108,18 @@ export interface NotificationSupport {
 export interface NotificationTarget {
   sessionId?: string
   turnId?: string
+  /** Una respuesta que Presencia propuso (plan 0.4.6 §11.2). */
+  proposalId?: string
   /** Botón pulsado (#64); sin él, fue un clic. */
   action?: NotificationActionId
 }
 
-/** Botones de una notificación: abrir, o abrir en el plan. Aprobar, nunca (#64). */
-export type NotificationActionId = 'open' | 'review-plan'
+/**
+ * Botones de una notificación: abrir, o abrir en el plan. Aprobar un permiso,
+ * nunca (#64). `send-reply` envía la respuesta que Presencia propuso, cuyo
+ * texto entero es el cuerpo del aviso.
+ */
+export type NotificationActionId = 'open' | 'review-plan' | 'send-reply'
 
 /** Lo escrito en «Responder» de una notificación (#64). */
 export interface NotificationReply {

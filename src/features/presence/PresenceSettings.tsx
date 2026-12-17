@@ -10,6 +10,7 @@ import { usePresenceStore } from '../../stores/presence'
 import { environmentLabel, useEnvironments } from '../../stores/environments'
 import OrbSettingRow from '../orb/OrbSettingRow'
 import AutonomySettings from './AutonomySettings'
+import MessagesSettings from './MessagesSettings'
 
 /**
  * Ajustes → Presencia: encender o apagar la conversación continua con Rinari.
@@ -108,6 +109,7 @@ export default function PresenceSettings() {
         </Section>
       )}
       {enabled && <AutonomySettings />}
+      {enabled && <MessagesSettings />}
     </div>
   )
 }

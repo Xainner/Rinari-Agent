@@ -1,5 +1,5 @@
 import type { I18nKey } from '../../i18n'
-import type { PresenceAction, PresenceInboxItem, PresenceOrder } from '../../services/engine'
+import type { PresenceAction, PresenceInboxItem, PresenceOrder, PresenceReply } from '../../services/engine'
 import { numberFormat } from '../../lib/numberFormat'
 
 /**
@@ -30,6 +30,7 @@ const EVENTS = new Set([
   'memory.candidate.created',
   'skill.proposed',
   'followup.suggested',
+  'message.received',
 ])
 
 /** Categorías que la app ya cuenta por su lado (resultados de chats, chats que esperan). */
@@ -56,6 +57,8 @@ export function costText(usd: number | null, lang: string): string | null {
 
 export function triggerText(action: PresenceAction, orders: readonly PresenceOrder[], t: Translate): string {
   if (action.trigger === 'pulse') return t('presence.auto.trigger.pulse')
+  if (action.trigger === 'messages') return t('presence.auto.trigger.messages', { name: action.reason })
+  if (action.trigger === 'reply') return t('presence.auto.trigger.reply', { name: action.reason })
   if (action.trigger === 'schedule') {
     return action.reason ? t('presence.auto.trigger.schedule', { name: action.reason }) : t('presence.auto.trigger.scheduleUnnamed')
   }
@@ -96,6 +99,8 @@ export function orderMeta(order: PresenceOrder, t: Translate): string {
  * su lado (una tarea programada que te necesita) o si no se entiende.
  */
 export function attentionText(payload: Record<string, unknown>, t: Translate): { title: string; body: string; sessionId: string | null } | null {
+  const proposal = proposalOf(payload)
+  if (proposal) return { title: replyTitle(proposal, t, 'notify'), body: proposal.text, sessionId: null }
   if (payload.kind === 'action' && payload.action && typeof payload.action === 'object') {
     const action = payload.action as PresenceAction
     return { title: t('presence.attention.title'), body: action.summary || t('presence.auto.noSummary'), sessionId: null }
@@ -110,3 +115,28 @@ export function attentionText(payload: Record<string, unknown>, t: Translate): {
 
 /** ms epoch de una fecha ISO del Engine (0 si no se entiende). */
 export const isoMs = (iso: string | null | undefined) => (iso ? Date.parse(iso) || 0 : 0)
+
+/** La respuesta que propuso, si el aviso es de una (`presence.attention {kind: proposal}`). */
+export function proposalOf(payload: Record<string, unknown>): PresenceReply | null {
+  if (payload.kind !== 'proposal' || !payload.proposal || typeof payload.proposal !== 'object') return null
+  const proposal = payload.proposal as PresenceReply
+  return typeof proposal.id === 'string' && typeof proposal.text === 'string' ? proposal : null
+}
+
+/** «Para Ana · Mi mensajería» (propuesta), «A Ana · …» (enviada) o el título del aviso. */
+export function replyTitle(reply: Pick<PresenceReply, 'who' | 'inbox_name'>, t: Translate, as: 'proposal' | 'sent' | 'notify'): string {
+  const key = as === 'notify' ? 'presence.replies.notifyTitle' : as === 'proposal' ? 'presence.replies.for' : 'presence.replies.to'
+  return t(key, { who: reply.who, inbox: reply.inbox_name || '—' })
+}
+
+/** Las que esperan al dueño: propuestas pendientes, o aprobadas que ella está enviando. */
+export const isOpenProposal = (reply: PresenceReply) =>
+  reply.kind === 'proposal' && (reply.status === 'pending' || reply.status === 'approved' || reply.status === 'sending')
+
+/** Lo que salió (o no pudo salir): enviadas por ella, aprobadas ya enviadas y fallidas. */
+export const isSentReply = (reply: PresenceReply) => reply.status === 'sent' || reply.status === 'failed'
+
+export function replyMeta(reply: PresenceReply, t: Translate): string {
+  if (reply.status === 'failed') return reply.error ? t('presence.replies.failed', { error: reply.error }) : t('presence.replies.failedPlain')
+  return reply.how ? t(`presence.replies.how.${reply.how}` as I18nKey) : ''
+}

@@ -886,6 +886,14 @@ function App() {
         }
         case 'settings': goSettings(); break
         case 'presence-settings': goSettings('presence'); break
+        case 'presence-browser': {
+          const id = usePresenceStore.getState().sessionId
+          if (!id) break
+          void session.selectSession(id)
+          goChat()
+          useSessionDockStore.getState().openView(id, 'browser')
+          break
+        }
         case 'appearance': goSettings('appearance'); break
         case 'about': goSettings('about'); break
         case 'report-bug':

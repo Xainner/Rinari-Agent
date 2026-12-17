@@ -17,7 +17,14 @@ import { APP_ORIGIN, APP_SCHEME, contentTypeFor, resolveAppUrl } from './appSche
 import { APP_USER_MODEL_ID, IS_NIGHTLY, NIGHTLY_USER_DATA_DIR, PRODUCT_NAME } from './channel'
 import { listBackups, pickBackup, restoreBackup, stableExecutable } from './native/backToStable'
 import { OTHER_EXECUTABLE, isImageRunning } from './otherChannel'
-import { BrowserRegistry, type ContextEntry } from './browser/BrowserRegistry'
+import {
+  BROWSER_PARTITION,
+  BrowserRegistry,
+  PRESENCE_PARTITION,
+  type ContextEntry,
+  type TargetEntry,
+} from './browser/BrowserRegistry'
+import { InboxWatcher, type BrowserInbox, type WatchedPage } from './presence/inboxWatcher'
 import { HiddenWake } from './browser/hiddenWake'
 import { isHostChannelEvent, isNavigableUrl } from './browser/operations'
 import { loadPage } from './browser/loadPage'
@@ -286,6 +293,118 @@ function send(channel: string, payload: unknown): void {
  */
 let browserHost: NativeBrowserHost | null = null
 let browserRegistry: BrowserRegistry | null = null
+
+/**
+ * Crea el navegador de una sesión en el host y en el Engine. La vista nace en
+ * blanco; la primera navegación la pide el usuario, una herramienta o una
+ * bandeja de Presencia.
+ */
+async function prepareBrowserContext(sessionId: string): Promise<unknown> {
+  const view = await engine.request('browser.context.prepare', { session_id: sessionId })
+  const context = browserRegistry?.ensureContext(sessionId)
+  if (!context) return view
+  // Preparar no le pide nada al host, así que el id del Engine sólo se
+  // conocía con la primera operación del agente. Sin él la lista de
+  // pestañas no llega al Engine y el panel se quedaba en «Preparando el
+  // navegador…» sin dejar escribir una dirección.
+  browserHost?.adoptEngineContext(context, (view as { context_id?: unknown }).context_id)
+  if (context.order.length === 0) {
+    const target = browserRegistry!.createTarget(context)
+    await target.view.webContents.loadURL('about:blank')
+    await browserRegistry!.attach(target)
+  }
+  // La vista de arriba se leyó sin pestañas: se devuelve la de después de
+  // que el Engine las tenga.
+  await browserHost?.publishTargets(context.contextId)
+  return await engine.request('browser.context.get', { session_id: sessionId })
+}
+
+function watchedPage(entry: TargetEntry): WatchedPage {
+  const contents = entry.view.webContents
+  return {
+    targetId: entry.targetId,
+    url: () => (contents.isDestroyed() ? '' : contents.getURL()),
+    title: () => (contents.isDestroyed() ? '' : contents.getTitle()),
+    onTitle: (listener) => {
+      const onTitle = (_event: unknown, title: string) => listener(title)
+      contents.on('page-title-updated', onTitle)
+      return () => {
+        if (!contents.isDestroyed()) contents.off('page-title-updated', onTitle)
+      }
+    },
+    destroyed: () => contents.isDestroyed(),
+  }
+}
+
+/**
+ * «Rinari atiende tus mensajes» (plan 0.4.6 §11.2): las bandejas de tipo
+ * página viven como pestañas del navegador de Presencia, en su propio perfil;
+ * su contador de no leídos llega al Engine, que la despierta.
+ */
+const inboxWatcher = new InboxWatcher({
+  presence: async () => {
+    const result = (await engine.request('presence.get', {})) as {
+      presence?: {
+        enabled?: boolean
+        session?: { id?: string } | null
+        messages?: { inboxes?: Array<Record<string, unknown>> }
+      }
+    }
+    const presence = result.presence
+    const sessionId = presence?.session?.id
+    if (!presence?.enabled || typeof sessionId !== 'string') return null
+    const inboxes: BrowserInbox[] = []
+    for (const inbox of presence.messages?.inboxes ?? []) {
+      if (inbox.kind !== 'browser' || inbox.enabled !== true) continue
+      if (typeof inbox.id !== 'string' || typeof inbox.url !== 'string') continue
+      inboxes.push({ id: inbox.id, name: typeof inbox.name === 'string' ? inbox.name : '', url: inbox.url })
+    }
+    return { sessionId, inboxes }
+  },
+  pages: async (sessionId) => {
+    if (!browserRegistry) throw new Error('the browser is not ready')
+    const existing = browserRegistry.contextForSession(sessionId)
+    // Un navegador suyo que nació antes de saber cuál era su conversación
+    // quedó en el perfil de los chats: se rehace en el suyo.
+    if (existing && existing.partition !== PRESENCE_PARTITION) browserRegistry.disposeContext(existing.contextId)
+    if (!browserRegistry.contextForSession(sessionId)) await prepareBrowserContext(sessionId)
+    const context = browserRegistry?.contextForSession(sessionId)
+    if (!context) throw new Error('the browser is not ready')
+    return context.order
+      .map((targetId) => context.targets.get(targetId))
+      .filter((entry): entry is TargetEntry => Boolean(entry))
+      .map(watchedPage)
+  },
+  open: async (sessionId, url) => {
+    const context = browserRegistry?.contextForSession(sessionId)
+    if (!context || !browserRegistry) throw new Error('the browser is not ready')
+    // En segundo plano: abrir una bandeja no cambia la pestaña que se ve ni
+    // aquella sobre la que opera el agente.
+    const entry = browserRegistry.createTarget(context, { background: true })
+    await entry.view.webContents.loadURL('about:blank')
+    await browserRegistry.attach(entry)
+    try {
+      await loadPage(entry.view.webContents, url)
+    } finally {
+      await browserHost?.publishTargets(context.contextId)
+    }
+    return watchedPage(entry)
+  },
+  watch: (sessionId, page) => {
+    const context = browserRegistry?.contextForSession(sessionId)
+    const entry = context ? browserRegistry!.target(context.contextId, page.targetId) : undefined
+    if (entry) browserRegistry!.watchPage(entry)
+  },
+  signal: async (inboxId, count, title, baseline) => {
+    await engine.request('presence.inbox.signal', {
+      inbox_id: inboxId,
+      count,
+      title: title.slice(0, 300),
+      ...(baseline ? { baseline: true } : {}),
+    })
+  },
+  onError: (message, error) => diagnostics.log('warn', `${message}: ${error instanceof Error ? error.message : String(error)}`),
+})
 let layoutCoordinator: ViewLayoutCoordinator | null = null
 /** Observadores de eventos del Engine; sólo los usa la prueba vertical. */
 const engineEventTaps = new Set<(event: Record<string, unknown>) => void>()
@@ -458,6 +577,10 @@ const engine = new EngineSupervisor({
       }
     }
     for (const tap of engineEventTaps) tap(event as unknown as Record<string, unknown>)
+    if (frame.event === 'presence.autonomy.changed') {
+      const what = frame.payload?.what
+      if (what === 'settings' || what === 'messages') void inboxWatcher.sync()
+    }
     if (frame.event === 'environment.changed' && frame.payload) {
       // Nombre nuevo o id renovado: lo que se registra fuera y la PC que no se lista.
       const environment = frame.payload.environment as EnvironmentIdentity | undefined
@@ -490,6 +613,7 @@ const engine = new EngineSupervisor({
     // instancia nueva no se registraba nunca.
     if (status.state !== 'ready') {
       browserHost?.onEngineLost(status.state)
+      inboxWatcher.stop()
     }
     // El binding se pide cuando hay Engine listo, no al abrir la ventana: el
     // registro sólo significa algo contra una instancia viva, y un Engine que
@@ -506,7 +630,8 @@ const engine = new EngineSupervisor({
       !status.remote &&
       status.capabilities[ENGINE_BROKER_CAPABILITY] === true
     ) {
-      void browserHost.register()
+      // Las bandejas de Presencia se abren con el navegador ya registrado.
+      void browserHost.register().then(() => inboxWatcher.sync())
     }
   },
   onStderr: (line) => diagnostics.engineStderr(line),
@@ -920,27 +1045,7 @@ function browserServices(): HostServices['browser'] {
     return context
   }
 
-  // Creación explícita. La vista nace en blanco; la primera navegación la
-  // pide el usuario o una herramienta.
-  const prepareContext = async (sessionId: string) => {
-    const view = await engine.request('browser.context.prepare', { session_id: sessionId })
-    const context = browserRegistry?.ensureContext(sessionId)
-    if (!context) return view
-    // Preparar no le pide nada al host, así que el id del Engine sólo se
-    // conocía con la primera operación del agente. Sin él la lista de
-    // pestañas no llega al Engine y el panel se quedaba en «Preparando el
-    // navegador…» sin dejar escribir una dirección.
-    browserHost?.adoptEngineContext(context, (view as { context_id?: unknown }).context_id)
-    if (context.order.length === 0) {
-      const target = browserRegistry!.createTarget(context)
-      await target.view.webContents.loadURL('about:blank')
-      await browserRegistry!.attach(target)
-    }
-    // La vista de arriba se leyó sin pestañas: se devuelve la de después de
-    // que el Engine las tenga.
-    await browserHost?.publishTargets(context.contextId)
-    return await engine.request('browser.context.get', { session_id: sessionId })
-  }
+  const prepareContext = prepareBrowserContext
 
   return {
     // Consulta sin efectos: mirar el estado desde la UI no abre un navegador.
@@ -1741,6 +1846,9 @@ function openWindow(): void {
   browserRegistry = new BrowserRegistry({
     window: mainWindow,
     onPageNeedsFrame: () => hiddenWake.wake(),
+    // Las bandejas de Presencia, en su perfil (plan 0.4.6 §11.2).
+    partitionFor: (sessionId) =>
+      sessionId === inboxWatcher.presenceSessionId ? PRESENCE_PARTITION : BROWSER_PARTITION,
     onEvent: (event) =>
       browserHost?.notify(event.kind, event.contextId, event.targetId, event.detail),
     onInput: (context, entry, kind) => browserHost?.ownerInput(context, entry, kind),
@@ -1796,6 +1904,7 @@ function openWindow(): void {
     handoff.close()
     // Cerrar la ventana no libera las vistas agregadas por sí solo (§6.2,
     // [E8]): se desmontan aquí, y el Engine se entera de que su host se fue.
+    inboxWatcher.stop()
     browserRegistry?.disposeAll()
     void browserHost?.unregister()
     browserHost = null
@@ -1843,6 +1952,7 @@ function attachVerticalProof(): void {
         fixtureUrl,
         modelOrigin,
         window,
+        inboxWatcher,
         // Los mismos servicios que invoca el IPC del renderer, no una copia de
         // su lógica: la presentación se reserva y se retira por donde la pide
         // el panel de verdad.

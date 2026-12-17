@@ -2475,6 +2475,14 @@ html[data-motion='reduced'] .call-bar-pulse { animation: none; }
 .presence-card:hover,
 .presence-card:focus-visible { border-color: var(--line-2); background: var(--bg-hover); }
 .presence-card-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--violet-400); }
+.presence-waiting-item { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.presence-replies-inline { display: flex; flex-direction: column; gap: 6px; padding-left: 17px; }
+.presence-replies-inline .question-card { margin-bottom: 0; }
+.presence-approval { display: flex; flex-direction: column; gap: 8px; padding: 9px 10px; border: 1px solid color-mix(in srgb, var(--warning) 32%, transparent); border-radius: var(--r-md); background: color-mix(in srgb, var(--warning) 5%, transparent); font-size: 12.5px; }
+.presence-approval-head { display: flex; gap: 8px; align-items: flex-start; color: var(--warning); }
+.presence-approval-head > span { display: flex; min-width: 0; flex-direction: column; gap: 2px; color: var(--text); }
+.presence-approval-head > span > span { color: var(--text-muted); font-size: 11.5px; overflow-wrap: anywhere; }
+.presence-approval-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .presence-card[data-tone='live'] .presence-card-dot { box-shadow: 0 0 8px var(--violet-400); animation: presence-blink 1.4s ease-in-out infinite; }
 .presence-card[data-tone='warning'] .presence-card-dot { background: var(--warning); }
 .presence-card[data-static='true']:hover { border-color: var(--line-1); background: rgb(255 255 255 / 0.02); }

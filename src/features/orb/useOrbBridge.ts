@@ -4,6 +4,7 @@ import type { OrbAction, OrbFile, OrbView } from '../../../electron/shared/orb'
 import { attachmentCategory, attachmentKind, newAttachmentId } from '../../components/composer/attachmentRules'
 import { translate } from '../../i18n'
 import { platform } from '../../platform'
+import { desktopApi, type QuestionRequest } from '../../services/desktop'
 import { engineApi, onEngineEvent } from '../../services/engine'
 import { LOCAL_ENGINE } from '../../platform/environments'
 import { unreadTurnIds, useBoardAttentionStore, type TerminalOutcome } from '../../stores/boardAttention'
@@ -13,11 +14,13 @@ import type { AttachmentRef } from '../../types'
 import { transcribe } from '../dictation/transcribe'
 import type { RuntimeStore } from '../engine/runtimeStore'
 import { attentionText } from '../presence/autonomy'
-import { buildOrbView } from './orbView'
+import { buildOrbView, latestTimeline } from './orbView'
 import { orbVoice } from '../conversation/orbVoice'
 import { callController, useCallStore } from '../conversation/call'
 import { useWakeStore } from '../conversation/wake'
 import { useConversationAvailability } from '../conversation/availability'
+import { useSessionPendingStore } from '../notifications/attentionIndicators'
+import { getPendingQuestions } from '../questions/usePendingQuestions'
 
 /** Lo que el puente necesita de la sesión del Engine (`useEngineSession`). */
 export interface OrbSession {
@@ -27,6 +30,22 @@ export interface OrbSession {
   cancelTurnFor(sessionId: string): Promise<void>
   resolveApproval(approvalId: string, decision: string): Promise<void>
   ensureHistoryLoaded(sessionId: string): Promise<void>
+}
+
+/** Lo que hace el orbe con los chats que esperan al dueño. */
+export interface OrbChats {
+  openChat?: (sessionId: string) => void
+  titleOf?: (sessionId: string) => string
+}
+
+/** Las preguntas pendientes de los chats que esperan al dueño (no las de Presencia). */
+export function waitingQuestions(presenceId: string | null): QuestionRequest[] {
+  const out: QuestionRequest[] = []
+  for (const [sessionId, pending] of Object.entries(useSessionPendingStore.getState().bySession)) {
+    if (sessionId === presenceId || !pending.needsYou) continue
+    out.push(...getPendingQuestions(sessionId))
+  }
+  return out
 }
 
 /** Publicar como mucho cada tanto: un turno manda muchos deltas por segundo. */
@@ -59,6 +78,13 @@ function fromBase64(text: string): Uint8Array {
   return bytes
 }
 
+/** La pregunta pendiente del último turno de esa sesión (la de Presencia vive en su timeline). */
+export function latestQuestion(runtime: RuntimeStore, sessionId: string): QuestionRequest | null {
+  const timeline = latestTimeline(runtime.getState().timelines, sessionId)
+  const item = timeline?.items.find((entry) => entry.type === 'question' && entry.request.status === 'pending')
+  return item?.type === 'question' ? item.request : null
+}
+
 /** Cómo terminó el último turno de esa sesión que el dueño todavía no vio. */
 export function latestUnread(sessionId: string): TerminalOutcome | null {
   const attention = useBoardAttentionStore.getState().sessions[sessionId]
@@ -78,11 +104,13 @@ export function latestUnread(sessionId: string): TerminalOutcome | null {
  * la burbuja con la misma lógica que el chat (enviar, guiar el turno en
  * curso, detener, aprobar). Escucha los stores sin repintar la app.
  */
-export function useOrbBridge(session: OrbSession, openPresence: () => void): void {
+export function useOrbBridge(session: OrbSession, openPresence: () => void, chats: OrbChats = {}): void {
   const sessionRef = useRef(session)
   sessionRef.current = session
   const openRef = useRef(openPresence)
   openRef.current = openPresence
+  const chatsRef = useRef(chats)
+  chatsRef.current = chats
   const dictation = useRef<{ ready: boolean; language: string }>({ ready: false, language: '' })
   const notice = useRef<string | null>(null)
   const schedule = useRef<() => void>(() => {})
@@ -115,6 +143,8 @@ export function useOrbBridge(session: OrbSession, openPresence: () => void): voi
         notice: notice.current,
         voice: orbVoice(88),
         wake: useWakeStore.getState().listening,
+        questions: presence.enabled ? waitingQuestions(presence.sessionId) : [],
+        titleOf: chatsRef.current.titleOf,
         t: (key, vars) => translate(lang, key, vars),
       })
       const text = JSON.stringify(view)
@@ -138,6 +168,7 @@ export function useOrbBridge(session: OrbSession, openPresence: () => void): voi
       useCallStore.subscribe(queue),
       useConversationAvailability.subscribe(queue),
       useWakeStore.subscribe(queue),
+      useSessionPendingStore.subscribe(queue),
     ]
     system?.addEventListener?.('change', queue)
     queue()
@@ -223,7 +254,24 @@ export function useOrbBridge(session: OrbSession, openPresence: () => void): voi
       const presence = usePresenceStore.getState()
       const sessionId = presence.enabled ? presence.sessionId : null
       if (action.kind === 'open') {
-        openRef.current()
+        if (action.sessionId && action.sessionId !== sessionId && chatsRef.current.openChat) chatsRef.current.openChat(action.sessionId)
+        else openRef.current()
+        return
+      }
+      if (action.kind === 'answer') {
+        // Solo una pregunta que esperaba de verdad, con una de sus opciones.
+        const own = sessionId ? latestQuestion(current.runtime, sessionId) : null
+        const request = [own, ...waitingQuestions(sessionId)].find((item) => item?.request_id === action.id && item.status === 'pending')
+        const question = request?.questions.length === 1 ? request.questions[0] : null
+        if (!request || !question || !(question.options ?? []).some((option) => option.label === action.option)) {
+          say('orb.answerFailed')
+          return
+        }
+        try {
+          await desktopApi.answer(request, { [question.id]: action.option })
+        } catch {
+          say('orb.answerFailed')
+        }
         return
       }
       if (!sessionId) return

@@ -224,7 +224,31 @@ export function OrbBubble({ view, bridge, focusTick, onActivity }: {
             </button>
           </div>
         )}
-        {view.question && (
+        {view.pick && (
+          <div className="orb-approval" data-testid="orb-pick" data-session-id={view.pick.session_id}>
+            <div className="orb-approval-head">
+              <span className="orb-approval-mark" aria-hidden="true">?</span>
+              <div className="orb-approval-text">
+                {view.pick.chat && <span className="orb-approval-chat">{t('orb.inChat', { chat: view.pick.chat })}</span>}
+                <b>{view.pick.title}</b>
+              </div>
+            </div>
+            <div className="orb-approval-actions orb-pick-options">
+              {view.pick.options.length > 0
+                ? view.pick.options.map((option) => (
+                    <button key={option} type="button" className="btn btn-sm" data-testid="orb-pick-option" onClick={() => void bridge.act({ kind: 'answer', id: view.pick!.id, option })}>
+                      {option}
+                    </button>
+                  ))
+                : (
+                    <button type="button" className="btn btn-sm btn-primary" onClick={() => void bridge.act(view.pick!.chat ? { kind: 'open', sessionId: view.pick!.session_id } : { kind: 'open' })}>
+                      {t('orb.question.answer')}
+                    </button>
+                  )}
+            </div>
+          </div>
+        )}
+        {view.question && !view.pick && (
           <div className="orb-approval" data-testid="orb-question">
             <div className="orb-approval-head">
               <span className="orb-approval-mark" aria-hidden="true">?</span>
@@ -245,12 +269,13 @@ export function OrbBubble({ view, bridge, focusTick, onActivity }: {
             <div className="orb-approval-head">
               <span className="orb-approval-mark" aria-hidden="true">!</span>
               <div className="orb-approval-text">
+                {view.approval.chat && <span className="orb-approval-chat">{t('orb.inChat', { chat: view.approval.chat })}</span>}
                 <b>{view.approval.title}</b>
                 {view.approval.target && <span>{view.approval.target}</span>}
               </div>
             </div>
             <div className="orb-approval-actions">
-              <button type="button" className="btn btn-sm btn-ghost" onClick={() => void bridge.act({ kind: 'open' })}>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => void bridge.act(view.approval!.session_id ? { kind: 'open', sessionId: view.approval!.session_id } : { kind: 'open' })}>
                 {t('orb.approval.more')}
               </button>
               <button type="button" className="btn btn-sm" onClick={() => void bridge.act({ kind: 'approval', id: view.approval!.id, decision: 'deny' })} data-testid="orb-deny">

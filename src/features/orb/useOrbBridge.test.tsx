@@ -10,8 +10,10 @@ import { createTestBridge, type TestBridge } from '../../platform/testBridge'
 import { useBoardAttentionStore } from '../../stores/boardAttention'
 import { usePresenceStore } from '../../stores/presence'
 import { createRuntimeStore } from '../engine/runtimeStore'
+import { useSessionPendingStore } from '../notifications/attentionIndicators'
+import { getPendingQuestions, subscribePendingQuestions } from '../questions/usePendingQuestions'
 import PresenceSettings from '../presence/PresenceSettings'
-import { attachmentFromOrb, useOrbBridge, type OrbSession } from './useOrbBridge'
+import { attachmentFromOrb, useOrbBridge, type OrbChats, type OrbSession } from './useOrbBridge'
 
 const P = 'presence-1'
 let bridge: TestBridge
@@ -28,14 +30,14 @@ function session(): OrbSession & { runtime: ReturnType<typeof createRuntimeStore
   }
 }
 
-function Host({ value, open }: { value: OrbSession; open: () => void }) {
-  useOrbBridge(value, open)
+function Host({ value, open, chats }: { value: OrbSession; open: () => void; chats?: OrbChats }) {
+  useOrbBridge(value, open, chats)
   return null
 }
 
 /** Monta el puente y deja que se suscriba a las acciones del orbe. */
-async function mount(value: OrbSession, open: () => void = () => {}) {
-  render(<Host value={value} open={open} />)
+async function mount(value: OrbSession, open: () => void = () => {}, chats?: OrbChats) {
+  render(<Host value={value} open={open} chats={chats} />)
   await act(async () => {})
 }
 
@@ -49,6 +51,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   restore()
+  useSessionPendingStore.setState({ bySession: {} })
   usePresenceStore.setState({ supported: false, loaded: false, enabled: false, sessionId: null, session: null })
 })
 
@@ -97,6 +100,40 @@ describe('useOrbBridge', () => {
     expect(value.resolveApproval).toHaveBeenCalledWith('ap1', 'deny')
     expect(open).toHaveBeenCalledOnce()
     expect(useBoardAttentionStore.getState().sessions[P].turns.t1.state).toBe('seen')
+  })
+})
+
+describe('what waits in other chats', () => {
+  const REQUEST = {
+    request_id: 'q1',
+    session_id: 'chat-1',
+    turn_id: 't1',
+    status: 'pending' as const,
+    questions: [{ id: 'go', title: '¿Despliego?', options: [{ label: 'Sí' }, { label: 'No' }] }],
+  }
+
+  it('shows a chat\'s question, answers it with one of its options and opens that chat', async () => {
+    bridge.mockCommand('question_list', () => ({ questions: [REQUEST] }))
+    bridge.mockCommand('question_resolve', () => ({ ...REQUEST, status: 'answered' }))
+    const stop = subscribePendingQuestions('chat-1', () => {})
+    await waitFor(() => expect(getPendingQuestions('chat-1')).toHaveLength(1))
+    useSessionPendingStore.setState({ bySession: { 'chat-1': { sessionId: 'chat-1', needsYou: true, unread: [], working: false } } })
+    const openChat = vi.fn()
+    await mount(session(), () => {}, { openChat, titleOf: () => 'Deploy' })
+    await waitFor(() => expect(bridge.orbViews.at(-1)?.pick).toMatchObject({ id: 'q1', chat: 'Deploy', options: ['Sí', 'No'] }))
+
+    // An option the question does not have is refused and said.
+    await act(async () => bridge.emitOrbAction({ kind: 'answer', id: 'q1', option: 'Tal vez' }))
+    await waitFor(() => expect(bridge.orbViews.at(-1)?.notice).toBe('No pude enviar tu respuesta. Contéstala en Rinari.'))
+    expect(bridge.calls.some((call) => call.name === 'question_resolve')).toBe(false)
+
+    await act(async () => bridge.emitOrbAction({ kind: 'answer', id: 'q1', option: 'Sí' }))
+    await waitFor(() => expect(bridge.calls.find((call) => call.name === 'question_resolve')?.args).toMatchObject({
+      session_id: 'chat-1', request_id: 'q1', answers: { go: 'Sí' }, status: 'answered',
+    }))
+    await act(async () => bridge.emitOrbAction({ kind: 'open', sessionId: 'chat-1' }))
+    expect(openChat).toHaveBeenCalledWith('chat-1')
+    stop()
   })
 })
 

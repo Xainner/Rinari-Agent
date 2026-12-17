@@ -21,7 +21,7 @@ const VIEW: OrbView = {
 describe('assertOrbView', () => {
   it('accepts the view the renderer publishes', () => {
     // Without a call or wake field (an older renderer), the orb offers no call and shows no dot.
-    expect(assertOrbView(VIEW)).toEqual({ ...VIEW, call: 'off', wake: false })
+    expect(assertOrbView(VIEW)).toEqual({ ...VIEW, approval: { ...VIEW.approval, chat: null, session_id: null }, pick: null, call: 'off', wake: false })
     expect(assertOrbView({ ...VIEW, call: 'live' }).call).toBe('live')
     expect(() => assertOrbView({ ...VIEW, call: 'ringing' })).toThrow(/call/)
   })
@@ -39,6 +39,15 @@ describe('assertOrbView', () => {
     expect('extra' in parsed).toBe(false)
   })
 
+  it('carries a chat\'s approval and a question to answer with a tap', () => {
+    const approval = { ...VIEW.approval!, chat: 'Login del panel', session_id: 'ses_1' }
+    expect(assertOrbView({ ...VIEW, approval }).approval).toEqual(approval)
+    const pick = { id: 'q1', session_id: 'ses_1', title: '¿Despliego?', chat: 'Deploy', options: ['Sí', 'No'] }
+    expect(assertOrbView({ ...VIEW, pick }).pick).toEqual(pick)
+    expect(() => assertOrbView({ ...VIEW, pick: { ...pick, options: ['a', 'b', 'c', 'd', 'e', 'f', 'g'] } })).toThrow(/options/)
+    expect(() => assertOrbView({ ...VIEW, pick: { ...pick, options: [3] } })).toThrow(/options/)
+  })
+
   it('knows when nothing visible changed', () => {
     expect(sameOrbView(VIEW, { ...VIEW })).toBe(true)
     expect(sameOrbView(VIEW, { ...VIEW, pill: 'Buscando…' })).toBe(false)
@@ -50,6 +59,8 @@ describe('assertOrbAction', () => {
   it('accepts what the owner can do in the orb', () => {
     expect(assertOrbAction({ kind: 'stop' })).toEqual({ kind: 'stop' })
     expect(assertOrbAction({ kind: 'open' })).toEqual({ kind: 'open' })
+    expect(assertOrbAction({ kind: 'open', sessionId: 'ses_1' })).toEqual({ kind: 'open', sessionId: 'ses_1' })
+    expect(assertOrbAction({ kind: 'answer', id: 'q1', option: 'Sí' })).toEqual({ kind: 'answer', id: 'q1', option: 'Sí' })
     expect(assertOrbAction({ kind: 'seen' })).toEqual({ kind: 'seen' })
     expect(assertOrbAction({ kind: 'call' })).toEqual({ kind: 'call' })
     expect(assertOrbAction({ kind: 'approval', id: 'a1', decision: 'allow_once' })).toEqual({ kind: 'approval', id: 'a1', decision: 'allow_once' })
@@ -60,6 +71,8 @@ describe('assertOrbAction', () => {
 
   it('rejects unknown actions and decisions the bubble does not offer', () => {
     expect(() => assertOrbAction({ kind: 'shell', command: 'calc' })).toThrow(/unknown/)
+    expect(() => assertOrbAction({ kind: 'answer', id: 'q1' })).toThrow(/option/)
+    expect(() => assertOrbAction({ kind: 'open', sessionId: 7 })).toThrow(/sessionId/)
     expect(() => assertOrbAction({ kind: 'approval', id: 'a1', decision: 'allow_project' })).toThrow(/decision/)
     expect(() => assertOrbAction(null)).toThrow()
   })

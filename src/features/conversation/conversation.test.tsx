@@ -199,6 +199,71 @@ describe('Ajustes › Conversación', () => {
   })
 })
 
+describe('Ajustes › Conversación › Notas de voz', () => {
+  const NOTES = { source: 'conversation', provider_id: null, voice: null, model: null }
+  const NOTES_CATALOG = { sources: ['conversation', 'openai', 'elevenlabs'], openai_voices: ['alloy', 'cedar', 'marin'], openai_default_voice: 'marin', elevenlabs_default_model: 'eleven_multilingual_v2' }
+  const SAVED_ELEVEN = { ...ELEVEN, connections: [{ id: 'key:elevenlabs', name: 'ElevenLabs' }] }
+  const notesUpdates = () => updates().filter((item) => typeof item === 'object' && item !== null && 'notes' in item).map((item) => (item as { notes: unknown }).notes)
+
+  it('sin el Engine nuevo no aparece', async () => {
+    engine()
+    render(<I18nProvider lang="es"><ConversationSettings models={MODELS} /></I18nProvider>)
+    await screen.findByTestId('conversation-settings')
+    expect(screen.queryByTestId('conversation-notes')).toBeNull()
+  })
+
+  it('ElevenLabs solo para las notas: voz de la biblioteca, modelo de la cuenta y una prueba', async () => {
+    settings = { ...SETTINGS, notes: { ...NOTES } }
+    engine()
+    bridge.mockCommand('voice_catalog_get', () => ({ layers: [layer, SAVED_ELEVEN], notes: NOTES_CATALOG }))
+    bridge.mockCommand('voice_voices_list', () => ({
+      voices: [{ id: 'aB3dE5fG7hJ9kL1mN2pQ', name: 'Lucía', category: 'premade', labels: {}, has_preview: false }],
+      models: [{ id: 'eleven_v3', name: 'Eleven v3' }],
+    }))
+    bridge.mockCommand('voice_notes_test', () => ({ mime: 'audio/ogg', data: 'T2dnUw==', voice: 'Lucía' }))
+    const sources: string[] = []
+    const play = vi.fn(async () => {})
+    vi.stubGlobal('Audio', class { onended: unknown = null; play = play; pause = vi.fn(); constructor(readonly src: string) { sources.push(src) } })
+    render(<I18nProvider lang="es"><ConversationSettings models={MODELS} /></I18nProvider>)
+    await userEvent.click(await screen.findByTestId('conversation-notes-source'))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'ElevenLabs' }))
+    await waitFor(() => expect(notesUpdates()).toContainEqual({ source: 'elevenlabs', provider_id: null, voice: null, model: null }))
+    // Las llamadas siguen en su capa: solo cambian las notas.
+    expect(settings.layer).toBe('gpt-live')
+    await userEvent.click(await screen.findByTestId('conversation-notes-voice'))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /Lucía/ }))
+    await waitFor(() => expect(notesUpdates()).toContainEqual({ source: 'elevenlabs', provider_id: null, voice: { id: 'aB3dE5fG7hJ9kL1mN2pQ', name: 'Lucía' }, model: null }))
+    await userEvent.click(await screen.findByTestId('conversation-notes-model'))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /Eleven v3/ }))
+    await waitFor(() => expect(notesUpdates().at(-1)).toMatchObject({ model: 'eleven_v3' }))
+    await userEvent.click(screen.getByTestId('conversation-notes-test'))
+    await waitFor(() => expect(play).toHaveBeenCalled())
+    expect(bridge.calls.find((item) => item.name === 'voice_notes_test')?.args).toEqual({ language: 'es' })
+    expect(sources).toContain('data:audio/ogg;base64,T2dnUw==')
+  })
+
+  it('OpenAI solo para las notas: su conexión y una de sus voces', async () => {
+    settings = { ...SETTINGS, notes: { ...NOTES } }
+    layer = { ...LAYER, connections: [{ id: 'prv_1', name: 'openai' }] }
+    engine()
+    bridge.mockCommand('voice_catalog_get', () => ({ layers: [layer, ELEVEN], notes: NOTES_CATALOG }))
+    bridge.mockCommand('voice_settings_update', (args) => {
+      const patch = args.settings as Partial<VoiceSettings>
+      // El Engine completa la conexión y la voz por defecto.
+      const notes = patch.notes ? { ...patch.notes, provider_id: (patch.notes as { provider_id: string | null }).provider_id ?? 'prv_1', voice: (patch.notes as { voice: unknown }).voice ?? 'marin' } : settings.notes
+      settings = { ...settings, ...patch, notes }
+      return settings
+    })
+    render(<I18nProvider lang="es"><ConversationSettings models={MODELS} /></I18nProvider>)
+    await userEvent.click(await screen.findByTestId('conversation-notes-source'))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'OpenAI' }))
+    expect(await screen.findByTestId('conversation-notes-connection')).toBeTruthy()
+    await userEvent.click(screen.getByTestId('conversation-notes-voice'))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'cedar' }))
+    await waitFor(() => expect(notesUpdates().at(-1)).toEqual({ source: 'openai', provider_id: 'prv_1', voice: 'cedar', model: null }))
+  })
+})
+
 describe('El botón de llamada', () => {
   it('no aparece con la voz apagada', async () => {
     engine()

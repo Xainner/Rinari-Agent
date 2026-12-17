@@ -12395,6 +12395,29 @@
       ],
       "passthrough": null,
       "host_effects": []
+    },
+    {
+      "command": "voice_notes_test",
+      "module": "voice",
+      "args": [
+        {
+          "name": "language",
+          "type": "Option<String>",
+          "optional": true
+        }
+      ],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "voice.notes.test",
+      "engine_params": [
+        {
+          "key": "language",
+          "from": "language",
+          "optional": true
+        }
+      ],
+      "passthrough": null,
+      "host_effects": []
     }
   ]
 }

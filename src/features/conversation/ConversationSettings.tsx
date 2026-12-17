@@ -16,9 +16,10 @@ import { commandMessage, type ModelSummary, type ProviderSummary } from '../../s
 import { useUIStore } from '../../stores/ui'
 import type { VoiceLayer, VoiceSettings } from '../../types/protocol.generated'
 import AccountVoices from './AccountVoices'
-import { voiceApi, voiceKey, type VoiceChoice, type VoiceUsage } from './api'
+import { voiceApi, voiceKey, type VoiceChoice, type VoiceNotes, type VoiceNotesCatalog, type VoiceUsage } from './api'
 import { useConversationAvailability } from './availability'
 import LayerKey from './LayerKey'
+import VoiceNotesSettings from './VoiceNotesSettings'
 import { useWakeStore } from './wake'
 
 /**
@@ -65,6 +66,7 @@ export default function ConversationSettings({ models, providers = [] }: { model
   const [supported, setSupported] = useState<boolean | null>(null)
   const [settings, setSettings] = useState<VoiceSettings | null>(null)
   const [layers, setLayers] = useState<VoiceLayer[]>([])
+  const [notesCatalog, setNotesCatalog] = useState<VoiceNotesCatalog | null>(null)
   const [usage, setUsage] = useState<VoiceUsage | null>(null)
   const [cap, setCap] = useState('')
   const [designing, setDesigning] = useState(false)
@@ -84,6 +86,7 @@ export default function ConversationSettings({ models, providers = [] }: { model
       setSupported(true)
       setSettings(nextSettings)
       setLayers(catalog.layers)
+      setNotesCatalog(catalog.notes ?? null)
       setUsage(nextUsage)
       setCap(nextSettings.daily_cap_usd === null ? '' : String(nextSettings.daily_cap_usd))
     } catch {
@@ -320,6 +323,21 @@ export default function ConversationSettings({ models, providers = [] }: { model
           </details>
         )}
       </Section>
+
+      {settings.notes && notesCatalog && (
+        <VoiceNotesSettings
+          notes={settings.notes as VoiceNotes}
+          catalog={notesCatalog}
+          layers={layers}
+          conversationLayer={settings.layer}
+          lang={lang}
+          onSave={(notes) => save({ notes })}
+          onKeyChanged={() => {
+            void load()
+            void useConversationAvailability.getState().refresh()
+          }}
+        />
+      )}
 
       <Section title={t('conversation.brain')} desc={t('conversation.brainDesc')}>
         <div className="conversation-brain-row" data-testid="conversation-brain">

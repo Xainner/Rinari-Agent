@@ -66,6 +66,11 @@ describe('letting Rinari use this computer from the server (idea-presencia §7.2
     const { unmount } = mount()
     expect(screen.queryByTestId('presence-direct')).toBeNull()
     unmount()
+    // Only a PC that a server offers: that is not a server of this computer.
+    useEnvironments.setState({ environments: [pc, { ...server, engine: 'pc-2', via: 'srv-off' }] })
+    const second = mount()
+    expect(screen.queryByTestId('presence-direct')).toBeNull()
+    second.unmount()
     useEnvironments.setState({ environments: [{ ...pc, capabilities: { presence_v1: true } }, server] })
     mount()
     expect(screen.queryByTestId('presence-direct')).toBeNull()
@@ -86,6 +91,9 @@ describe('letting Rinari use this computer from the server (idea-presencia §7.2
     vi.spyOn(engineApi, 'environmentGet').mockResolvedValue({ environment: identity(true) })
     await offerDirectUse(server, ask, t as never)
     await offerDirectUse(pc, ask, t as never)
+    // Moving her to a PC another server offers is not living on a server.
+    vi.spyOn(engineApi, 'environmentGet').mockResolvedValue({ environment: identity(false) })
+    await offerDirectUse({ ...server, engine: 'pc-2', via: 'srv' }, ask, t as never)
     useEnvironments.setState({ environments: [{ ...pc, capabilities: {} }, server] })
     await offerDirectUse(server, ask, t as never)
     expect(ask).not.toHaveBeenCalled()

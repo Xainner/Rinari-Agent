@@ -51,6 +51,15 @@ describe('environment names', () => {
     expect(label('srv')).toBe('Taller')
   })
 
+  it('a PC a server offers says which server it comes through; the server does not', () => {
+    const withPc = { ...view([{ id: 'srv', name: 'Servidor de casa' }], []), pcs: [{ id: 'pc-2', name: 'Laptop', remote: 'srv' }] } as unknown as EnginesView
+    useEnvironments.getState().applyView(withPc)
+    expect(environmentOf('pc-2')?.via).toBe('srv')
+    expect(environmentOf('srv')?.via).toBeUndefined()
+    useEnvironments.getState().applyStatus(status('pc-2', { name: 'laptop', name_set: false }))
+    expect(environmentOf('pc-2')?.via).toBe('srv')
+  })
+
   it('a new status follows the machine name instead of keeping the last one', () => {
     useEnvironments.getState().applyView(view([{ id: 'srv', name: 'srv.example.test:18751' }], [status('srv', { name: 'nube', name_set: false })]))
     useEnvironments.getState().applyStatus(status('srv', { name: 'nube-2', name_set: false }))

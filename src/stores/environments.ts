@@ -34,6 +34,8 @@ export interface EnvironmentView {
   environmentId: string | null
   /** Solo un servidor: su dirección. */
   server?: string
+  /** Una PC que ofrece un servidor (E3): el id de ese servidor. Un servidor no lo tiene. */
+  via?: string
   capabilities: Record<string, boolean>
 }
 
@@ -80,6 +82,7 @@ function fromStatus(status: EngineStatus | undefined, base: Partial<EnvironmentV
     state: status?.state ?? 'stopped',
     environmentId: status?.environment?.id ?? null,
     server: base.server,
+    ...(base.via ? { via: base.via } : {}),
     capabilities: status?.capabilities ?? {},
   }
 }
@@ -98,7 +101,7 @@ export const useEnvironments = create<EnvironmentsState>((set, get) => ({
     const entries = [
       ...view.remotes.map((remote) => ({ engine: remote.id, name: remote.name, server: remote.server })),
       // Las PCs que un servidor ofrece desde fuera (E3): entornos como los demás.
-      ...(view.pcs ?? []).map((pc) => ({ engine: pc.id, name: pc.name, server: servers.get(pc.remote)?.server })),
+      ...(view.pcs ?? []).map((pc) => ({ engine: pc.id, name: pc.name, server: servers.get(pc.remote)?.server, via: pc.remote })),
     ]
     const remotes = entries.map((entry) => {
       const known = previous.get(entry.engine)
@@ -127,7 +130,7 @@ export const useEnvironments = create<EnvironmentsState>((set, get) => ({
     if (index < 0) return // un servidor recién emparejado llega con la próxima vista
     const current = environments[index]
     const pairingName = current.kind === 'remote' ? (current.pairingName ?? undefined) : undefined
-    const next = fromStatus(status, { engine, name: pairingName, server: current.server })
+    const next = fromStatus(status, { engine, name: pairingName, server: current.server, via: current.via })
     const copy = [...environments]
     copy[index] = next
     set({ environments: copy })

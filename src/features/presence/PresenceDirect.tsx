@@ -19,6 +19,11 @@ export const DIRECT_CAPABILITY = 'environment_direct_v1'
 type Translate = ReturnType<typeof useI18n>['t']
 type Ask = (options: ConfirmOptions) => Promise<boolean>
 
+/** Un servidor emparejado, no una PC que ofrece (esas llevan `via`). */
+export function isServer(item: EnvironmentView): boolean {
+  return item.kind === 'remote' && !item.via
+}
+
 function localSupports(): boolean {
   const here = useEnvironments.getState().environments.find((item) => item.engine === LOCAL_ENGINE)
   return here?.capabilities[DIRECT_CAPABILITY] === true
@@ -40,7 +45,7 @@ export async function allowDirectUse(server: string): Promise<void> {
  * se pregunta nada.
  */
 export async function offerDirectUse(server: EnvironmentView, ask: Ask, t: Translate): Promise<void> {
-  if (server.kind !== 'remote' || !localSupports()) return
+  if (!isServer(server) || !localSupports()) return
   const { environment } = await engineApi.environmentGet(LOCAL_ENGINE)
   if (environment?.direct) return
   const name = environmentLabel(server, t('servers.thisComputer'))
@@ -91,7 +96,7 @@ export default function PresenceDirect() {
   const supported = usePresenceStore((state) => state.supported)
   const environments = useEnvironments((state) => state.environments)
   const capable = environments.some((item) => item.engine === LOCAL_ENGINE && item.capabilities[DIRECT_CAPABILITY] === true)
-  const server = environments.find((item) => item.kind === 'remote' && item.state === 'ready') ?? null
+  const server = environments.find((item) => isServer(item) && item.state === 'ready') ?? null
   const shown = supported && capable && server !== null
   const [direct, setDirect] = useDirect(shown)
   const [outside] = useOutside()

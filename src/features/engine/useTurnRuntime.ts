@@ -2,7 +2,7 @@ import { applyReadMarks } from '../notifications/readMarks'
 import { useCallback, useEffect, useRef } from 'react'
 import { useStore } from 'zustand'
 import { toast } from 'sonner'
-import { commandMessage, engineApi, isCommandError, onEngineEvent, type EngineEventMsg } from '../../services/engine'
+import { commandMessage, engineApi, isCommandError, onEngineEvent, type EngineEventMsg, type TurnContext } from '../../services/engine'
 import { LOCAL_ENGINE, engineOfSession } from '../../platform/environments'
 import { TRIGGERS_SESSION_REFRESH, engineEventAction, type TimelineAction } from '../activity/turnTimelineReducer'
 import { useComposerStore } from '../../stores/composer'
@@ -202,11 +202,11 @@ export function useTurnRuntime(options: { onSessionsChanged: () => void }) {
    * Mensaje para el turno en curso. El Engine lo lee tras el paso actual;
    * si el turno ya terminó, lo trata como mensaje normal.
    */
-  const steerTurn = useCallback(async (sessionId: string, message: string, attachments: AttachmentRef[] = [], now = false): Promise<boolean> => {
+  const steerTurn = useCallback(async (sessionId: string, message: string, attachments: AttachmentRef[] = [], now = false, context?: TurnContext): Promise<boolean> => {
     try {
       const result = now
-        ? await engineApi.turnSteerNow(sessionId, message, attachments)
-        : await engineApi.turnSteer(sessionId, message, attachments)
+        ? await engineApi.turnSteerNow(sessionId, message, attachments, context)
+        : await engineApi.turnSteer(sessionId, message, attachments, context)
       if (result.delivery === 'steer') {
         dispatch({
           type: 'steer/sent',

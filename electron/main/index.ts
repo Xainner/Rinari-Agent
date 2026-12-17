@@ -1244,6 +1244,11 @@ function installOrb(): void {
       return result?.screen?.fullscreen ?? null
     },
     onVisibilityChanged: () => tray.refresh(),
+    summonInApp: () => {
+      if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.isFocused()) return false
+      send(PUSH.menuAction, 'presence-panel')
+      return true
+    },
   })
   unregisterOrbIpc = registerOrbIpc(orbRegistry, orb)
   handsFrame = createHandsFrame({

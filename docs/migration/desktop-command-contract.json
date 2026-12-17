@@ -2100,6 +2100,11 @@
           "name": "origin",
           "type": "Option<Value>",
           "optional": true
+        },
+        {
+          "name": "context",
+          "type": "Option<Value>",
+          "optional": true
         }
       ],
       "returns": "Result<serde_json::Value, CommandError>",
@@ -2140,6 +2145,11 @@
         {
           "key": "origin",
           "from": "origin",
+          "optional": true
+        },
+        {
+          "key": "context",
+          "from": "context",
           "optional": true
         }
       ],
@@ -2286,6 +2296,11 @@
           "name": "attachments",
           "type": "Option<serde_json::Value>",
           "optional": true
+        },
+        {
+          "name": "context",
+          "type": "Option<Value>",
+          "optional": true
         }
       ],
       "returns": "Result<serde_json::Value, CommandError>",
@@ -2305,6 +2320,11 @@
         {
           "key": "attachments",
           "from": "attachments",
+          "optional": true
+        },
+        {
+          "key": "context",
+          "from": "context",
           "optional": true
         }
       ],
@@ -10922,6 +10942,11 @@
           "name": "attachments",
           "type": "Option<serde_json::Value>",
           "optional": true
+        },
+        {
+          "name": "context",
+          "type": "Option<Value>",
+          "optional": true
         }
       ],
       "returns": "Result<serde_json::Value, CommandError>",
@@ -10941,6 +10966,11 @@
         {
           "key": "attachments",
           "from": "attachments",
+          "optional": true
+        },
+        {
+          "key": "context",
+          "from": "context",
           "optional": true
         }
       ],

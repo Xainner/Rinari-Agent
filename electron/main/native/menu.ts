@@ -101,6 +101,9 @@ export function buildApplicationMenu(deps: MenuDeps): Menu {
         item('sidebar', text.menuSidebar, 'CmdOrCtrl+Alt+B'),
         // Oculta y vuelve a mostrar el panel lateral sin cerrar sus vistas (#47).
         item('side-panel', text.menuSidePanel, 'CmdOrCtrl+B'),
+        // El mismo atajo que el orbe (idea-presencia §3.4): dentro de la app,
+        // Rinari al lado del chat. Con el orbe visible lo atiende su atajo global.
+        item('presence-panel', text.menuPresencePanel, 'CmdOrCtrl+Shift+Space'),
         item('files', text.menuFiles, 'CmdOrCtrl+Shift+E'),
         // El navegador vive en el mismo dock que los archivos, así que se abre
         // igual. Sin esta entrada sólo se llegaba abriendo Archivos y cambiando

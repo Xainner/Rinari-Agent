@@ -119,6 +119,8 @@ interface ChatViewProps {
    * ahora, lo que dice ella sale como subtítulo y lo anterior se aleja.
    */
   presence?: boolean
+  /** `@Rinari` desde la caja de este chat (RC-11): va a Presencia con el chat de contexto. */
+  onRinari?: (text: string, files: AttachmentRef[]) => Promise<boolean>
   /**
    * Abre la superficie de cambios de la sesión para un turno con changeset
    * (acción de la fila de metadatos). El contenido del turno nunca se
@@ -177,6 +179,7 @@ function ChatView({
   homeVariant = 'home',
   homePersona,
   presence = false,
+  onRinari,
   onReviewChanges: onReviewChangesProp,
   composerDraftKey,
   draftProject: draftProjectProp,
@@ -715,6 +718,7 @@ function ChatView({
       onPermissionChange={onPermissionChange}
       onSearchFiles={onSearchFiles}
       assistantName={assistantName}
+      onRinari={sessionId ? onRinari : undefined}
     />
   )
 

@@ -10,6 +10,11 @@ export type DesktopAction =
    * conversación con su navegador abierto, donde están sus bandejas.
    */
   | 'presence-browser'
+  /**
+   * Ctrl+Mayús+Espacio dentro de la app (idea-presencia §3.4): «Rinari» en el
+   * panel lateral del chat abierto (plan 0.4.6 §11.1).
+   */
+  | 'presence-panel'
   | 'appearance'
   | 'engine'
   | 'updates'

@@ -129,6 +129,16 @@ function presenceAutonomyLaneOf(body) {
   return 'main'
 }
 
+function presenceSideLaneOf(body) {
+  const messages = body.messages ?? []
+  if (contentText(messages[0]?.content).includes('concise conversation title')) return 'title'
+  const owner = messages.filter((m) => m.role === 'user' && !/^(<turn-context>|Local time now: )/.test(contentText(m.content)))
+  const last = contentText(owner.at(-1)?.content)
+  // Su turno con el chat abierto de contexto (plan 0.4.6 §11.1).
+  if (last.includes('What the owner has in front of them') && last.includes('«Revisar login»')) return 'side'
+  return 'main'
+}
+
 function laneOf(body) {
   const messages = body.messages ?? []
   if (contentText(messages[0]?.content).includes('concise conversation title')) return 'title'
@@ -896,6 +906,20 @@ export const scenarios = {
         { text: 'EXTRA SOLA' },
       ],
     }, presenceAutonomyLaneOf),
+  },
+  'presence-side': {
+    title: 'Rinari al lado de un chat: su conversación en el panel lateral con el chat abierto de contexto, Ctrl+Mayús+Espacio, @Rinari desde la caja del chat y su aviso en la campana',
+    phases: ['exercise'],
+    model: () => startRoutedModel({
+      title: Array.from({ length: 4 }, () => ({ text: 'Revisar login' })),
+      main: [{ text: 'LOGIN REVISADO.' }, { text: 'EXTRA' }],
+      side: [
+        { text: 'VEO «REVISAR LOGIN»: va bien.' },
+        { tool: 'tool.call', args: { name: 'autonomy.note', arguments: { attention: 'now', summary: 'Te aviso cuando acabe el login.' } }, say: '' },
+        { text: 'TE AVISO CUANDO ACABE.' },
+        { text: 'EXTRA LADO' },
+      ],
+    }, presenceSideLaneOf),
   },
   'desktop-switch': {
     title: '«Permitir que Rinari use esta PC» y «Confirmar lo que no tiene vuelta atrás»: encendidos por defecto en Ajustes → Permisos, y el Engine guarda cada cambio',

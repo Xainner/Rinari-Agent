@@ -17,6 +17,7 @@ import { usePaneSession } from './usePaneSession'
 import { ReadTrackingContext } from './useResultVisibility'
 import DraftPane from './DraftPane'
 import { ZoneBoundary } from '../../components/ZoneBoundary'
+import { useRinariMention } from '../presence/useRinariMention'
 
 export interface SessionPaneProps {
   pane: BoardPane
@@ -64,6 +65,7 @@ function LiveSessionPane({
   const { ask: confirm, dialog: confirmDialog } = useConfirm()
   const steering = data.status?.capabilities.turn_steering_v1 === true
   const session = usePaneSession(pane.sessionId)
+  const onRinari = useRinariMention(pane.sessionId)
   const dockVisible = useSessionDockStore((state) => state.layoutFor(pane.sessionId).visible)
   const setDockVisible = useSessionDockStore((state) => state.setVisible)
   const revealDock = useSessionDockStore((state) => state.reveal)
@@ -254,6 +256,7 @@ function LiveSessionPane({
               composerPrimary={false}
               composerAcceptsGlobalFocus={focused}
               onReviewChanges={reviewChanges}
+              onRinari={onRinari}
             />
             </ZoneBoundary>
             <QueueBar sessionId={pane.sessionId} refreshKey={session.busy} showInput={!steering} />

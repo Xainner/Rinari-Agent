@@ -23,6 +23,7 @@ import { useSessionHasContent } from './features/engine/sessionSelectors'
 import SingleSessionView from './features/engine/SingleSessionView'
 import PresenceStage from './features/presence/PresenceStage'
 import { usePresenceStore } from './stores/presence'
+import { requestComposerFocus } from './components/composer/focusComposer'
 import BoardActivityController from './features/board/BoardActivityController'
 import SkillLearnedNotifier from './features/skills/SkillLearnedNotifier'
 import ScheduleForm from './features/schedules/ScheduleForm'
@@ -709,6 +710,34 @@ function App() {
     void session.selectSession(presenceId)
     goChat()
   }
+  /**
+   * Ctrl+Mayús+Espacio dentro de la app (idea-presencia §3.4): «Rinari» en el
+   * panel lateral del chat que se está mirando, con su caja lista para escribir.
+   * Sin chat, o en su propia conversación, la trae al frente.
+   */
+  const togglePresencePanel = () => {
+    if (!presenceEnabled || !presenceId) {
+      toast.info(translate(lang, 'presence.side.off'))
+      return
+    }
+    const target = dockTargetSessionId
+    if (!target || target === presenceId) {
+      openPresence()
+      requestComposerFocus(presenceId)
+      return
+    }
+    const dock = useSessionDockStore.getState()
+    const layout = dock.layoutFor(target)
+    const open = layout.visible && layout.views.includes('presence')
+    if (open) {
+      dock.toggleView(target, 'presence')
+      requestComposerFocus(target)
+      return
+    }
+    dock.openView(target, 'presence')
+    // La caja de su conversación existe cuando la vista ya se montó.
+    window.setTimeout(() => requestComposerFocus(presenceId), 60)
+  }
   // El orbe en el escritorio (idea-orbe.md §3): ve a Presencia y hace lo que se le pide en la burbuja.
   useOrbBridge(session, () => {
     const id = usePresenceStore.getState().sessionId
@@ -886,6 +915,7 @@ function App() {
         }
         case 'settings': goSettings(); break
         case 'presence-settings': goSettings('presence'); break
+        case 'presence-panel': togglePresencePanel(); break
         case 'presence-browser': {
           const id = usePresenceStore.getState().sessionId
           if (!id) break
@@ -1219,7 +1249,11 @@ function App() {
                 key={dockButtonsSessionId}
                 sessionId={dockButtonsSessionId}
                 terminalEnabled={session.status?.capabilities.desktop_terminal_v1 === true}
-                extraViews={agentSessions[dockButtonsSessionId] ? ['rules'] : postSessions[dockButtonsSessionId] ? ['board'] : []}
+                extraViews={[
+                  ...(agentSessions[dockButtonsSessionId] ? ['rules' as const] : postSessions[dockButtonsSessionId] ? ['board' as const] : []),
+                  // «Rinari» al lado de cualquier chat, con Presencia encendida (plan 0.4.6 §11.1).
+                  ...(presenceEnabled && presenceId && dockButtonsSessionId !== presenceId ? ['presence' as const] : []),
+                ]}
               />
             ) : null}
           />

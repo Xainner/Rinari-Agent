@@ -19,7 +19,7 @@ import { basename, resolve as resolvePath } from 'node:path'
 
 import type { WebContentsView } from 'electron'
 
-import type { BrowserRegistry } from './BrowserRegistry'
+import { PRESENCE_PARTITION, type BrowserRegistry } from './BrowserRegistry'
 import type { NativeBrowserHost } from './NativeBrowserHost'
 
 export type StepStatus = 'ok' | 'failed' | 'skipped'
@@ -94,6 +94,14 @@ export interface VerticalDeps {
   physicalClick?: (x: number, y: number, text?: string) => Promise<void>
   /** Escritura física sobre el foco actual, sin moverlo con otro click. */
   physicalType?: (text: string) => Promise<void>
+  /**
+   * Las bandejas de Presencia (plan 0.4.6 §11.2): el vigilante de main, el de
+   * verdad. Sin él, el paso INBOX se salta.
+   */
+  inboxWatcher?: {
+    readonly presenceSessionId: string | null
+    watched(): Array<{ inboxId: string; targetId: string; count: number }>
+  }
   /** Renderer real de Rinari para el gate de Sonner/WebContentsView. */
   renderer: {
     evaluate<T>(code: string): Promise<T>
@@ -2182,6 +2190,64 @@ export async function runVerticalProof(deps: VerticalDeps): Promise<{
       },
     })
     await deps.services.detachSlot(toastLease.slot_id)
+
+    // ── INBOX: «Rinari atiende tus mensajes» (plan 0.4.6 §11.2). Una bandeja
+    //    de tipo página abre una pestaña en el perfil de Presencia, sin freno
+    //    de fondo, y el contador de su título llega al Engine como
+    //    `message.received`. Sin reglas: se guarda, no la despierta (el modelo
+    //    falso no tiene guion para ella).
+    if (!deps.inboxWatcher) {
+      record({ id: 'INBOX', title: 'Las bandejas de Presencia llegan al Engine', status: 'skipped', detail: 'sin vigilante de bandejas' })
+    } else {
+      const watcher = deps.inboxWatcher
+      const inboxUrl = new URL('/inbox', deps.fixtureUrl).toString()
+      const until = async (what: () => Promise<boolean> | boolean, ms: number) => {
+        const deadline = Date.now() + ms
+        while (Date.now() < deadline) {
+          if (await what()) return true
+          await sleep(100)
+        }
+        return false
+      }
+      const turnedOn = (await call('presence.set', { enabled: true })) as { presence?: { session?: { id?: string } } }
+      const presenceId = turnedOn.presence?.session?.id ?? null
+      await call('presence.messages.set', {
+        inboxes: [{ kind: 'browser', name: 'Fixture', url: inboxUrl }],
+        rules: [],
+        unknown: 'nothing',
+      })
+      const watching = await until(() => watcher.watched().length === 1, 20_000)
+      const presenceContext = presenceId ? deps.registry.contextForSession(presenceId) : undefined
+      const tab = watching && presenceContext ? deps.registry.target(presenceContext.contextId, watcher.watched()[0].targetId) : undefined
+      const inboxItems = async () =>
+        ((await call('presence.inbox.list', {})) as { items?: Array<{ event?: string; detail?: string }> }).items ?? []
+      const reached = await until(
+        async () => (await inboxItems()).some((item) => item.event === 'message.received' && item.detail === '2 unread'),
+        20_000,
+      )
+      const items = await inboxItems()
+      await call('presence.messages.set', { inboxes: [] })
+      await call('presence.set', { enabled: false })
+      const released = await until(() => watcher.watched().length === 0, 10_000)
+      const inboxOk =
+        presenceId !== null &&
+        watching &&
+        watcher.presenceSessionId === null &&
+        presenceContext?.partition === PRESENCE_PARTITION &&
+        tab?.watched === true &&
+        tab.view.webContents.getURL() === inboxUrl &&
+        reached &&
+        released
+      record({
+        id: 'INBOX',
+        title: 'Las bandejas de Presencia llegan al Engine',
+        status: inboxOk ? 'ok' : 'failed',
+        detail: inboxOk
+          ? 'pestaña en el perfil de Presencia, sin freno de fondo; el contador del título llegó como message.received (2 unread); al apagarla dejó de vigilar'
+          : `presence=${presenceId}; watching=${watching}; partition=${presenceContext?.partition}; watched=${tab?.watched}; url=${tab?.view.webContents.getURL()}; reached=${reached}; released=${released}`,
+        evidence: { items: items.map((item) => `${item.event}:${item.detail}`) },
+      })
+    }
   } catch (error) {
     // ¿Sigue vivo el Engine? Distingue «se bloqueó el loop de stdio» de «se
     // bloqueó esta operación», que llevan a sitios muy distintos.

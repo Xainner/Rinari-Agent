@@ -11,7 +11,7 @@
 
 import { createHash } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
-import { mkdir, rename, rm, rmdir, stat } from 'node:fs/promises'
+import { copyFile, mkdir, rename, rm, rmdir, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -47,7 +47,11 @@ export class RemoteFileError extends Error {
 export interface RemoteFilesDeps {
   cacheDir: string
   fetch: typeof fetch
+  /** Donde se guardan las copias que deben durar (la de Rinari); fuera de la caché. */
+  keptDir?: string
 }
+
+const SLOT = /^[a-z0-9][a-z0-9-]{0,63}$/
 
 const UPLOAD_LIMIT_MS = 30 * 60_000
 
@@ -176,7 +180,32 @@ export function createRemoteFiles(deps: RemoteFilesDeps) {
     return true
   }
 
-  return { download, upload, discardDownload }
+  /**
+   * Pasa una bajada de la caché a su hueco de `keptDir` (reemplaza al de antes).
+   * Solo lo bajado de un servidor: cualquier otra ruta es del dueño.
+   */
+  async function keepDownload(path: string, slot: string): Promise<{ path: string; size: number }> {
+    if (!deps.keptDir) throw new RemoteFileError('KEEP_UNAVAILABLE', 'Nowhere to keep files on this computer')
+    if (!SLOT.test(slot)) throw new RemoteFileError('BAD_SLOT', 'Invalid slot name')
+    const inside = relative(resolve(deps.cacheDir), resolve(path))
+    if (!inside || inside.startsWith('..') || isAbsolute(inside)) {
+      throw new RemoteFileError('NOT_DOWNLOADED', 'Only a file brought from a server can be kept')
+    }
+    await mkdir(deps.keptDir, { recursive: true })
+    const target = join(deps.keptDir, `${slot}.zip`)
+    const partial = `${target}.part`
+    try {
+      await copyFile(path, partial)
+      await rename(partial, target)
+    } catch (reason) {
+      await rm(partial, { force: true })
+      throw reason
+    }
+    await discardDownload(path)
+    return { path: target, size: (await stat(target)).size }
+  }
+
+  return { download, upload, discardDownload, keepDownload }
 }
 
 export type RemoteFiles = ReturnType<typeof createRemoteFiles>

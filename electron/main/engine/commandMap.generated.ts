@@ -114,6 +114,8 @@ export const COMMAND_MAP: Record<string, CommandTranslation> = {
   "documents_range_get": {"method":"documents.range.get","params":[{"key":"session_id","from":"session_id","optional":false},{"key":"ref","from":"ref","optional":false},{"key":"selection","from":"selection","optional":true},{"key":"cursor","from":"cursor","optional":true}]},
   "documents_report_get": {"method":"documents.report.get","params":[{"key":"session_id","from":"session_id","optional":false},{"key":"revision_id","from":"revision_id","optional":false},{"key":"validate","from":"validate","optional":true}]},
   "documents_revisions_list": {"method":"documents.revisions.list","params":[{"key":"session_id","from":"session_id","optional":false},{"key":"document_id","from":"document_id","optional":true}]},
+  "environment_get": {"method":"environment.get","params":[]},
+  "environment_update": {"method":"environment.update","params":[{"key":"name","from":"name","optional":true},{"key":"direct","from":"direct","optional":true}]},
   "execution_settings_get": {"method":"execution.settings.get","params":[]},
   "execution_settings_set": {"method":"execution.settings.set","params":[{"key":"settings","from":"settings","optional":false}]},
   "followup_accept": {"method":"followup.accept","params":[{"key":"suggestion_id","from":"suggestion_id","optional":false},{"key":"context","from":"context","optional":true},{"key":"isolation","from":"isolation","optional":true},{"key":"here","from":"here","optional":true}]},

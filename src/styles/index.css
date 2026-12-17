@@ -1417,6 +1417,7 @@ html[data-motion='reduced'] .sidebar-signal[data-signal="needs_you"] { animation
 .presence-side { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; flex-direction: column; }
 .presence-side > * { flex: 1 1 auto; min-height: 0; }
 .presence-side > .queue-bar { flex: 0 0 auto; padding-inline: 12px; }
+.presence-side > .presence-away, .presence-main > .presence-away { flex: 0 0 auto; margin: 6px 12px 0; }
 .presence-side .composer-textarea { max-height: min(140px, 18vh); }
 .pane-header-status { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; padding: 1px 7px; border: 1px solid var(--border); border-radius: 999px; font-size: 10px; font-weight: 600; letter-spacing: 0.02em; color: var(--text-muted); white-space: nowrap; }
 .pane-header-status[data-kind="needs_you"] { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 45%, transparent); }

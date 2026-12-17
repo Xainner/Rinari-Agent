@@ -100,6 +100,9 @@ import agencyHero from './assets/agency/agency-hero.webp'
 import { useProfileStore } from './features/profiles/profileStore'
 import ReconnectNotifier from './features/connectors/ReconnectNotifier'
 import AutonomyNotifier from './features/presence/AutonomyNotifier'
+import PresenceMoveOffer from './features/presence/PresenceMoveOffer'
+import PresenceOutboxSender from './features/presence/PresenceOutbox'
+import PresenceCopyKeeper from './features/presence/PresenceCopyKeeper'
 import { useOrbBridge } from './features/orb/useOrbBridge'
 import { useHandsFrame } from './features/hands/useHandsFrame'
 import { latestTimeline } from './features/orb/orbView'
@@ -1046,6 +1049,9 @@ function App() {
       {schedulesEnabled && <ScheduleNotifier onOpenSession={chooseSession} />}
       {session.status?.capabilities.mcp_background_connect_v1 === true && <ReconnectNotifier />}
       {presenceSupported && <AutonomyNotifier />}
+      {presenceSupported && <PresenceMoveOffer />}
+      {presenceSupported && <PresenceOutboxSender />}
+      {presenceSupported && <PresenceCopyKeeper />}
       <ScheduleForm />
       <DesktopContextMenu />
       <ProcessRuntimeProvider

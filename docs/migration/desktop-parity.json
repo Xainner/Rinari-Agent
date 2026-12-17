@@ -859,6 +859,24 @@
       "callers": []
     },
     {
+      "command": "environment_get",
+      "kind": "engine",
+      "method": "environment.get",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
+    },
+    {
+      "command": "environment_update",
+      "kind": "engine",
+      "method": "environment.update",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
+    },
+    {
       "command": "execution_settings_get",
       "kind": "engine",
       "method": "execution.settings.get",
@@ -3346,8 +3364,8 @@
     }
   ],
   "summary": {
-    "commands": 399,
-    "engine_backed": 393,
+    "commands": 401,
+    "engine_backed": 395,
     "host_only": 6,
     "manual_adapters": 8,
     "without_callers": 128

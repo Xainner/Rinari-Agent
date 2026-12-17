@@ -167,4 +167,29 @@ describe('uploadLocalPaths', () => {
     expect(existsSync(mine)).toBe(true)
     expect(await files.discardDownload(join(cache, '..', 'mio.zip'))).toBe(false)
   })
+
+  it('keeps a download out of the cache in its slot, replacing the one before, and only a download', async () => {
+    const cache = join(dir, 'cache')
+    const kept = join(dir, 'kept')
+    const files = createRemoteFiles({ cacheDir: cache, keptDir: kept, fetch: vi.fn() as unknown as typeof fetch })
+    const bring = (name: string, body: string) => {
+      const folder = join(cache, name)
+      mkdirSync(folder, { recursive: true })
+      const path = join(folder, 'exp.zip')
+      writeFileSync(path, body)
+      return path
+    }
+    const first = bring('k1', 'old')
+    expect(await files.keepDownload(first, 'presence-env-srv')).toEqual({ path: join(kept, 'presence-env-srv.zip'), size: 3 })
+    expect(existsSync(first)).toBe(false)
+    await files.keepDownload(bring('k2', 'newer'), 'presence-env-srv')
+    expect(readFileSync(join(kept, 'presence-env-srv.zip'), 'utf8')).toBe('newer')
+    expect(readdirSync(kept)).toEqual(['presence-env-srv.zip'])
+    // A file of the owner, or a slot that is not a plain name, is refused.
+    const mine = join(dir, 'mio.zip')
+    writeFileSync(mine, 'zip')
+    await expect(files.keepDownload(mine, 'presence-x')).rejects.toMatchObject({ code: 'NOT_DOWNLOADED' })
+    await expect(files.keepDownload(bring('k3', 'x'), '../fuera')).rejects.toMatchObject({ code: 'BAD_SLOT' })
+    expect(existsSync(mine)).toBe(true)
+  })
 })

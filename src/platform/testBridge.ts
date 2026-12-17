@@ -107,6 +107,8 @@ export interface TestBridge extends DesktopBridge {
   readonly openedFiles: Array<{ session_id: string; path: string; turn_id?: string }>
   /** «Abrir en el Explorador»: distinto de abrir, para que un test no los confunda. */
   readonly revealedFiles: Array<{ session_id: string; path: string; turn_id?: string }>
+  /** Lo guardado con `files.keep`, por hueco. */
+  readonly keptFiles: Record<string, string>
   /** Tipo que devuelve `files.media` por ruta (por defecto `text`). */
   readonly mediaKinds: Record<string, WorkspaceMedia['kind']>
   /** Textos que el host de prueba confirmó en el portapapeles. */
@@ -266,6 +268,7 @@ function emptyFlow(scope: FlowScopeRequest): FlowResult {
     initialHandoff: { project: null, session: null },
     openedFiles: [],
     revealedFiles: [],
+    keptFiles: {},
     mediaKinds: {},
     copiedTexts: [],
     copiedImages: [],
@@ -490,6 +493,11 @@ function emptyFlow(scope: FlowScopeRequest): FlowResult {
           mime: kind === 'image' ? 'image/png' : kind === 'video' ? 'video/mp4' : kind === 'audio' ? 'audio/mpeg' : 'application/octet-stream',
           url: kind === 'image' || kind === 'video' || kind === 'audio' ? `app://rinari/__media/test-${name}` : null,
         }
+      },
+      async keep(input) {
+        const path = `C:/kept/${input.slot}.zip`
+        bridge.keptFiles[input.slot] = input.path
+        return { path, size: 1 }
       },
     },
 

@@ -423,7 +423,12 @@ const engineTargets = new EngineTargets({
 })
 /** Archivos del Engine de un servidor: se descargan aquí para abrirlos; los adjuntos se suben. */
 const remoteFilesDir = join(app.getPath('userData'), 'remote-files')
-const remoteFiles = createRemoteFiles({ cacheDir: remoteFilesDir, fetch: (input, init) => fetch(input, init) })
+const remoteFiles = createRemoteFiles({
+  cacheDir: remoteFilesDir,
+  // La copia de Rinari vive fuera de la caché, que se vacía al abrir la app.
+  keptDir: join(app.getPath('userData'), 'kept'),
+  fetch: (input, init) => fetch(input, init),
+})
 
 /**
  * Las PCs que se ofrecen desde fuera a través de cada servidor emparejado
@@ -1436,6 +1441,7 @@ function buildServices(): HostServices {
           url: playable ? media.grant({ path: file.path, mime: file.mime }) : null,
         }
       },
+      keep: (request) => remoteFiles.keepDownload(request.path, request.slot),
     },
     clipboard: {
       writeText: (text) => clipboard.writeText(text),

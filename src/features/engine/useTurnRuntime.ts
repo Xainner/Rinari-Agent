@@ -8,6 +8,7 @@ import { TRIGGERS_SESSION_REFRESH, engineEventAction, type TimelineAction } from
 import { useComposerStore } from '../../stores/composer'
 import { translate } from '../../i18n'
 import { useUIStore } from '../../stores/ui'
+import { holdWhileAway } from '../../stores/presenceOutbox'
 import { createRuntimeStore, type RuntimeStore } from './runtimeStore'
 import { useActivityDisclosure } from '../../stores/activityDisclosure'
 import { applyChecklistEvent } from '../checklist/checklistStore'
@@ -203,6 +204,8 @@ export function useTurnRuntime(options: { onSessionsChanged: () => void }) {
    * si el turno ya terminó, lo trata como mensaje normal.
    */
   const steerTurn = useCallback(async (sessionId: string, message: string, attachments: AttachmentRef[] = [], now = false, context?: TurnContext): Promise<boolean> => {
+    const held = holdWhileAway(sessionId, message, attachments.length)
+    if (held) return held === 'held'
     try {
       const result = now
         ? await engineApi.turnSteerNow(sessionId, message, attachments, context)
@@ -227,6 +230,8 @@ export function useTurnRuntime(options: { onSessionsChanged: () => void }) {
 
   /** Tab mientras trabaja: espera a que termine el turno (cola del Engine). */
   const queueMessage = useCallback(async (sessionId: string, message: string, attachments: AttachmentRef[] = []): Promise<boolean> => {
+    const held = holdWhileAway(sessionId, message, attachments.length)
+    if (held) return held === 'held'
     try {
       await engineApi.queueAdd(sessionId, message, attachments)
       toast(translate(useUIStore.getState().lang, 'steer.queued'))

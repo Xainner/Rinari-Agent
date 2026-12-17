@@ -12,6 +12,7 @@ import { buildBriefing, buildDay, type BriefItem } from './briefing'
 import PresenceBar from './PresenceBar'
 import PresenceBrief from './PresenceBrief'
 import PresencePanel, { type PresenceChat } from './PresencePanel'
+import { PresenceAwayNotice } from './PresenceOutbox'
 import { usePresenceAway } from './usePresenceAway'
 
 /**
@@ -68,6 +69,7 @@ export default function PresenceStage({ presenceId, full, onToggleFull, waiting,
       <div className="presence-main">
         <PresenceBar working={working.length} waiting={waiting.length} full={full} onToggleFull={onToggleFull} />
         {since !== null && <PresenceBrief items={brief} since={since} onOpen={openBrief} />}
+        <PresenceAwayNotice />
         <div className="presence-chat">{children}</div>
       </div>
       {full && (

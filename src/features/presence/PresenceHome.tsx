@@ -9,6 +9,7 @@ import { commandMessage } from '../../services/engine'
 import { environmentLabel, useEnvironments } from '../../stores/environments'
 import { usePresenceStore } from '../../stores/presence'
 import { CONTINUE_CAPABILITY, movePresence } from '../environments/continueElsewhere'
+import { offerDirectUse } from './PresenceDirect'
 
 /**
  * Ajustes → Entornos: dónde vive la Presencia (plan «Entornos», E6b, D22).
@@ -62,6 +63,8 @@ export default function PresenceHome() {
       store.setEngine(next)
       await store.load(candidates.map((item) => item.engine))
       toast.success(t('presence.home.moved', { name }))
+      const destination = candidates.find((item) => item.engine === next)
+      if (destination) await offerDirectUse(destination, ask, t)
     } catch (error) {
       toast.error(commandMessage(error))
     } finally {

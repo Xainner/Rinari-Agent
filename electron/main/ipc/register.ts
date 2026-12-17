@@ -33,6 +33,8 @@ import {
   type HostSettingsPatch,
   type DiagnosticsExportResult,
   type DiagnosticsPreview,
+  type KeepFileRequest,
+  type KeptFile,
   type OpenExternalFileRequest,
   type WorkspaceMedia,
   type OpenFilesRequest,
@@ -205,6 +207,7 @@ export interface HostServices {
     openExternal(request: OpenExternalFileRequest): Promise<void>
     revealInFolder(request: OpenExternalFileRequest): Promise<void>
     media(request: OpenExternalFileRequest): Promise<WorkspaceMedia>
+    keep(request: KeepFileRequest): Promise<KeptFile>
   }
   clipboard: { writeText(text: string): void | Promise<void> }
   images: {
@@ -431,6 +434,12 @@ function assertOpenExternal(value: unknown): OpenExternalFileRequest {
 }
 
 
+function assertKeepFile(value: unknown): KeepFileRequest {
+  if (!value || typeof value !== 'object') throw new ValidationError('request must be an object')
+  const raw = value as Record<string, unknown>
+  return { path: assertNonEmptyPath(raw.path), slot: assertString(raw.slot, 'slot', 64) }
+}
+
 function assertOpenFiles(value: unknown): OpenFilesRequest {
   if (value === undefined || value === null) return {}
   if (typeof value !== 'object' || Array.isArray(value)) {
@@ -613,6 +622,10 @@ export function registerIpc(registry: SenderRegistry, services: HostServices): (
     [
       CHANNEL.filesMedia,
       guarded(registry, (_event, request) => services.files.media(assertOpenExternal(request))),
+    ],
+    [
+      CHANNEL.filesKeep,
+      guarded(registry, (_event, request) => services.files.keep(assertKeepFile(request))),
     ],
     [
       CHANNEL.clipboardWriteText,

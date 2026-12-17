@@ -1,6 +1,8 @@
-import type { OrbApproval, OrbState, OrbView } from '../../../electron/shared/orb'
+import type { OrbApproval, OrbPick, OrbState, OrbView } from '../../../electron/shared/orb'
 import type { I18nKey } from '../../i18n'
+import type { QuestionRequest } from '../../services/desktop'
 import type { ChatMessage, Language, PendingApproval } from '../../types'
+import { isOther } from '../questions/questionDrafts'
 import { activityState } from '../activity/activityPresentation'
 import { approvalCopy } from '../activity/approvalCopy'
 import { formatTool } from '../activity/formatActivity'
@@ -13,6 +15,8 @@ type Translate = (key: I18nKey, vars?: Record<string, string | number>) => strin
 /** Lo que cabe en la burbuja; el resto se lee en la app. */
 const MAX_EXCHANGE = 900
 const MAX_PILL = 90
+/** Las opciones que caben como botones en la burbuja. */
+const MAX_PICK = 6
 
 export interface OrbViewInput {
   presence: { enabled: boolean; sessionId: string | null }
@@ -35,6 +39,13 @@ export interface OrbViewInput {
   voice?: OrbVoice
   /** «Oye Rinari» está escuchando. */
   wake?: boolean
+  /**
+   * Lo que espera al dueño en otros chats (plan 0.4.6 §11.1): sus preguntas
+   * pendientes. Las de Presencia van en su timeline.
+   */
+  questions?: readonly QuestionRequest[]
+  /** El título de un chat, para decir de cuál es lo que espera. */
+  titleOf?: (sessionId: string) => string
   t: Translate
 }
 
@@ -103,16 +114,58 @@ export function timelineReply(timeline: TurnTimeline | null): string | null {
   return null
 }
 
+/**
+ * La aprobación que espera: la de Presencia primero; si ella no espera nada,
+ * la de un chat (la más antigua), con su título para decir de cuál es.
+ */
 function approvalOf(input: OrbViewInput, sessionId: string, timeline: TurnTimeline | null): OrbApproval | null {
-  const pending = input.approvals.find((item) => item.session_id === sessionId && item.status !== 'expired')
+  const own = input.approvals.find((item) => item.session_id === sessionId && item.status !== 'expired')
+  const pending = own ?? input.approvals.find(
+    (item) => item.session_id && item.session_id !== sessionId && (item.status ?? 'pending') === 'pending',
+  )
   if (!pending) return null
-  const card = timeline?.items.find(
+  const where = own ? timeline : latestTimeline(input.timelines, pending.session_id!)
+  const card = where?.items.find(
     (item): item is ApprovalTimelineItem => item.type === 'approval' && item.approvalId === pending.approval_id,
   )
   const copy = card ? approvalCopy(card, input.t) : null
   const title = copy ? copy.title : pending.description || pending.capability
   const target = copy ? copy.target : pending.target
-  return { id: pending.approval_id, title: clip(title, 300), target: target ? clip(target, 300) : null, risk: pending.risk }
+  const chat = own ? null : input.titleOf?.(pending.session_id!) ?? null
+  return {
+    id: pending.approval_id,
+    title: clip(title, 300),
+    target: target ? clip(target, 300) : null,
+    risk: pending.risk,
+    chat: chat ? clip(chat, 120) : null,
+    session_id: own ? null : pending.session_id,
+  }
+}
+
+/** Una pregunta como la burbuja la ofrece: con opciones si es de un toque. */
+export function pickFrom(request: QuestionRequest, chat: string | null): OrbPick | null {
+  const [first] = request.questions
+  if (!first || typeof first.title !== 'string' || !first.title.trim()) return null
+  const single = request.questions.length === 1 && first.multi_select !== true
+  const labels = single
+    ? (first.options ?? []).map((option) => option.label).filter((label) => typeof label === 'string' && label.trim() && !isOther(label))
+    : []
+  return {
+    id: request.request_id,
+    session_id: request.session_id,
+    title: clip(first.title, 300),
+    chat: chat ? clip(chat, 120) : null,
+    options: labels.length <= MAX_PICK ? labels.map((label) => clip(label, 200)) : [],
+  }
+}
+
+function pickOf(input: OrbViewInput, sessionId: string, timeline: TurnTimeline | null, busy: boolean): OrbPick | null {
+  const own = busy ? timeline?.items.find((entry) => entry.type === 'question' && entry.request.status === 'pending') : undefined
+  if (own?.type === 'question' && !own.request.offer) return pickFrom(own.request, null)
+  const other = (input.questions ?? []).find(
+    (request) => request.session_id !== sessionId && request.status === 'pending' && !request.offer,
+  )
+  return other ? pickFrom(other, input.titleOf?.(other.session_id) ?? null) : null
 }
 
 function questionOf(timeline: TurnTimeline | null): string | null {
@@ -133,7 +186,7 @@ export function buildOrbView(input: OrbViewInput): OrbView {
   const { presence, t } = input
   const base = { lang: input.lang, calm: input.calm, dictation: input.dictation, notice: input.notice ?? null, wake: input.wake === true }
   if (!presence.enabled || !presence.sessionId) {
-    return { ...base, presence: false, state: 'idle', pill: null, ask: null, reply: null, busy: false, approval: null, question: null, call: 'off' }
+    return { ...base, presence: false, state: 'idle', pill: null, ask: null, reply: null, busy: false, approval: null, question: null, pick: null, call: 'off' }
   }
   const sessionId = presence.sessionId
   const timeline = latestTimeline(input.timelines, sessionId)
@@ -146,15 +199,16 @@ export function buildOrbView(input: OrbViewInput): OrbView {
   const reply = live ? clip(live, MAX_EXCHANGE) : timeline && timeline.status === 'running' ? null : exchange.reply
   const approval = approvalOf(input, sessionId, timeline)
   const question = busy ? questionOf(timeline) : null
+  const pick = pickOf(input, sessionId, timeline, busy)
 
   let state: OrbState = 'idle'
   let pill: string | null = null
   if (approval) {
     state = 'approval'
     pill = approval.title
-  } else if (question) {
+  } else if (question || pick) {
     state = 'approval'
-    pill = t('orb.pill.question')
+    pill = pick?.chat ? t('orb.pill.questionIn', { chat: pick.chat }) : t('orb.pill.question')
   } else if (busy) {
     const activity = timeline ? activityState(timeline) : null
     const lastHands = timeline ? [...timeline.items].reverse().find((item) => item.type === 'tool' && HANDS_TOOLS.has(item.tool)) : undefined
@@ -217,6 +271,7 @@ export function buildOrbView(input: OrbViewInput): OrbView {
     busy,
     approval,
     question,
+    pick,
     call,
   }
 }

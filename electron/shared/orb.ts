@@ -40,12 +40,31 @@ export type OrbState = (typeof ORB_STATES)[number]
 /** La llamada de voz con Presencia: no se puede, se puede o está en curso. */
 export type OrbCall = 'off' | 'ready' | 'live'
 
-/** Una aprobación de la propia Presencia, con lo justo para decidir desde la burbuja. */
+/**
+ * Una aprobación con lo justo para decidir desde la burbuja: la de Presencia
+ * o, si ella no espera nada, la de un chat (`chat`, su título).
+ */
 export interface OrbApproval {
   id: string
   title: string
   target: string | null
   risk: string
+  chat?: string | null
+  /** La conversación del chat, para «Más opciones». */
+  session_id?: string | null
+}
+
+/**
+ * Una pregunta que espera al dueño (`user.ask`), de Presencia o de un chat.
+ * Con `options`, se contesta con un toque desde la burbuja; sin ellas (varias
+ * preguntas, varias respuestas o texto libre), «Responder» abre esa conversación.
+ */
+export interface OrbPick {
+  id: string
+  session_id: string
+  title: string
+  chat: string | null
+  options: string[]
 }
 
 export interface OrbView {
@@ -62,6 +81,8 @@ export interface OrbView {
   approval: OrbApproval | null
   /** Le hizo una pregunta (`user.ask`): se responde en la app, la burbuja la nombra. */
   question: string | null
+  /** La pregunta que espera, para contestarla desde la burbuja. Sin el campo, ninguna. */
+  pick?: OrbPick | null
   /** Un aviso pasajero del renderer principal (no se pudo enviar). */
   notice: string | null
   lang: 'es' | 'en'
@@ -91,8 +112,10 @@ export type OrbAction =
   | { kind: 'send'; text: string; files: OrbFile[] }
   | { kind: 'stop' }
   | { kind: 'approval'; id: string; decision: OrbDecision }
-  /** Abrir la conversación de Presencia en la ventana principal. */
-  | { kind: 'open' }
+  /** Contestar una pregunta con una de sus opciones. */
+  | { kind: 'answer'; id: string; option: string }
+  /** Abrir la conversación de Presencia (o la de `sessionId`) en la ventana principal. */
+  | { kind: 'open'; sessionId?: string }
   /** La burbuja se abrió: lo que había por leer ya se vio. */
   | { kind: 'seen' }
   /** Dictado: el audio grabado (WAV en base64) para pasarlo a texto. */
@@ -155,6 +178,7 @@ export const ORB_PUSH = {
 const MAX_TEXT = 2_000
 const MAX_MESSAGE = 100_000
 const MAX_FILES = 10
+const MAX_PICK_OPTIONS = 6
 /** Una imagen pegada sin ruta: el mismo límite que el composer (#57). */
 export const MAX_ORB_INLINE_BYTES = 6 * 1024 * 1024
 /** Unos tres minutos de voz a 16 kHz en WAV, en base64. */
@@ -194,6 +218,21 @@ export function assertOrbView(value: unknown): OrbView {
       title: text(item.title, 'approval.title', MAX_TEXT),
       target: optionalText(item.target, 'approval.target', MAX_TEXT),
       risk: text(item.risk, 'approval.risk', 64),
+      chat: optionalText(item.chat, 'approval.chat', MAX_TEXT),
+      session_id: optionalText(item.session_id, 'approval.session_id', 256),
+    }
+  }
+  let pick: OrbPick | null = null
+  if (raw.pick !== null && raw.pick !== undefined) {
+    const item = object(raw.pick, 'pick')
+    const options = item.options
+    if (!Array.isArray(options) || options.length > MAX_PICK_OPTIONS) throw new ValidationError(`pick.options must be a list of at most ${MAX_PICK_OPTIONS}`)
+    pick = {
+      id: text(item.id, 'pick.id', 256),
+      session_id: text(item.session_id, 'pick.session_id', 256),
+      title: text(item.title, 'pick.title', MAX_TEXT),
+      chat: optionalText(item.chat, 'pick.chat', MAX_TEXT),
+      options: options.map((option, index) => text(option, `pick.options[${index}]`, 200)),
     }
   }
   return {
@@ -205,6 +244,7 @@ export function assertOrbView(value: unknown): OrbView {
     busy: flag(raw.busy, 'busy'),
     approval,
     question: optionalText(raw.question, 'question', MAX_TEXT),
+    pick,
     notice: optionalText(raw.notice, 'notice', MAX_TEXT),
     lang,
     calm: flag(raw.calm, 'calm'),
@@ -248,10 +288,13 @@ export function assertOrbAction(value: unknown): OrbAction {
       return action
     }
     case 'stop':
-    case 'open':
     case 'seen':
     case 'call':
       return { kind: raw.kind }
+    case 'open':
+      return raw.sessionId === undefined ? { kind: 'open' } : { kind: 'open', sessionId: text(raw.sessionId, 'sessionId', 256) }
+    case 'answer':
+      return { kind: 'answer', id: text(raw.id, 'id', 256), option: text(raw.option, 'option', 200) }
     case 'approval': {
       if (raw.decision !== 'allow_once' && raw.decision !== 'deny') throw new ValidationError('decision must be allow_once or deny')
       return { kind: 'approval', id: text(raw.id, 'id', 256), decision: raw.decision }

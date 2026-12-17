@@ -8,6 +8,7 @@ import { clockLabel, startOfDay, type DayEntry } from './briefing'
 import { isOpenProposal } from './autonomy'
 import PresenceAutonomy from './PresenceAutonomy'
 import { ProposalCard } from './PresenceReplies'
+import WaitingReplies from './WaitingReplies'
 
 export interface PresenceChat {
   id: string
@@ -55,13 +56,17 @@ export default function PresencePanel({ waiting, working, today, schedules, onOp
       <Group testId="presence-waiting" icon={<Bell size={13} aria-hidden="true" />} title={t('presence.panel.waiting')} count={waits} index={0}>
         {proposals.map((proposal) => <ProposalCard key={proposal.id} proposal={proposal} />)}
         {waits === 0 ? <p className="presence-empty">{t('presence.panel.waitingEmpty')}</p> : waiting.map((chat) => (
-          <button key={chat.id} type="button" className="presence-card" data-tone="warning" onClick={() => onOpen(chat.id)}>
-            <span className="presence-card-dot" aria-hidden="true" />
-            <span className="presence-card-text">
-              <b>{chat.title || t('sidebar.newChat')}</b>
-              <span>{chat.project ?? t('presence.day.waitsYou')}</span>
-            </span>
-          </button>
+          <div key={chat.id} className="presence-waiting-item">
+            <button type="button" className="presence-card" data-tone="warning" onClick={() => onOpen(chat.id)}>
+              <span className="presence-card-dot" aria-hidden="true" />
+              <span className="presence-card-text">
+                <b>{chat.title || t('sidebar.newChat')}</b>
+                <span>{chat.project ?? t('presence.day.waitsYou')}</span>
+              </span>
+            </button>
+            {/* Lo que espera se contesta aquí, sin abrir el chat (plan 0.4.6 §11.1). */}
+            <WaitingReplies sessionId={chat.id} />
+          </div>
         ))}
       </Group>
 

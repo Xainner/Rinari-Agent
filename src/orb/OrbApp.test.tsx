@@ -170,6 +170,24 @@ describe('the orb page', () => {
     expect(fake.bridge.act).toHaveBeenCalledWith({ kind: 'open' })
   })
 
+  it('answers a chat\'s question with one tap and names the chat of an approval', async () => {
+    const fake = fakeBridge()
+    render(<OrbApp bridge={fake.bridge} />)
+    fake.view({ state: 'approval', pill: 'Pregunta en Deploy', pick: { id: 'q1', session_id: 'ses_1', title: '¿Despliego?', chat: 'Deploy', options: ['Sí', 'No'] } })
+    fake.layout(OPEN)
+    expect(screen.getByTestId('orb-pick').textContent).toContain('En «Deploy»')
+    await userEvent.click(screen.getByRole('button', { name: 'Sí' }))
+    expect(fake.bridge.act).toHaveBeenCalledWith({ kind: 'answer', id: 'q1', option: 'Sí' })
+    // Without options, «Responder» opens that chat.
+    fake.view({ state: 'approval', pick: { id: 'q2', session_id: 'ses_2', title: '¿Qué nombre?', chat: 'Marca', options: [] } })
+    await userEvent.click(screen.getByRole('button', { name: 'Responder en Rinari' }))
+    expect(fake.bridge.act).toHaveBeenCalledWith({ kind: 'open', sessionId: 'ses_2' })
+    fake.view({ state: 'approval', pick: null, approval: { id: 'ap2', title: 'Subir la rama', target: 'github.com', risk: 'medium', chat: 'Login del panel', session_id: 'ses_3' } })
+    expect(screen.getByTestId('orb-approval').textContent).toContain('En «Login del panel»')
+    await userEvent.click(screen.getByRole('button', { name: 'Más opciones' }))
+    expect(fake.bridge.act).toHaveBeenCalledWith({ kind: 'open', sessionId: 'ses_3' })
+  })
+
   it('collapses with Escape and by itself after a while unused, but not with a draft', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const fake = fakeBridge()

@@ -59,20 +59,47 @@ describe('buildOrbView', () => {
     const approval: PendingApproval = { approval_id: 'ap1', session_id: P, turn_id: 'turn-1', capability: 'network.outbound', target: 'smtp.outlook.com', risk: 'high', description: 'send mail' }
     const view = buildOrbView(input({ busySessions: new Set([P]), approvals: [approval], timelines: { a: timeline() } }))
     expect(view.state).toBe('approval')
-    expect(view.approval).toEqual({ id: 'ap1', title: 'send mail', target: 'smtp.outlook.com', risk: 'high' })
-    // Una aprobación de otro chat no es de Presencia.
-    const other = buildOrbView(input({ approvals: [{ ...approval, session_id: 'otro' }] }))
-    expect(other.approval).toBeNull()
+    expect(view.approval).toEqual({ id: 'ap1', title: 'send mail', target: 'smtp.outlook.com', risk: 'high', chat: null, session_id: null })
+  })
+
+  it('offers a chat\'s approval when Presencia waits for nothing, saying which chat', () => {
+    const approval: PendingApproval = { approval_id: 'ap2', session_id: 'chat-1', turn_id: 't', capability: 'network.outbound', target: 'api.github.com', risk: 'medium', description: 'push the branch' }
+    const titleOf = (id: string) => (id === 'chat-1' ? 'Login del panel' : id)
+    const view = buildOrbView(input({ approvals: [approval], titleOf }))
+    expect(view.state).toBe('approval')
+    expect(view.approval).toMatchObject({ id: 'ap2', title: 'push the branch', chat: 'Login del panel', session_id: 'chat-1' })
+    // One being resolved is not offered again; Presencia's own goes first.
+    expect(buildOrbView(input({ approvals: [{ ...approval, status: 'resolving' }], titleOf })).approval).toBeNull()
+    const own: PendingApproval = { ...approval, approval_id: 'ap1', session_id: P }
+    expect(buildOrbView(input({ approvals: [approval, own], titleOf })).approval?.id).toBe('ap1')
+  })
+
+  it('lets a chat\'s question be answered with one tap when it has a single choice', () => {
+    const request = { request_id: 'q1', session_id: 'chat-1', turn_id: 't', status: 'pending' as const, questions: [{ id: 'which', title: '¿Despliego?', options: [{ label: 'Sí' }, { label: 'No' }, { label: 'Otra' }] }] }
+    const titleOf = () => 'Deploy'
+    const view = buildOrbView(input({ questions: [request], titleOf }))
+    expect(view.state).toBe('approval')
+    expect(view.pill).toBe(t('orb.pill.questionIn', { chat: 'Deploy' }))
+    expect(view.pick).toEqual({ id: 'q1', session_id: 'chat-1', title: '¿Despliego?', chat: 'Deploy', options: ['Sí', 'No'] })
+    // Several questions, several answers or free text: «Responder» opens the chat.
+    const many = { ...request, questions: [...request.questions, { id: 'b', title: '¿Cuándo?' }] }
+    expect(buildOrbView(input({ questions: [many], titleOf })).pick?.options).toEqual([])
+    const multi = { ...request, questions: [{ ...request.questions[0], multi_select: true }] }
+    expect(buildOrbView(input({ questions: [multi], titleOf })).pick?.options).toEqual([])
+    // An offer («¿nueva sesión o aquí?») stays in its chat.
+    expect(buildOrbView(input({ questions: [{ ...request, offer: { kind: 'session' } }] })).pick).toBeNull()
   })
 
   it('names a pending question and sends the owner to the app to answer it', () => {
     const asking = timeline({
-      items: [{ id: 'q', type: 'question', activitySeq: 1, occurredAt: 1, request: { id: 'r', status: 'pending', questions: [{ id: 'x', title: '¿Cuál de las dos?' }] } as never }],
+      items: [{ id: 'q', type: 'question', activitySeq: 1, occurredAt: 1, request: { request_id: 'r', session_id: P, turn_id: 'turn-1', status: 'pending', questions: [{ id: 'x', title: '¿Cuál de las dos?', options: [{ label: 'La primera' }, { label: 'La segunda' }] }] } }],
     })
     const view = buildOrbView(input({ busySessions: new Set([P]), timelines: { a: asking } }))
     expect(view.state).toBe('approval')
     expect(view.question).toBe('¿Cuál de las dos?')
     expect(view.pill).toBe(t('orb.pill.question'))
+    // Hers, too, is answered from the bubble.
+    expect(view.pick).toEqual({ id: 'r', session_id: P, title: '¿Cuál de las dos?', chat: null, options: ['La primera', 'La segunda'] })
   })
 
   it('has something to tell only with an unread result, and an error only with an unread failure', () => {

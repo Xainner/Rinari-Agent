@@ -744,6 +744,10 @@ function App() {
     if (!id) return
     void session.selectSession(id)
     goChat()
+  }, {
+    // Lo que espera en un chat se abre en ese chat (plan 0.4.6 §11.1).
+    openChat: (sessionId) => openNotificationTarget({ kind: 'session', sessionId }),
+    titleOf: boardLabelFor,
   })
   // «Rinari está usando tu PC» (idea-orbe.md §4.5): el marco en cada pantalla y «Detener».
   useHandsFrame(session)

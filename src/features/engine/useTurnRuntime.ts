@@ -30,7 +30,7 @@ import type { AttachmentRef } from '../../types'
  * ends, an approval, a question…) first applies what is queued and then
  * itself, so the order never changes.
  */
-const BATCHED_EVENTS = new Set(['model.content.delta', 'model.tool_input', 'tool.output.delta', 'usage.updated', 'agent.activity'])
+const BATCHED_EVENTS = new Set(['model.content.delta', 'model.tool_input', 'model.reasoning', 'tool.output.delta', 'usage.updated', 'agent.activity'])
 /** A hidden window gets no frames: the batch is applied after this at most. */
 const BATCH_MAX_WAIT_MS = 100
 

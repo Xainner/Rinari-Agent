@@ -535,6 +535,8 @@ export const en: Record<I18nKey, string> = {
   'activity.parallelActions': '{n} active actions',
   'activity.live.thinking': 'Thinking…',
   'activity.live.writingInput': 'Writing {target}… {size}',
+  'activity.live.reasoning': 'Thinking… {size}',
+  'activity.live.reasoningTail': 'Thinking: {tail}',
   'activity.live.responding': 'Responding…',
   'activity.live.waiting': 'Waiting for the next step…',
   'activity.live.recovering': 'Recovering execution…',

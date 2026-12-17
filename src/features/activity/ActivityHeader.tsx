@@ -42,6 +42,13 @@ export function liveActionLabel(timeline: TurnTimeline, t: Translate, now?: numb
     const size = state.input.chars >= 1024 ? `${Math.round(state.input.chars / 1024)} KB` : `${state.input.chars} B`
     return t('activity.live.writingInput', { target, size })
   }
+  if (state.kind === 'thinking' && state.reasoning) {
+    // Lo que va pensando, en una línea: su última frase o cuánto lleva (C4).
+    const tail = state.reasoning.tail ?? ''
+    if (tail) return t('activity.live.reasoningTail', { tail: tail.length > 90 ? `…${tail.slice(-89)}` : tail })
+    const size = state.reasoning.chars >= 1024 ? `${Math.round(state.reasoning.chars / 1024)} KB` : `${state.reasoning.chars} B`
+    return t('activity.live.reasoning', { size })
+  }
   return t(`activity.live.${state.kind}` as I18nKey)
 }
 

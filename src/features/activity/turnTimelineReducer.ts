@@ -375,6 +375,11 @@ function mergeEventItem(
       const base = prior ?? { id, type: 'model' as const, modelCallId: text(payload.model_call_id), activitySeq, occurredAt, status: 'thinking' as const, content: '' }
       return { ...base, toolInput: { tool: text(payload.tool), chars: number(payload.chars) ?? 0, path: text(payload.path) || undefined } }
     }
+    if (event === 'model.reasoning') {
+      // Un modelo que piensa largo rato da señales de vida (auditoría 2026-11 C4).
+      const base = prior ?? { id, type: 'model' as const, modelCallId: text(payload.model_call_id), activitySeq, occurredAt, status: 'thinking' as const, content: '' }
+      return { ...base, reasoning: { chars: number(payload.chars) ?? 0, tail: text(payload.tail) || undefined } }
+    }
     if (event === 'model.retrying') {
       // El reintento vuelve a escribir su respuesta desde el principio.
       return {

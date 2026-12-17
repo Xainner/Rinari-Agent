@@ -270,7 +270,9 @@ export default function BoardActivityController() {
     }).then(keep).catch(() => undefined)
     void onNotificationReplied(({ target, text }) => {
       const engine = commandsRef.current
-      if (!engine || !target.sessionId || !text.trim()) return
+      // Cambiar una respuesta que Presencia propuso no es escribirle a ella:
+      // lo atiende su notificador.
+      if (!engine || !target.sessionId || target.proposalId || !text.trim()) return
       const sessionId = target.sessionId
       const delivered = engine.isBusy(sessionId) ? engine.steerTo(sessionId, text) : engine.sendTo(sessionId, text)
       void delivered.catch(() => false)

@@ -6,10 +6,21 @@ import {
   type PresenceAutonomy,
   type PresenceAutonomyChange,
   type PresenceChatPermissions,
+  type PresenceInboxDraft,
   type PresenceInboxItem,
+  type PresenceMessages,
   type PresenceOrder,
+  type PresenceReply,
+  type PresenceRuleDraft,
   type SessionSummary,
 } from '../services/engine'
+
+export type PresenceMessagesChange = {
+  inboxes?: PresenceInboxDraft[]
+  rules?: PresenceRuleDraft[]
+  unknown?: PresenceMessages['unknown']
+  max_in_row?: number
+}
 
 /**
  * Presencia: la conversación continua con Rinari (`presence_v1`).
@@ -27,6 +38,9 @@ import {
  * Con autonomía (`presence_autonomy_v1`, idea-presencia §5) guarda también
  * sus encargos, lo que hizo sola y lo que te guardó: se vuelven a leer
  * cuando el Engine dice que cambiaron (`presence.autonomy.changed`).
+ *
+ * Con «Rinari atiende tus mensajes» (plan 0.4.6 §11.2), sus bandejas, las
+ * reglas por persona y las respuestas que propuso o envió.
  */
 interface PresenceStore {
   /** Algún Engine conoce el modo. Sin ninguno no se ofrece nada. */
@@ -68,6 +82,12 @@ interface PresenceStore {
   deleteOrder: (id: string) => Promise<void>
   undoAction: (id: string) => Promise<PresenceAction>
   markKeptSeen: (ids?: string[]) => Promise<void>
+  /** Bandejas y reglas. `null`: ese Engine no atiende mensajes. */
+  messages: PresenceMessages | null
+  /** Lo que propuso o envió, lo más nuevo primero. */
+  replies: PresenceReply[]
+  setMessages: (change: PresenceMessagesChange) => Promise<void>
+  resolveProposal: (id: string, action: 'send' | 'discard', text?: string) => Promise<PresenceReply>
 }
 
 type PresenceView = {
@@ -75,6 +95,7 @@ type PresenceView = {
   session: SessionSummary | null
   chat_permissions?: PresenceChatPermissions
   autonomy?: PresenceAutonomy
+  messages?: PresenceMessages
 }
 
 /** Cuántas acciones de «Hice sola» se traen. */
@@ -109,6 +130,7 @@ const view = (presence: PresenceView, engine: string) => {
     sessionId: presence.session?.id ?? null,
     chatPermissions: presence.chat_permissions ?? null,
     autonomy: presence.autonomy ?? null,
+    messages: presence.messages ?? null,
   }
 }
 
@@ -125,10 +147,12 @@ export const usePresenceStore = create<PresenceStore>((set, get) => ({
   orders: [],
   actions: [],
   kept: [],
+  messages: null,
+  replies: [],
   load: async (engines) => {
     const list = engines === true ? [LOCAL_ENGINE] : engines === false ? [] : engines
     if (list.length === 0) {
-      set({ supported: false, loaded: false, enabled: false, sessionId: null, session: null, full: false, chatPermissions: null, autonomy: null, orders: [], actions: [], kept: [] })
+      set({ supported: false, loaded: false, enabled: false, sessionId: null, session: null, full: false, chatPermissions: null, autonomy: null, orders: [], actions: [], kept: [], messages: null, replies: [] })
       return
     }
     set({ supported: true })
@@ -181,11 +205,17 @@ export const usePresenceStore = create<PresenceStore>((set, get) => ({
       engineApi.presenceInbox({ unseen: true, limit: KEPT }, engine),
     ])
     if (get().engine !== engine) return
+    const messages = (presence.presence as PresenceView).messages ?? null
+    // Un Engine sin mensajes no conoce el método: no se le pregunta.
+    const replies = messages ? (await engineApi.presenceMessages(engine)).replies : []
+    if (get().engine !== engine) return
     set({
       autonomy: (presence.presence as PresenceView).autonomy ?? null,
       orders: orders.orders,
       actions: actions.actions,
       kept: kept.items.filter((item) => item.status === 'filed' && item.attention !== 'log'),
+      messages,
+      replies,
     })
   },
   setAutonomy: async (change) => {
@@ -213,5 +243,14 @@ export const usePresenceStore = create<PresenceStore>((set, get) => ({
     if (which.length === 0) return
     await engineApi.presenceInboxSeen({ ids: which }, get().engine)
     set({ kept: get().kept.filter((item) => !which.includes(item.id)) })
+  },
+  setMessages: async (change) => {
+    const { messages } = await engineApi.presenceMessagesSet(change, get().engine)
+    set({ messages })
+  },
+  resolveProposal: async (id, action, text) => {
+    const { proposal } = await engineApi.presenceProposalResolve(id, action, text, get().engine)
+    set({ replies: get().replies.map((item) => (item.id === id ? proposal : item)) })
+    return proposal
   },
 }))

@@ -390,7 +390,7 @@ function assertNotification(value: unknown): SystemNotificationRequest {
     if (!Array.isArray(raw.actions) || raw.actions.length > 2) throw new ValidationError('notification actions must be a list of at most 2')
     return raw.actions.map((item) => {
       const action = (item ?? {}) as Record<string, unknown>
-      if (action.id !== 'open' && action.id !== 'review-plan') throw new ValidationError('unknown notification action')
+      if (action.id !== 'open' && action.id !== 'review-plan' && action.id !== 'send-reply') throw new ValidationError('unknown notification action')
       return { id: action.id as NotificationActionId, label: assertString(action.label, 'label', 40) }
     })
   })()
@@ -405,6 +405,7 @@ function assertNotification(value: unknown): SystemNotificationRequest {
     target: {
       sessionId: entry.sessionId === undefined ? undefined : assertString(entry.sessionId, 'sessionId', 128),
       turnId: entry.turnId === undefined ? undefined : assertString(entry.turnId, 'turnId', 128),
+      proposalId: entry.proposalId === undefined ? undefined : assertString(entry.proposalId, 'proposalId', 128),
     },
     ...(actions ? { actions } : {}),
     ...(reply ? { reply } : {}),

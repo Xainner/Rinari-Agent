@@ -5,6 +5,11 @@ export type DesktopAction =
   | 'settings'
   /** El orbe → «Ajustes del orbe»: Ajustes → Presencia. */
   | 'presence-settings'
+  /**
+   * Ajustes → Presencia → Mensajes → «Iniciar sesión» (plan 0.4.6 §11.2): su
+   * conversación con su navegador abierto, donde están sus bandejas.
+   */
+  | 'presence-browser'
   | 'appearance'
   | 'engine'
   | 'updates'

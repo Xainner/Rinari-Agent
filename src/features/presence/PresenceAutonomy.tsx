@@ -1,14 +1,16 @@
-import { Hand, Inbox, Pause, Play, Sparkles, Trash2, Undo2 } from 'lucide-react'
+import { Hand, Inbox, MessageSquareText, Pause, Play, Sparkles, Trash2, Undo2 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { useI18n } from '../../i18n'
 import { commandMessage } from '../../services/engine'
 import { usePresenceStore } from '../../stores/presence'
-import { actionMeta, actionText, canUndo, costText, itemText, orderMeta, triggerText } from './autonomy'
+import { actionMeta, actionText, canUndo, costText, isSentReply, itemText, orderMeta, triggerText } from './autonomy'
+import { SentReplyCard } from './PresenceReplies'
 
 /** Cuántas acciones de «Hice sola» se ven en el panel. */
 const SHOWN_ACTIONS = 5
 const SHOWN_KEPT = 5
+const SHOWN_SENT = 5
 
 /**
  * La autonomía en «Su día» (idea-presencia §5): el freno, lo que hizo sola
@@ -26,6 +28,7 @@ export default function PresenceAutonomy({ index }: { index: number }) {
   const deleteOrder = usePresenceStore((state) => state.deleteOrder)
   const undoAction = usePresenceStore((state) => state.undoAction)
   const markKeptSeen = usePresenceStore((state) => state.markKeptSeen)
+  const replies = usePresenceStore((state) => state.replies)
   const [busy, setBusy] = useState<string | null>(null)
   if (!autonomy) return null
 
@@ -49,6 +52,7 @@ export default function PresenceAutonomy({ index }: { index: number }) {
 
   const active = orders.some((order) => order.status === 'active') || autonomy.pulse_minutes > 0
   const spent = autonomy.spent_today_usd > 0 ? costText(autonomy.spent_today_usd, lang) : null
+  const sent = replies.filter(isSentReply).slice(0, SHOWN_SENT)
   let at = index
 
   return (
@@ -93,6 +97,12 @@ export default function PresenceAutonomy({ index }: { index: number }) {
               )}
             </div>
           ))}
+        </Group>
+      )}
+
+      {sent.length > 0 && (
+        <Group testId="presence-replies" icon={<MessageSquareText size={13} aria-hidden="true" />} title={t('presence.replies.group')} index={at++}>
+          {sent.map((reply) => <SentReplyCard key={reply.id} reply={reply} />)}
         </Group>
       )}
 

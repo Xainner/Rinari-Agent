@@ -4152,6 +4152,125 @@
       "host_effects": []
     },
     {
+      "command": "presence_messages_get",
+      "module": "presence",
+      "args": [
+        {
+          "name": "limit",
+          "type": "Option<u32>",
+          "optional": true
+        }
+      ],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "presence.messages.get",
+      "engine_params": [
+        {
+          "key": "limit",
+          "from": "limit",
+          "optional": true
+        }
+      ],
+      "passthrough": null,
+      "host_effects": []
+    },
+    {
+      "command": "presence_messages_set",
+      "module": "presence",
+      "args": [
+        {
+          "name": "inboxes",
+          "type": "Option<serde_json::Value>",
+          "optional": true
+        },
+        {
+          "name": "rules",
+          "type": "Option<serde_json::Value>",
+          "optional": true
+        },
+        {
+          "name": "unknown",
+          "type": "Option<String>",
+          "optional": true
+        },
+        {
+          "name": "max_in_row",
+          "type": "Option<u32>",
+          "optional": true
+        }
+      ],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "presence.messages.set",
+      "engine_params": [
+        {
+          "key": "inboxes",
+          "from": "inboxes",
+          "optional": true
+        },
+        {
+          "key": "rules",
+          "from": "rules",
+          "optional": true
+        },
+        {
+          "key": "unknown",
+          "from": "unknown",
+          "optional": true
+        },
+        {
+          "key": "max_in_row",
+          "from": "max_in_row",
+          "optional": true
+        }
+      ],
+      "passthrough": null,
+      "host_effects": []
+    },
+    {
+      "command": "presence_proposal_resolve",
+      "module": "presence",
+      "args": [
+        {
+          "name": "proposal_id",
+          "type": "String",
+          "optional": false
+        },
+        {
+          "name": "action",
+          "type": "String",
+          "optional": false
+        },
+        {
+          "name": "text",
+          "type": "Option<String>",
+          "optional": true
+        }
+      ],
+      "returns": "Result<serde_json::Value, CommandError>",
+      "manual": false,
+      "engine_method": "presence.proposal.resolve",
+      "engine_params": [
+        {
+          "key": "proposal_id",
+          "from": "proposal_id",
+          "optional": false
+        },
+        {
+          "key": "action",
+          "from": "action",
+          "optional": false
+        },
+        {
+          "key": "text",
+          "from": "text",
+          "optional": true
+        }
+      ],
+      "passthrough": null,
+      "host_effects": []
+    },
+    {
       "command": "desktop_get",
       "module": "desktop",
       "args": [],

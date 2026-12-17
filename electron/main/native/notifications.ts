@@ -21,7 +21,7 @@ export const DEDUPE_WINDOW_MS = 10_000
 export const LIVE_LIMIT = 20
 export const REPLY_MAX = 4_000
 
-export type NotificationActionId = 'open' | 'review-plan'
+export type NotificationActionId = 'open' | 'review-plan' | 'send-reply'
 
 export interface NotificationSupport {
   canSend: boolean
@@ -33,32 +33,37 @@ export interface SystemNotification {
   title: string
   body: string
   /** Qué abrir al hacer clic. Es una referencia, no una acción. */
-  target?: { sessionId?: string; turnId?: string }
+  target?: NotificationRef
   /** Sin sonido del sistema: la app reproduce su propio tono. */
   silent?: boolean
-  /** Botones (#64): abrir, o abrir en el plan. Nunca aprobar. */
+  /** Botones (#64): abrir, abrir en el plan o enviar la respuesta propuesta. Nunca aprobar un permiso. */
   actions?: Array<{ id: NotificationActionId; label: string }>
   /** Caja «Responder» (#64). */
   reply?: { placeholder: string }
 }
 
-export interface ActivatedTarget {
+/** A qué se refiere un aviso: una conversación, un turno o una respuesta propuesta. */
+export interface NotificationRef {
   sessionId?: string
   turnId?: string
+  proposalId?: string
+}
+
+export interface ActivatedTarget extends NotificationRef {
   action?: NotificationActionId
 }
 
 /** Clave de dedupe: mismo título, cuerpo y destino. */
 function keyOf(notification: SystemNotification): string {
-  const { sessionId = '', turnId = '' } = notification.target ?? {}
-  return `${notification.title}${notification.body}${sessionId}${turnId}`
+  const { sessionId = '', turnId = '', proposalId = '' } = notification.target ?? {}
+  return `${notification.title}${notification.body}${sessionId}${turnId}${proposalId}`
 }
 
 export interface NotificationsDeps {
   /** Se llama al hacer clic o al pulsar un botón: el renderer decide a dónde ir. No envía nada. */
   onActivate: (target: ActivatedTarget) => void
   /** Lo que el dueño escribió en «Responder»: el renderer lo manda a esa conversación. */
-  onReply?: (reply: { target: { sessionId?: string; turnId?: string }; text: string }) => void
+  onReply?: (reply: { target: NotificationRef; text: string }) => void
   /** Trae la ventana al frente cuando el usuario pulsa la notificación. */
   focusWindow: () => void
 }

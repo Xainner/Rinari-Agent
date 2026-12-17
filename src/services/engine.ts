@@ -14,11 +14,14 @@ import type {
   MessageOrigin,
   QueuedPromptEntry,
 } from '../types/protocol.generated'
-import type { Checklist, ContinuedLink, DesktopState, FollowupSuggestion, Goal, GoalBudget, PresenceAction, PresenceAutonomy, PresenceInboxItem, PresenceOrder, PresenceState, ProjectFolderCheck, ConversationSummary, RepoStatus, SessionResume } from '../types/protocol.generated'
+import type { Checklist, ContinuedLink, DesktopState, FollowupSuggestion, Goal, GoalBudget, PresenceAction, PresenceAutonomy, PresenceInboxItem, PresenceMessageInbox, PresenceMessageRule, PresenceMessages, PresenceOrder, PresenceReply, PresenceState, ProjectFolderCheck, ConversationSummary, RepoStatus, SessionResume } from '../types/protocol.generated'
 
 /** `full-access`: los de Presencia (por defecto); `project`: los que recibe un chat nuevo en ese proyecto. */
 export type PresenceChatPermissions = NonNullable<PresenceState['chat_permissions']>
-export type { PresenceAction, PresenceAutonomy, PresenceInboxItem, PresenceOrder }
+export type { PresenceAction, PresenceAutonomy, PresenceInboxItem, PresenceMessageInbox, PresenceMessageRule, PresenceMessages, PresenceOrder, PresenceReply }
+/** Una bandeja o regla tal como se manda: sin `id`, el Engine le pone uno. */
+export type PresenceInboxDraft = Omit<PresenceMessageInbox, 'id'> & { id?: string }
+export type PresenceRuleDraft = Omit<PresenceMessageRule, 'id'> & { id?: string }
 /** Lo que el dueño cambia de la autonomía de Presencia (`presence_autonomy_v1`). */
 export type PresenceAutonomyChange = Partial<Pick<PresenceAutonomy, 'paused' | 'quiet_hours' | 'budget_turn_usd' | 'budget_day_usd' | 'pulse_minutes'>>
 import type { AttachmentRef, Language } from '../types'
@@ -1917,6 +1920,23 @@ export const engineApi = {
     platform().command<{ actions: PresenceAction[]; spent_today_usd: number }>("presence_actions_list", query, engine ? { engine } : undefined),
   presenceActionUndo: (id: string, engine?: string) =>
     platform().command<{ action: PresenceAction }>("presence_action_undo", { id }, engine ? { engine } : undefined),
+  /**
+   * «Rinari atiende tus mensajes» (plan 0.4.6 §11.2): sus bandejas, las reglas
+   * por persona y lo que propuso o envió. Las listas se mandan enteras.
+   */
+  presenceMessages: (engine?: string) =>
+    platform().command<{ messages: PresenceMessages; replies: PresenceReply[] }>("presence_messages_get", {}, engine ? { engine } : undefined),
+  presenceMessagesSet: (
+    change: { inboxes?: PresenceInboxDraft[]; rules?: PresenceRuleDraft[]; unknown?: PresenceMessages['unknown']; max_in_row?: number },
+    engine?: string,
+  ) => platform().command<{ messages: PresenceMessages }>("presence_messages_set", change, engine ? { engine } : undefined),
+  /** Enviar (tal cual o con `text` cambiado) o descartar una respuesta que propuso. */
+  presenceProposalResolve: (proposalId: string, action: 'send' | 'discard', text?: string, engine?: string) =>
+    platform().command<{ proposal: PresenceReply }>(
+      "presence_proposal_resolve",
+      { proposal_id: proposalId, action, ...(text !== undefined ? { text } : {}) },
+      engine ? { engine } : undefined,
+    ),
   /** «Permitir que Rinari use esta PC» (`desktop_v1`, plan 0.4.6 §8): abrir, multimedia y ventanas. */
   desktopGet: () =>
     platform().command<{ desktop: DesktopState }>("desktop_get"),

@@ -184,9 +184,12 @@ export type DesktopCommand =
   | "presence_get"
   | "presence_inbox_list"
   | "presence_inbox_seen"
+  | "presence_messages_get"
+  | "presence_messages_set"
   | "presence_order_delete"
   | "presence_order_update"
   | "presence_orders_list"
+  | "presence_proposal_resolve"
   | "presence_release"
   | "presence_set"
   | "process_orphan_stop"
@@ -581,9 +584,12 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   "presence_get",
   "presence_inbox_list",
   "presence_inbox_seen",
+  "presence_messages_get",
+  "presence_messages_set",
   "presence_order_delete",
   "presence_order_update",
   "presence_orders_list",
+  "presence_proposal_resolve",
   "presence_release",
   "presence_set",
   "process_orphan_stop",
@@ -993,9 +999,12 @@ export const ENGINE_BACKED_COMMANDS: readonly EngineBackedCommand[] = [
   "presence_get",
   "presence_inbox_list",
   "presence_inbox_seen",
+  "presence_messages_get",
+  "presence_messages_set",
   "presence_order_delete",
   "presence_order_update",
   "presence_orders_list",
+  "presence_proposal_resolve",
   "presence_release",
   "presence_set",
   "process_orphan_stop",

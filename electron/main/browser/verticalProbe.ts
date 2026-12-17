@@ -2228,11 +2228,11 @@ export async function runVerticalProof(deps: VerticalDeps): Promise<{
       const items = await inboxItems()
       await call('presence.messages.set', { inboxes: [] })
       await call('presence.set', { enabled: false })
-      const released = await until(() => watcher.watched().length === 0, 10_000)
+      // Vaciar las bandejas suelta la pestaña; apagar Presencia, además, su sesión.
+      const released = await until(() => watcher.watched().length === 0 && watcher.presenceSessionId === null, 10_000)
       const inboxOk =
         presenceId !== null &&
         watching &&
-        watcher.presenceSessionId === null &&
         presenceContext?.partition === PRESENCE_PARTITION &&
         tab?.watched === true &&
         tab.view.webContents.getURL() === inboxUrl &&
@@ -2244,7 +2244,7 @@ export async function runVerticalProof(deps: VerticalDeps): Promise<{
         status: inboxOk ? 'ok' : 'failed',
         detail: inboxOk
           ? 'pestaña en el perfil de Presencia, sin freno de fondo; el contador del título llegó como message.received (2 unread); al apagarla dejó de vigilar'
-          : `presence=${presenceId}; watching=${watching}; partition=${presenceContext?.partition}; watched=${tab?.watched}; url=${tab?.view.webContents.getURL()}; reached=${reached}; released=${released}`,
+          : `presence=${presenceId}; watching=${watching}; partition=${presenceContext?.partition}; watched=${tab?.watched}; url=${tab?.view.webContents.getURL()}; reached=${reached}; released=${released}; still=${watcher.presenceSessionId}`,
         evidence: { items: items.map((item) => `${item.event}:${item.detail}`) },
       })
     }

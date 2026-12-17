@@ -71,6 +71,11 @@ export interface OrbControllerDeps {
   menuText(): { hide: string; settings: string }
   /** «Ajustes del orbe»: la ventana principal en Ajustes → Presencia. */
   openSettings(): void
+  /**
+   * El atajo con la ventana principal al frente (idea-presencia §3.4): abre a
+   * Rinari en el panel lateral del chat en vez del orbe. `true` si lo hizo.
+   */
+  summonInApp?(): boolean
 }
 
 export function createOrbController(deps: OrbControllerDeps) {
@@ -331,6 +336,7 @@ export function createOrbController(deps: OrbControllerDeps) {
       collapse()
       return
     }
+    if (deps.summonInApp?.()) return
     if (!view?.presence) return
     sessionHidden = false
     summoned = true

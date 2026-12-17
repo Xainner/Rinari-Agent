@@ -823,6 +823,14 @@ export interface SkillDetail extends SkillEntry {
 }
 
 /** Fallback and auxiliary model ids (plan 0.4.0 #80); null = the conversation's model. */
+/**
+ * Lo que el dueño tiene delante al escribir (plan 0.4.6 §11.1): el chat abierto
+ * cuando le habla a Rinari desde su panel lateral o con `@Rinari`.
+ */
+export interface TurnContext {
+  session_id: string
+}
+
 /** `session.turn.start` origin for a plan action (plan 0.4.0 #55). */
 export type PlanTurnOrigin =
   | { kind: 'user'; source: 'plan_implement'; plan_turn_id: string }
@@ -2388,22 +2396,24 @@ export const engineApi = {
    * sin cortar nada. Sin turno en marcha es un mensaje normal (`queued`).
    */
   /** Message for the running turn; its files go with it (plan 0.4.0 #54). */
-  turnSteer: (session_id: string, message: string, attachments: Array<AttachmentInput | AttachmentRef> = []) =>
+  turnSteer: (session_id: string, message: string, attachments: Array<AttachmentInput | AttachmentRef> = [], context?: TurnContext) =>
     platform().command<SteerResult>("turn_steer", {
       session_id,
       message,
       attachments: attachments.length ? attachmentInputs(attachments) : null,
+      ...(context ? { context } : {}),
     }),
   /**
    * «Enviar ahora» (#31): Rinari lo lee ya. Corta la respuesta que está
    * escribiendo, pasa a segundo plano el comando en curso y una aprobación
    * pendiente cuenta como «no». El turno sigue.
    */
-  turnSteerNow: (session_id: string, message: string, attachments: Array<AttachmentInput | AttachmentRef> = []) =>
+  turnSteerNow: (session_id: string, message: string, attachments: Array<AttachmentInput | AttachmentRef> = [], context?: TurnContext) =>
     platform().command<SteerResult>("turn_steer_now", {
       session_id,
       message,
       attachments: attachments.length ? attachmentInputs(attachments) : null,
+      ...(context ? { context } : {}),
     }),
   /**
    * «Enviar ahora» sobre un mensaje que ya espera (P7, como Claude Code): el
@@ -2496,6 +2506,7 @@ export const engineApi = {
     reasoningEffort?: string | null,
     attachments: Array<AttachmentInput | AttachmentRef> = [],
     command?: SlashCommandRequest,
+    context?: TurnContext,
   ) => {
     // Fail-fast con texto inconfundible: si esto salta, el bug está en la
     // UI (nunca debería invocar sin sesión); si salta el mensaje del
@@ -2512,6 +2523,8 @@ export const engineApi = {
       // imported document can never arrive as a display-only reference.
       attachments: attachmentInputs(attachments),
       command: command ?? null,
+      // Sin `context` no se manda nada: un Engine anterior no lo conoce.
+      ...(context ? { context } : {}),
     })
   },
   /**

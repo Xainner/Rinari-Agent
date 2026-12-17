@@ -41,6 +41,7 @@ import { BoardPanel, PostBoard } from '../agency/Board'
 import { ErrandPanel, TeamPanel } from '../agency/OfficePanels'
 import { TeamWorkPanel } from '../agency/TeamWork'
 import { teamIdOfDockKey } from '../agency/AgencyData'
+import PresenceSideChat from '../presence/PresenceSideChat'
 
 export interface SessionDockProps {
   sessionId: string
@@ -557,6 +558,8 @@ function DockViewBody({ view, sessionId, session, sharedRoot, browser, busy, ter
       const office = teamIdOfDockKey(sessionId)
       return office ? <TeamPanel teamId={office} /> : null
     }
+    case 'presence':
+      return teamIdOfDockKey(sessionId) ? null : <PresenceSideChat hostSessionId={sessionId} />
   }
   void sharedRoot
 }

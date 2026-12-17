@@ -31,6 +31,7 @@ const EVENTS = new Set([
   'skill.proposed',
   'followup.suggested',
   'message.received',
+  'presence.note',
 ])
 
 /** Categorías que la app ya cuenta por su lado (resultados de chats, chats que esperan). */
@@ -108,6 +109,8 @@ export function attentionText(payload: Record<string, unknown>, t: Translate): {
   if (payload.kind === 'event' && payload.item && typeof payload.item === 'object') {
     const item = payload.item as PresenceInboxItem
     if (ALREADY_NOTIFIED.has(item.event)) return null
+    // Un aviso que ella escribió (plan 0.4.6 §11.1): sus palabras, tal cual.
+    if (item.event === 'presence.note') return { title: t('presence.attention.title'), body: item.title, sessionId: item.session_id ?? null }
     return { title: itemText(item, t), body: item.detail, sessionId: item.session_id ?? null }
   }
   return null

@@ -17,6 +17,7 @@ import { moveNormalDraft } from '../projects/draftProject'
 import type { HomePersona } from '../home/HomeWelcome'
 import { PauseCircle } from 'lucide-react'
 import { useI18n } from '../../i18n'
+import { useRinariMention } from '../presence/useRinariMention'
 
 /**
  * El agente de la Agency dueño de la conversación abierta: su saludo en el
@@ -95,6 +96,8 @@ export default function SingleSessionView({
     </div>
   ) : null
   const queueBar = steering ? <QueueBar sessionId={sessionId} refreshKey={busy} showInput={false} /> : null
+  // `@Rinari` desde esta caja (RC-11); no en su propia conversación.
+  const onRinari = useRinariMention(sessionId)
 
   return (
     <ReadTrackingContext.Provider value={sessionId ? { sessionId, visible: true, returnMark: false } : null}>
@@ -115,6 +118,7 @@ export default function SingleSessionView({
         processesInPanel={data.status?.capabilities.desktop_terminal_v1 === true}
         homePersona={agent}
         presence={presence}
+        onRinari={presence ? undefined : onRinari}
         homeContext={{
           projectName: project?.name ?? projectRoot ?? project?.root ?? null,
           changedFiles: gitStatus?.status.available ? gitStatus.status.files.length : null,

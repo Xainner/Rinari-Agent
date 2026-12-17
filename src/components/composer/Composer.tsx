@@ -9,7 +9,8 @@ import CallButton from '../../features/conversation/CallButton'
 import { useDictationPrefs } from '../../features/dictation/dictationPrefs'
 import { useReducedMotion } from 'framer-motion'
 import { createPortal } from 'react-dom'
-import { ArrowUp, Check, FileText, Film, Image as ImageIcon, LoaderCircle, MoreHorizontal, Music, Pause, Play, Plus, RefreshCw, Search, Shield, Square, X } from 'lucide-react'
+import { ArrowUp, Check, FileText, Film, Image as ImageIcon, LoaderCircle, MoreHorizontal, Music, Pause, Play, Plus, RefreshCw, Search, Shield, Sparkles, Square, X } from 'lucide-react'
+import { RINARI_MENTION, offersRinari, rinariMessage } from '../../features/presence/rinariMention'
 import { platform } from '../../platform'
 import { useI18n } from '../../i18n'
 import { AttachmentPreview } from '../AttachmentPreview'
@@ -114,6 +115,11 @@ interface ComposerProps {
   draftProject?: { projectId: string | null; onChange: (projectId: string | null) => void }
   /** Quién responde, si no es Rinari (un agente de la Agency): los textos lo nombran. */
   assistantName?: string
+  /**
+   * `@Rinari` al principio (RC-11): el mensaje va a Presencia con este chat de
+   * contexto, también mientras el chat trabaja. Sin esta prop no se ofrece.
+   */
+  onRinari?: (text: string, files: AttachmentRef[]) => Promise<boolean>
 }
 
 const MODES = ['plan', 'build', 'review'] as const
@@ -197,6 +203,7 @@ function Composer({
   onSearchFiles,
   draftProject,
   assistantName,
+  onRinari,
 }: ComposerProps) {
   const { t } = useI18n()
   const draftKey = explicitDraftKey ?? (sessionId || 'draft')
@@ -315,7 +322,9 @@ function Composer({
   useEffect(() => {
     setSlashHighlight(0)
   }, [slashQ])
-  const menuOpen = slashMatches.length > 0 || fileMatches.length > 0
+  // «@», «@ri»… al principio: la primera sugerencia es Rinari (RC-11).
+  const rinariOffer = Boolean(onRinari) && offersRinari(text)
+  const menuOpen = slashMatches.length > 0 || fileMatches.length > 0 || rinariOffer
   const menuRef = useRef<HTMLDivElement>(null)
   // Con las flechas, la opción elegida no se salía de la lista visible.
   useEffect(() => {
@@ -433,6 +442,8 @@ function Composer({
    * listos van con el texto en los dos casos (#54; la cola, auditoría 2026-11 D3).
    */
   async function handleSteer(later: boolean, now = false) {
+    // Sin esperar nada antes: un mensaje normal sale en este mismo tick.
+    if (forRinari()) return sendToRinari()
     const submissionSessionKey = draftKey
     const draft = useComposerStore.getState().getDraft(submissionSessionKey)
     const content = draft.text
@@ -482,7 +493,51 @@ function Composer({
     if (useDictationPrefs.getState().sendOnFinish) void handleSendRef.current()
   }
 
+  /** `@Rinari …`: a Presencia, con este chat de contexto, aunque el chat esté trabajando. */
+  /** El borrador empieza por `@Rinari` y aquí se le puede escribir. */
+  function forRinari(): boolean {
+    return Boolean(onRinari) && rinariMessage(useComposerStore.getState().getDraft(draftKey).text) !== null
+  }
+
+  async function sendToRinari(): Promise<void> {
+    if (!onRinari) return
+    const submissionSessionKey = draftKey
+    const store = useComposerStore.getState()
+    const current = store.getDraft(submissionSessionKey)
+    const content = current.text
+    const rest = rinariMessage(content)
+    if (rest === null) return
+    const outgoing = current.attachments
+    if (isSubmitting || outgoing.some((item) => item.status === 'preparing' || item.status === 'error')) return
+    if (!rest && outgoing.length === 0) return
+    const attachmentIds = outgoing.map((item) => item.id)
+    armSendReset()
+    store.clearFor(submissionSessionKey)
+    textareaRef.current?.focus()
+    setIsSubmitting(true)
+    try {
+      const ok = await onRinari(rest || t('attach.reviewPrompt'), outgoing)
+      if (ok) removeAttachmentsById(attachmentIds)
+      else {
+        restoreSubmission(submissionSessionKey, attachmentIds, content)
+        cancelSendReset()
+      }
+    } catch {
+      restoreSubmission(submissionSessionKey, attachmentIds, content)
+      cancelSendReset()
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  function pickRinari() {
+    setText(`${RINARI_MENTION} `)
+    setFileMatches([])
+    textareaRef.current?.focus()
+  }
+
   async function handleSend() {
+    if (forRinari()) return sendToRinari()
     // Capture identity and content before any await: focus or view changes
     // during the request must not redirect the outcome to another draft.
     const submissionSessionKey = draftKey
@@ -902,6 +957,18 @@ function Composer({
             {slashMatches.length > 0 && (
               <SlashMenu commands={slashMatches} highlight={slashHighlight} onHighlight={setSlashHighlight} onPick={pickSlash} descriptions={SLASH_DESCRIPTION_KEYS} />
             )}
+            {rinariOffer && (
+              <button
+                type="button"
+                data-testid="composer-rinari"
+                onClick={pickRinari}
+                className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
+              >
+                <Sparkles size={13} className="text-[var(--accent-2)]" aria-hidden="true" />
+                <span className="font-semibold text-[var(--text)]">Rinari</span>
+                <span className="truncate text-[var(--text-subtle)]">{t('composer.rinari.hint')}</span>
+              </button>
+            )}
             {fileMatches.map((file) => (
               <button key={file.path} type="button" onClick={() => chooseWorkspaceFile(file)} className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
                 <FileText size={13} /><span className="truncate">{file.relative_path}</span>
@@ -949,6 +1016,11 @@ function Composer({
             }
             const sendWithEnter = useUIStore.getState().enterToSend
             const mod = e.ctrlKey || e.metaKey
+            if (rinariOffer && e.key === 'Tab' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              pickRinari()
+              return
+            }
             if (canSteer && onQueue && e.key === 'Tab' && !e.shiftKey && text.trim() && !e.nativeEvent.isComposing) {
               e.preventDefault()
               void handleSteer(true)

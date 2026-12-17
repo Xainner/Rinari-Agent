@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { translate, useI18n } from '../../i18n'
 import { useUIStore } from '../../stores/ui'
-import { type SlashCommandRequest, commandMessage, engineApi, isCommandError, prepareAttachmentRefs, prepareAttachmentRefsWithJob, type ModelSummary } from '../../services/engine'
+import { type SlashCommandRequest, type TurnContext, commandMessage, engineApi, isCommandError, prepareAttachmentRefs, prepareAttachmentRefsWithJob, type ModelSummary } from '../../services/engine'
 import type { AttachmentRef } from '../../types'
 import type { ReasoningEffort } from '../../lib/reasoning'
 import { useCatalog } from './useCatalog'
@@ -28,6 +28,8 @@ export interface SendOptions {
   reasoningEffort?: ReasoningEffort
   /** Comando `/` reconocido: el Engine lo expande (modo, plantilla, skill). */
   command?: SlashCommandRequest
+  /** El chat que el dueño tiene abierto al hablarle a Rinari (panel lateral, `@Rinari`). */
+  context?: TurnContext
 }
 
 export interface UseModelOptions {
@@ -212,6 +214,7 @@ export function useEngineSession() {
           effort === 'off' ? null : effort,
           preparedAttachments,
           options.command,
+          options.context,
         )
         runtime.dispatch({ type: 'turn/ack', turnId: started.turn_id, sessionId, now: Date.now() })
         return true

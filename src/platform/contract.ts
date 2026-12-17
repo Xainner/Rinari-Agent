@@ -215,6 +215,11 @@ export interface DesktopBridge {
      * video o audio, una URL de la app que lo sirve por tramos.
      */
     media(input: { session_id: string; path: string; turn_id?: string }): Promise<WorkspaceMedia>
+    /**
+     * Guarda en esta PC un archivo bajado de un servidor (`media`), en un hueco
+     * propio que sobrevive al cierre de la app: la copia de Rinari.
+     */
+    keep(input: { path: string; slot: string }): Promise<{ path: string; size: number }>
   }
 
   clipboard: {

@@ -194,6 +194,13 @@ describe('HostLink', () => {
     expect(reachableFromOutside('session.get')).toBe(true)
   })
 
+  it('never lets a window from outside turn on using this computer from the server', () => {
+    expect(reachableFromOutside('environment.update', { direct: true })).toBe(false)
+    expect(reachableFromOutside('environment.update', { direct: false })).toBe(false)
+    expect(reachableFromOutside('environment.update', { name: 'Mi PC' })).toBe(true)
+    expect(reachableFromOutside('environment.tool.run', {})).toBe(true)
+  })
+
   it('sends events to the windows that watch them', () => {
     const { link, sockets } = setup()
     const socket = online(link, sockets)

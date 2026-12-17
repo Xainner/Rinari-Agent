@@ -15,6 +15,11 @@ export interface ConfirmOptions {
   body?: ReactNode
   confirmLabel: string
   cancelLabel: string
+  /**
+   * `false`: Escape o un clic fuera no la cierran. Para una elección entre dos
+   * lados, donde cerrar no debe contar como haber elegido uno.
+   */
+  dismissable?: boolean
 }
 
 /**
@@ -39,8 +44,8 @@ export function useConfirm(): { ask: (options: ConfirmOptions) => Promise<boolea
   }
 
   const dialog = (
-    <AlertDialog open={options !== null} onOpenChange={(open) => { if (!open) settle(false) }}>
-      <AlertDialogContent>
+    <AlertDialog open={options !== null} onOpenChange={(open) => { if (!open && options?.dismissable !== false) settle(false) }}>
+      <AlertDialogContent onEscapeKeyDown={(event) => { if (options?.dismissable === false) event.preventDefault() }}>
         <AlertDialogHeader>
           <AlertDialogTitle>{options?.title}</AlertDialogTitle>
           {options?.body && <AlertDialogDescription>{options.body}</AlertDialogDescription>}

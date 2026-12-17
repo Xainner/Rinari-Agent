@@ -12,6 +12,8 @@ import type { EnginesView, RemoteEngine } from '../../../electron/shared/contrac
 import { useEnvironments, useRemoteName } from '../../stores/environments'
 import OutsideSettings from './OutsideSettings'
 import PresenceHome from '../presence/PresenceHome'
+import { PresenceRecover } from '../presence/PresenceCopyKeeper'
+import PresenceDirect from '../presence/PresenceDirect'
 
 const LOCAL = 'local'
 
@@ -225,7 +227,9 @@ export default function ServerSettings() {
             <span>{t('servers.remoteLimits')}</span>
           </p>
         )}
+        <PresenceRecover />
         <PresenceHome />
+        <PresenceDirect />
       </Section>
 
       <OutsideSettings remotes={view.remotes} />

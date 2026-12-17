@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { LOCAL_ENGINE, rememberSessionEngine } from '../platform/environments'
+import { useEnvironments } from './environments'
 import {
   engineApi,
   type PresenceAction,
@@ -50,6 +51,24 @@ interface PresenceStore {
   enabled: boolean
   /** El entorno donde vive (o donde se encenderá). */
   engine: string
+  /**
+   * Vive en un servidor que ahora no responde («vivir en el servidor», pieza
+   * 3): sigue siendo la de allí, con lo último que se supo de ella. Aquí no se
+   * abre otra y lo que se le escribe espera en `presenceOutbox`.
+   */
+  away: boolean
+  /**
+   * Otros entornos donde también está encendida. Nunca hay dos: manda la del
+   * servidor y las demás se sueltan (quedan como chat).
+   */
+  duplicates: string[]
+  /**
+   * El servidor del que se la recuperó en esta PC volvió con la suya (pieza
+   * 4): manda la de aquí hasta que el dueño elija con cuál se queda.
+   */
+  contested: string | null
+  /** Vive aquí ya (se la recuperó o se la trajo): deja de esperar a su servidor. */
+  liveHere: (engine: string) => void
   sessionId: string | null
   session: SessionSummary | null
   /** «Entrar del todo»: la conversación a pantalla completa con su panel. */
@@ -103,6 +122,50 @@ const ACTIONS = 20
 const KEPT = 50
 
 const ENGINE_KEY = 'rinari.presence.engine'
+const HOME_KEY = 'rinari.presence.home.v1'
+
+/** Lo último que se supo de dónde vive, para no perderla si su servidor calla. */
+type RememberedHome = { engine: string; enabled: boolean; sessionId: string | null; session: SessionSummary | null }
+
+function rememberedHome(): RememberedHome | null {
+  try {
+    const value = JSON.parse(globalThis.localStorage?.getItem(HOME_KEY) ?? 'null') as RememberedHome | null
+    return value && typeof value.engine === 'string' ? value : null
+  } catch {
+    return null
+  }
+}
+
+const RECOVERED_KEY = 'rinari.presence.recovered.v1'
+
+/** Se la recuperó en esta PC desde la copia de un servidor que no respondía. */
+export type RecoveredFrom = { from: string; environmentId: string; at: number }
+
+export function recoveredFrom(): RecoveredFrom | null {
+  try {
+    const value = JSON.parse(globalThis.localStorage?.getItem(RECOVERED_KEY) ?? 'null') as RecoveredFrom | null
+    return value && typeof value.from === 'string' ? value : null
+  } catch {
+    return null
+  }
+}
+
+export function markRecovered(value: RecoveredFrom | null): void {
+  try {
+    if (value) globalThis.localStorage?.setItem(RECOVERED_KEY, JSON.stringify(value))
+    else globalThis.localStorage?.removeItem(RECOVERED_KEY)
+  } catch {
+    // Sin almacenamiento, al volver el servidor manda la suya (como sin recuperar).
+  }
+}
+
+function rememberHome(home: RememberedHome): void {
+  try {
+    globalThis.localStorage?.setItem(HOME_KEY, JSON.stringify(home))
+  } catch {
+    // Sin almacenamiento, un servidor caído se ve como «apagada».
+  }
+}
 
 function storedEngine(): string {
   try {
@@ -122,9 +185,11 @@ function storeEngine(engine: string): void {
 
 const view = (presence: PresenceView, engine: string) => {
   if (presence.session?.id) rememberSessionEngine(presence.session.id, engine)
+  rememberHome({ engine, enabled: presence.enabled, sessionId: presence.session?.id ?? null, session: presence.session ?? null })
   return {
     loaded: true,
     enabled: presence.enabled,
+    away: false,
     engine,
     session: presence.session ? { ...presence.session, engine } : null,
     sessionId: presence.session?.id ?? null,
@@ -139,6 +204,9 @@ export const usePresenceStore = create<PresenceStore>((set, get) => ({
   loaded: false,
   enabled: false,
   engine: LOCAL_ENGINE,
+  away: false,
+  duplicates: [],
+  contested: null,
   sessionId: null,
   session: null,
   full: false,
@@ -152,7 +220,7 @@ export const usePresenceStore = create<PresenceStore>((set, get) => ({
   load: async (engines) => {
     const list = engines === true ? [LOCAL_ENGINE] : engines === false ? [] : engines
     if (list.length === 0) {
-      set({ supported: false, loaded: false, enabled: false, sessionId: null, session: null, full: false, chatPermissions: null, autonomy: null, orders: [], actions: [], kept: [], messages: null, replies: [] })
+      set({ supported: false, loaded: false, enabled: false, away: false, duplicates: [], contested: null, sessionId: null, session: null, full: false, chatPermissions: null, autonomy: null, orders: [], actions: [], kept: [], messages: null, replies: [] })
       return
     }
     set({ supported: true })
@@ -167,16 +235,56 @@ export const usePresenceStore = create<PresenceStore>((set, get) => ({
       }),
     )
     const seen = answers.filter((item): item is { engine: string; presence: PresenceView } => item !== null)
+    // Vive en un servidor que ahora no contesta (o aún conecta): sigue siendo
+    // la de allí. Se ve lo último que se supo y aquí no se enciende otra.
+    const home = rememberedHome()
+    if (
+      home?.enabled &&
+      home.engine !== LOCAL_ENGINE &&
+      !seen.some((item) => item.engine === home.engine) &&
+      useEnvironments.getState().environments.some((item) => item.engine === home.engine)
+    ) {
+      if (home.sessionId) rememberSessionEngine(home.sessionId, home.engine)
+      set({
+        loaded: true,
+        enabled: true,
+        away: true,
+        duplicates: [],
+        contested: null,
+        engine: home.engine,
+        sessionId: home.sessionId,
+        session: home.session ? { ...home.session, engine: home.engine } : null,
+        chatPermissions: null,
+        autonomy: null,
+        messages: null,
+      })
+      return
+    }
     if (seen.length === 0) throw new Error('presence-unreachable')
     const on = seen.filter((item) => item.presence.enabled)
+    // Recuperada aquí desde la copia de un servidor: si ese servidor vuelve con
+    // la suya, manda la de aquí hasta que el dueño elija (idea-presencia §7.1).
+    const recovered = recoveredFrom()
+    const back = recovered ? seen.find((item) => item.engine === recovered.from) : undefined
+    if (recovered && back && !back.presence.enabled) markRecovered(null)
+    const here = on.find((item) => item.engine === LOCAL_ENGINE)
+    const contested = recovered && back?.presence.enabled && here ? recovered.from : null
+    // Encendida en más de un sitio: manda la de un servidor.
+    const remoteOn = on.filter((item) => item.engine !== LOCAL_ENGINE)
     const pick =
-      on.find((item) => item.engine === preferred) ??
-      on.find((item) => item.engine === LOCAL_ENGINE) ??
+      (contested ? here : undefined) ??
+      remoteOn.find((item) => item.engine === preferred) ??
+      remoteOn[0] ??
       on[0] ??
       seen.find((item) => item.engine === preferred) ??
       seen.find((item) => item.engine === LOCAL_ENGINE) ??
       seen[0]
-    set({ ...view(pick.presence, pick.engine), full: pick.presence.enabled ? get().full : false })
+    set({
+      ...view(pick.presence, pick.engine),
+      duplicates: on.filter((item) => item.engine !== pick.engine && item.engine !== contested).map((item) => item.engine),
+      contested,
+      full: pick.presence.enabled ? get().full : false,
+    })
     if (pick.presence.autonomy) void get().refreshAutonomy().catch(() => {})
   },
   setEnabled: async (enabled) => {
@@ -188,6 +296,11 @@ export const usePresenceStore = create<PresenceStore>((set, get) => ({
   setEngine: (engine) => {
     storeEngine(engine)
     set({ engine })
+  },
+  liveHere: (engine) => {
+    storeEngine(engine)
+    rememberHome({ engine, enabled: true, sessionId: null, session: null })
+    set({ engine, away: false })
   },
   setFull: (full) => set({ full: full && get().enabled }),
   setChatPermissions: async (value) => {

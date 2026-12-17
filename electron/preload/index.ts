@@ -54,6 +54,8 @@ import {
   type NotificationSupport,
   type NotificationReply,
   type NotificationTarget,
+  type KeepFileRequest,
+  type KeptFile,
   type OpenExternalFileRequest,
   type WorkspaceMedia,
   type OpenFilesRequest,
@@ -216,6 +218,7 @@ const api = {
     openExternal: (request: OpenExternalFileRequest) => call<void>(CHANNEL.filesOpenExternal, request),
     revealInFolder: (request: OpenExternalFileRequest) => call<void>(CHANNEL.filesRevealInFolder, request),
     media: (request: OpenExternalFileRequest) => call<WorkspaceMedia>(CHANNEL.filesMedia, request),
+    keep: (request: KeepFileRequest) => call<KeptFile>(CHANNEL.filesKeep, request),
   },
 
   clipboard: {

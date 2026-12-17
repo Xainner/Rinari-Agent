@@ -513,14 +513,16 @@ export function ChatReportLines({ chats, reports }: { chats: unknown; reports?: 
  */
 function ErrandBubble({ message }: { message: ChatMessage }) {
   const { t } = useI18n()
-  const origin = message.origin as { environment?: { name?: unknown } | null; request?: unknown; owner_message?: unknown } | undefined
+  const origin = message.origin as { environment?: { name?: unknown } | null; request?: unknown; owner_message?: unknown; direct?: { tool?: unknown } | null } | undefined
   const name = typeof origin?.environment?.name === 'string' ? origin.environment.name : ''
-  const request = typeof origin?.request === 'string' && origin.request ? origin.request : message.content
+  // Rinari en un servidor usó una herramienta aquí (idea-presencia §7.2): se dice cuál.
+  const tool = typeof origin?.direct?.tool === 'string' ? origin.direct.tool : null
+  const request = tool ? t('errands.directUsed', { tool: tool.replace(/`/g, "'") }) : typeof origin?.request === 'string' && origin.request ? origin.request : message.content
   const owner = typeof origin?.owner_message === 'string' ? origin.owner_message.trim() : ''
   const text = owner ? `${request}\n\n> ${t('errands.ownerSaid')} ${owner.replace(/\n+/g, ' ')}` : request
   return (
-    <div data-testid="errand-received" className="child-report-lines">
-      <ReceivedLine label="errands.from" sessionId={null} fallbackTitle={name} fallback="errands.otherEnvironment" text={text} />
+    <div data-testid={tool ? 'direct-received' : 'errand-received'} className="child-report-lines">
+      <ReceivedLine label={tool ? 'errands.directFrom' : 'errands.from'} sessionId={null} fallbackTitle={name} fallback="errands.otherEnvironment" text={text} />
     </div>
   )
 }

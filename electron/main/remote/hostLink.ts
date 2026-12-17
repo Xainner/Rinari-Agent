@@ -44,9 +44,11 @@ const SECRET_PREFIX = 'secret.'
 export const SECRET_METHODS_FROM_OUTSIDE: ReadonlySet<string> = new Set(['secret.export', 'secret.import'])
 
 /** ¿Una ventana de fuera puede pedir `method` a este equipo? */
-export function reachableFromOutside(method: string): boolean {
+export function reachableFromOutside(method: string, params?: Record<string, unknown>): boolean {
   if (BLOCKED_PREFIXES.some((prefix) => method.startsWith(prefix))) return false
   if (method.startsWith(SECRET_PREFIX)) return SECRET_METHODS_FROM_OUTSIDE.has(method)
+  // Dejar que Rinari use este equipo desde el servidor solo lo decide su dueño aquí.
+  if (method === 'environment.update' && params && 'direct' in params) return false
   return true
 }
 
@@ -542,7 +544,7 @@ export class HostLink {
       reply({ ok: false, error: { code: 'INVALID_FRAME', message: 'A request needs a method', retryable: false, details: {} } })
       return
     }
-    if (!reachableFromOutside(method)) {
+    if (!reachableFromOutside(method, params)) {
       reply({
         ok: false,
         error: { code: 'REMOTE_FORBIDDEN', message: `${method} is only for this computer's app`, retryable: false, details: {} },

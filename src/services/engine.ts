@@ -107,6 +107,16 @@ export interface EngineEventMsg {
 export type SessionSummary = ProtocolSessionSummary & { engine?: string }
 
 /** La comprobación previa de «Seguir en otro entorno» (`session.export {check}`, E6b). */
+/** Un entorno tal como lo describe su Engine (`environment.get`). */
+export interface EnvironmentIdentity {
+  id: string
+  name: string
+  name_set: boolean
+  public_key: string | null
+  /** Rinari, viviendo en un servidor, puede usar este equipo (`environment_direct_v1`). */
+  direct?: boolean
+}
+
 export interface ContinueCheck {
   session_id: string
   title: string | null
@@ -124,6 +134,12 @@ export interface ContinueCheck {
     checklist: boolean
     mode: string
     permission_profile: string
+    /**
+     * Lo que viaja con Presencia fuera de su conversación («vivir en el
+     * servidor», pieza 5): encargos, lo guardado, «Hice sola», respuestas,
+     * diario y recuerdos. `null` en un chat normal; sin el campo, un Engine anterior.
+     */
+    presence?: { orders: number; inbox: number; actions: number; replies: number; diary: number; memories: number } | null
   }
   stays: { grants: number; children: number; schedules: number }
   goal: { objective: string; state: string } | null
@@ -1951,6 +1967,12 @@ export const engineApi = {
   /** El interruptor de la PC, la confirmación de lo que no tiene vuelta atrás, o los dos. */
   desktopSet: (change: { allowed?: boolean; confirm_irreversible?: boolean }) =>
     platform().command<{ desktop: DesktopState }>("desktop_set", change),
+  /** El entorno de un Engine: id, nombre y si deja que Rinari lo use desde un servidor. */
+  environmentGet: (engine: string) =>
+    platform().command<{ environment: EnvironmentIdentity | null }>("environment_get", {}, { engine }),
+  /** Nombre (null vuelve al de la máquina) o «usar esta PC desde el servidor» (idea-presencia §7.2). */
+  environmentUpdate: (engine: string, change: { name?: string | null; direct?: boolean }) =>
+    platform().command<{ environment: EnvironmentIdentity }>("environment_update", change, { engine }),
   /** Moverla (E6b, D22): primero la adopta el destino… */
   presenceAdopt: (engine: string, sessionId: string, language: Language) =>
     platform().command<{ presence: PresenceState; previous: SessionSummary | null }>(

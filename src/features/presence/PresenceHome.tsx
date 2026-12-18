@@ -10,6 +10,7 @@ import { environmentLabel, useEnvironments } from '../../stores/environments'
 import { usePresenceStore } from '../../stores/presence'
 import { CONTINUE_CAPABILITY, movePresence } from '../environments/continueElsewhere'
 import { offerDirectUse } from './PresenceDirect'
+import { offerProviderKey } from '../environments/providerKey'
 
 /**
  * Ajustes → Entornos: dónde vive la Presencia (plan «Entornos», E6b, D22).
@@ -59,7 +60,7 @@ export default function PresenceHome() {
     if (!confirmed) return
     setMoving(true)
     try {
-      await movePresence(engine, next, lang, thisComputer)
+      await movePresence(engine, next, lang, thisComputer, (key) => offerProviderKey(key, next, ask, t, thisComputer))
       store.setEngine(next)
       await store.load(candidates.map((item) => item.engine))
       toast.success(t('presence.home.moved', { name }))

@@ -144,7 +144,7 @@ export interface ContinueCheck {
   stays: { grants: number; children: number; schedules: number }
   goal: { objective: string; state: string } | null
   project: { root: string; name: string; remote: string | null; commit: string | null; branch: string | null; dirty: boolean } | null
-  model: { type: string; endpoint: string | null; account_hint: string | null; provider: string; model: string | null; label: string | null } | null
+  model: { type: string; endpoint: string | null; account_hint: string | null; provider: string; model: string | null; label: string | null; library_key?: string | null } | null
 }
 
 export interface ContinuePackage {

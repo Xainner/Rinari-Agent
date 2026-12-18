@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { I18nProvider } from '../../i18n'
 import { setPlatformForTests } from '../../platform'
 import { createTestBridge, type TestBridge } from '../../platform/testBridge'
+import { rememberSessionEngine, resetEnvironmentsForTests } from '../../platform/environments'
+import { toast } from 'sonner'
+import { useEnvironments } from '../../stores/environments'
 import { usePresenceStore } from '../../stores/presence'
 import { useUIStore } from '../../stores/ui'
 import type { VoiceSettings } from '../../types/protocol.generated'
@@ -69,6 +72,8 @@ function available(wake = true, threshold = 0.9) {
 }
 
 beforeEach(() => {
+  resetEnvironmentsForTests()
+  useConversationAvailability.setState({ remote: {} })
   bridge = createTestBridge()
   restore = setPlatformForTests(bridge)
   settings = { ...SETTINGS }
@@ -97,10 +102,15 @@ afterEach(async () => {
 })
 
 describe('«Oye Rinari»', () => {
-  it('llama a Presencia; sin ella al chat que se mira; de otro entorno a nadie', () => {
+  it('llama a Presencia; sin ella al chat que se mira; de otro entorno solo si allá la voz está lista', () => {
+    useConversationAvailability.setState({ supported: true, enabled: true, remote: {} })
     expect(wakeTarget('ses_presence', 'ses_open')).toBe('ses_presence')
     expect(wakeTarget(null, 'ses_open')).toBe('ses_open')
     expect(wakeTarget(null, null)).toBeNull()
+    rememberSessionEngine('ses_far', 'srv')
+    expect(wakeTarget('ses_far', null)).toBeNull()
+    useConversationAvailability.setState({ remote: { srv: { supported: true, enabled: true, connected: true } } })
+    expect(wakeTarget('ses_far', null)).toBe('ses_far')
   })
 
   it('apagada no abre el micrófono', async () => {
@@ -129,6 +139,19 @@ describe('«Oye Rinari»', () => {
     await waitFor(() => expect(start).toHaveBeenCalledWith('ses_presence', { presence: true }))
     expect(bridge.wakeState.running).toBe(false)
     expect(tracks[0].stop).toHaveBeenCalled()
+  })
+
+  it('con Presencia en otro entorno sin voz lista no llama a otro chat: dice dónde vive y qué falta', async () => {
+    const start = vi.spyOn(callController, 'start').mockResolvedValue()
+    const info = vi.spyOn(toast, 'info').mockImplementation(() => '' as never)
+    useEnvironments.setState({ environments: [{ engine: 'srv', name: 'Servidor', machineName: 'srv', kind: 'remote', state: 'failed', environmentId: 'env_srv', capabilities: {} }] })
+    rememberSessionEngine('ses_presence', 'srv')
+    available()
+    renderHook(() => useWakeWord('ses_open'))
+    await waitFor(() => expect(bridge.wakeState.running).toBe(true))
+    act(() => bridge.emitWake({ type: 'wake', score: 0.999 }))
+    await waitFor(() => expect(info).toHaveBeenCalledWith('Te oí, pero la voz no está lista en Servidor, donde vive Presencia: revisa que esté conectado y con la conversación por voz encendida.'))
+    expect(start).not.toHaveBeenCalled()
   })
 
   it('sin Presencia contesta el chat abierto', async () => {

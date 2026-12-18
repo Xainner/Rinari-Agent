@@ -3,7 +3,7 @@ import { AudioLines, LoaderCircle, PhoneOff } from 'lucide-react'
 import { useI18n } from '../../i18n'
 import { usePresenceStore } from '../../stores/presence'
 import { useUIStore } from '../../stores/ui'
-import { callableHere, useConversationAvailability } from './availability'
+import { callable, remoteEngineOf, useConversationAvailability, voiceFor } from './availability'
 import { callController, useCallStore } from './call'
 
 /**
@@ -19,7 +19,12 @@ export default function CallButton({ sessionId, className = 'composer-chip compo
 }) {
   const { t } = useI18n()
   const goSettings = useUIStore((s) => s.goSettings)
-  const { loaded, supported, enabled, connected, refresh } = useConversationAvailability()
+  const { loaded, refresh } = useConversationAvailability()
+  // La voz del Engine donde vive este chat: el de esta PC o el del servidor.
+  useConversationAvailability((s) => s.remote)
+  const remote = remoteEngineOf(sessionId)
+  // En otro entorno la conexión elegida es la de allá; si falta su clave, la llamada lo dice.
+  const connected = remote ? true : voiceFor(sessionId).connected
   const presenceId = usePresenceStore((s) => s.sessionId)
   const phase = useCallStore((s) => s.phase)
   const callSession = useCallStore((s) => s.sessionId)
@@ -28,7 +33,7 @@ export default function CallButton({ sessionId, className = 'composer-chip compo
     if (!loaded) void refresh()
   }, [loaded, refresh])
 
-  if (!supported || !enabled || !callableHere(sessionId)) return null
+  if (!callable(sessionId)) return null
   const live = phase === 'connecting' || phase === 'active' || phase === 'ending'
   const mine = live && callSession === sessionId
   const busyElsewhere = live && !mine

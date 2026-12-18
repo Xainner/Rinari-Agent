@@ -430,6 +430,37 @@ html[data-theme='light'] body::after {
 .r-title-tip { position: fixed; left: 0; top: 0; z-index: 2147483000; box-sizing: border-box; width: max-content; max-width: min(320px, calc(100vw - 16px)); padding: 6px 10px; border-radius: var(--r-sm); font-size: 12px; line-height: 1.4; color: var(--text); white-space: pre-line; overflow-wrap: anywhere; pointer-events: none; user-select: none; }
 .r-title-tip[hidden] { display: none; }
 .r-title-tip[data-calm] { animation: none !important; }
+/* Tarjeta de la selección (src/features/quote), como la de Claude Code: la línea citada y «Responder a Rinari». Va sobre el texto elegido, nunca encima de él. */
+.r-selcard { position: fixed; left: 0; top: 0; z-index: 40; box-sizing: border-box; width: min(340px, calc(100vw - 12px)); padding: 8px 8px 8px 11px; border-radius: var(--r-md); background: var(--bg-elevated); border: 1px solid var(--line-2); box-shadow: var(--sh-pop); -webkit-app-region: no-drag; transition: border-color var(--dur-fast); }
+.r-selcard:focus-within { border-color: var(--line-3); }
+.r-selcard:not([data-side]) { visibility: hidden; }
+.r-selcard[data-state='open'] { animation: rinari-pop-in var(--dur-fast) var(--ease-out); }
+.r-selcard[data-state='closed'] { opacity: 0; pointer-events: none; animation: rinari-fade-out 90ms ease-in; }
+.r-selcard[data-calm] { animation: none !important; }
+.r-selcard-quote { margin: 1px 0 5px; padding-left: 8px; border-left: 2px solid var(--line-3); font-size: 12px; line-height: 1.5; color: var(--text-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: none; }
+.r-selcard-row { display: flex; align-items: center; gap: 2px; }
+.r-selcard-input { flex: 1; min-width: 0; height: 28px; padding: 0 2px; border: 0; background: transparent; font-size: 13px; color: var(--text); outline: none; }
+.r-selcard-input::placeholder { color: var(--text-subtle); }
+.r-selcard-icon, .r-selcard-send { display: inline-grid; flex-shrink: 0; place-items: center; width: 28px; height: 28px; cursor: pointer; color: var(--text-subtle); transition: background-color var(--dur-fast), color var(--dur-fast), box-shadow var(--dur-base); }
+.r-selcard-icon { border-radius: var(--r-xs); }
+.r-selcard-icon:hover { color: var(--text); background: var(--bg-hover); }
+.r-selcard-send { margin-left: 2px; border-radius: 50%; color: var(--text-muted); background: var(--bg-hover); }
+.r-selcard-send:hover { color: var(--text); background: var(--bg-active); }
+.r-selcard-send[data-ready] { color: #fff; background: var(--grad-brand); box-shadow: 0 0 0 1px rgb(196 181 253 / 0.3), 0 6px 16px -8px rgb(147 88 255 / 0.9); }
+.r-selcard-icon svg, .r-selcard-send svg { width: 15px; height: 15px; }
+/* Lo citado sigue pintado mientras se escribe la respuesta en la tarjeta (la selección se va al tomar el foco). */
+::highlight(rinari-quote) { background-color: rgb(130 244 239 / 0.22); color: #fff; }
+/* Citas que esperan en el composer: un chip por cita encima de la caja. */
+.composer-quotes { display: flex; flex-direction: column; gap: 4px; margin: 0 0 8px; padding: 0 2px; list-style: none; }
+.composer-quote { display: flex; min-width: 0; align-items: center; gap: 8px; padding: 5px 5px 5px 10px; border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--bg-inset); font-size: 12.5px; line-height: 1.4; color: var(--text-muted); }
+.composer-quote-icon { width: 14px; height: 14px; flex-shrink: 0; color: var(--text-subtle); }
+.composer-quote-text { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-quote-badge { flex-shrink: 0; }
+.composer-quote-remove { display: inline-grid; flex-shrink: 0; place-items: center; width: 22px; height: 22px; cursor: pointer; border-radius: var(--r-xs); color: var(--text-subtle); transition: background-color var(--dur-fast), color var(--dur-fast); }
+.composer-quote-remove:hover { color: var(--text); background: var(--bg-hover); }
+.composer-quote-remove svg { width: 13px; height: 13px; }
+/* Una cita dentro de un mensaje enviado (las líneas `> ` del principio). */
+.user-quote { display: block; margin: 0 0 8px; padding: 1px 0 1px 10px; border-left: 2px solid color-mix(in srgb, var(--accent-2) 60%, transparent); font-size: 13.5px; line-height: 1.5; color: var(--text-muted); white-space: pre-wrap; }
 
 /* Utilidades de movimiento. */
 .r-rise { animation: rinari-rise var(--dur-slow) var(--ease-out) both; }

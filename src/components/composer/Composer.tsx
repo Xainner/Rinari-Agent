@@ -35,7 +35,10 @@ import EffortPicker from './EffortPicker'
 import ContextRing from '../../features/context/ContextRing'
 import { useComposerHeight } from './useComposerHeight'
 import { useChatFileReceiver } from './ChatFileDropZone'
-import { FOCUS_COMPOSER_EVENT } from './focusComposer'
+import { FOCUS_COMPOSER_EVENT, takePendingComposerFocus, type ComposerFocusDetail } from './focusComposer'
+import ComposerQuotes from '../../features/quote/ComposerQuotes'
+import { messageWithQuotes } from '../../features/quote/quote'
+import { selectQuotes, useQuoteStore } from '../../features/quote/quoteStore'
 import { matchSlashCommands, parseSlashCommand, planSlash, runsOnPick, slashQuery, type SlashPlan } from './slashCommands'
 import { useSlashCommands } from './useSlashCommands'
 import { SlashMenu, groupSlashCommands } from './SlashMenu'
@@ -209,6 +212,8 @@ function Composer({
   const draftKey = explicitDraftKey ?? (sessionId || 'draft')
   const draft = useComposerStore(selectDraft(draftKey))
   const text = draft.text
+  // Pieces of messages quoted from the selection card, as chips above the box.
+  const quotes = useQuoteStore(selectQuotes(draftKey))
   const appReduceMotion = useUIStore((s) => s.reduceMotion)
   const systemReducedMotion = useReducedMotion()
   // Indicador deslizante del modo: una sola pieza a nivel del grupo,
@@ -405,13 +410,42 @@ function Composer({
     }
   }, [mention, onSearchFiles])
 
+  /** Focus with the caret after the text: a quote was just appended to this draft. */
+  const focusAtEnd = useCallback(() => {
+    const box = textareaRef.current
+    if (!box) return
+    box.focus()
+    // The appended text reaches the box on the next render.
+    requestAnimationFrame(() => {
+      const end = box.value.length
+      box.focus()
+      box.setSelectionRange(end, end)
+      box.scrollTop = box.scrollHeight
+    })
+  }, [])
+
+  useEffect(() => {
+    if (takePendingComposerFocus(draftKey)) focusAtEnd()
+  }, [draftKey, focusAtEnd])
+
   useEffect(() => {
     function focus(event: Event) {
+      const detail = (event as CustomEvent<ComposerFocusDetail | undefined>).detail
+      // A request for a draft (a quote) is claimed by one box of that draft,
+      // the one in the chat of the selection when it says which.
+      if (detail?.draftKey) {
+        if (detail.claimed || detail.draftKey !== draftKey) return
+        const root = rootRef.current
+        if (detail.scope && (!root || !detail.scope.contains(root))) return
+        detail.claimed = true
+        focusAtEnd()
+        return
+      }
       // A typed request names its session and reaches that instance even when
       // it is not the one accepting global focus (e.g. the pane header menu
       // focusing its own composer). A legacy event without detail goes to
       // whichever instance currently accepts global focus.
-      const wanted = (event as CustomEvent<{ sessionId?: string } | undefined>).detail?.sessionId
+      const wanted = detail?.sessionId
       if (wanted) {
         if (!sessionId || wanted !== sessionId) return
       } else if (!acceptsGlobalFocus) {
@@ -421,7 +455,7 @@ function Composer({
     }
     window.addEventListener(FOCUS_COMPOSER_EVENT, focus)
     return () => window.removeEventListener(FOCUS_COMPOSER_EVENT, focus)
-  }, [acceptsGlobalFocus, sessionId])
+  }, [acceptsGlobalFocus, sessionId, draftKey, focusAtEnd])
 
   useEffect(() => {
     if (!acceptsGlobalFocus) return
@@ -448,22 +482,27 @@ function Composer({
     const draft = useComposerStore.getState().getDraft(submissionSessionKey)
     const content = draft.text
     const files = draft.attachments.filter((item) => item.status !== 'error' && item.status !== 'preparing')
+    const quoteStore = useQuoteStore.getState()
     if (later ? !onQueue : !onSteer) return
-    if ((!content.trim() && files.length === 0) || isSubmitting) return
+    if ((!content.trim() && files.length === 0 && selectQuotes(submissionSessionKey)(quoteStore).length === 0) || isSubmitting) return
     armSendReset()
     setTextFor(submissionSessionKey, '')
+    const quoted = quoteStore.take(submissionSessionKey)
+    const message = messageWithQuotes(quoted, content.trim())
     textareaRef.current?.focus()
     setIsSubmitting(true)
     try {
-      const delivered = later ? await onQueue!(content.trim(), files) : (now ? await onSteer!(content.trim(), files, true) : await onSteer!(content.trim(), files))
+      const delivered = later ? await onQueue!(message, files) : (now ? await onSteer!(message, files, true) : await onSteer!(message, files))
       if (!delivered) {
         setTextFor(submissionSessionKey, content)
+        useQuoteStore.getState().restore(submissionSessionKey, quoted)
         cancelSendReset()
       } else if (files.length) {
         removeAttachmentsById(files.map((item) => item.id))
       }
     } catch {
       setTextFor(submissionSessionKey, content)
+      useQuoteStore.getState().restore(submissionSessionKey, quoted)
       cancelSendReset()
     } finally {
       setIsSubmitting(false)
@@ -508,22 +547,26 @@ function Composer({
     const rest = rinariMessage(content)
     if (rest === null) return
     const outgoing = current.attachments
+    const quoteStore = useQuoteStore.getState()
     if (isSubmitting || outgoing.some((item) => item.status === 'preparing' || item.status === 'error')) return
-    if (!rest && outgoing.length === 0) return
+    if (!rest && outgoing.length === 0 && selectQuotes(submissionSessionKey)(quoteStore).length === 0) return
     const attachmentIds = outgoing.map((item) => item.id)
     armSendReset()
     store.clearFor(submissionSessionKey)
+    const quoted = quoteStore.take(submissionSessionKey)
     textareaRef.current?.focus()
     setIsSubmitting(true)
     try {
-      const ok = await onRinari(rest || t('attach.reviewPrompt'), outgoing)
+      const ok = await onRinari(messageWithQuotes(quoted, rest) || t('attach.reviewPrompt'), outgoing)
       if (ok) removeAttachmentsById(attachmentIds)
       else {
         restoreSubmission(submissionSessionKey, attachmentIds, content)
+        useQuoteStore.getState().restore(submissionSessionKey, quoted)
         cancelSendReset()
       }
     } catch {
       restoreSubmission(submissionSessionKey, attachmentIds, content)
+      useQuoteStore.getState().restore(submissionSessionKey, quoted)
       cancelSendReset()
     } finally {
       setIsSubmitting(false)
@@ -546,7 +589,9 @@ function Composer({
     const content = current.text
     const outgoing = current.attachments
     const attachmentIds = outgoing.map((item) => item.id)
-    if (isStreaming || isSubmitting || visionUnavailable || outgoing.some((item) => item.status === 'preparing' || item.status === 'error') || (!content.trim() && outgoing.length === 0)) return
+    const quoteStore = useQuoteStore.getState()
+    const hasQuotes = selectQuotes(submissionSessionKey)(quoteStore).length > 0
+    if (isStreaming || isSubmitting || visionUnavailable || outgoing.some((item) => item.status === 'preparing' || item.status === 'error') || (!content.trim() && outgoing.length === 0 && !hasQuotes)) return
     // `/comando`: la interfaz lo resuelve aquí o viaja con el turno para que el
     // Engine lo expanda. Un texto que empieza por `/` sin ser comando (una
     // ruta) se envía tal cual.
@@ -562,18 +607,22 @@ function Composer({
     const sendOptions: SendOptions = plan?.kind === 'send' ? { command: { name: plan.name, text: plan.text } } : {}
     armSendReset()
     store.clearFor(submissionSessionKey)
+    // A command travels as typed; the quotes wait for the next message.
+    const quoted = sendOptions.command ? [] : quoteStore.take(submissionSessionKey)
     textareaRef.current?.focus()
     setIsSubmitting(true)
     try {
-      const message = content.trim() || t('attach.reviewPrompt')
+      const message = messageWithQuotes(quoted, content.trim()) || t('attach.reviewPrompt')
       const ok = await (sendOptions.command ? onSend(message, outgoing, sendOptions) : onSend(message, outgoing))
       if (ok) removeAttachmentsById(attachmentIds)
       if (!ok) {
         restoreSubmission(submissionSessionKey, attachmentIds, content)
+        useQuoteStore.getState().restore(submissionSessionKey, quoted)
         cancelSendReset()
       }
     } catch {
       restoreSubmission(submissionSessionKey, attachmentIds, content)
+      useQuoteStore.getState().restore(submissionSessionKey, quoted)
       cancelSendReset()
     } finally {
       setIsSubmitting(false)
@@ -631,7 +680,7 @@ function Composer({
     void handleSend()
   }
 
-  const canSend = !!text.trim() || attachments.length > 0
+  const canSend = !!text.trim() || attachments.length > 0 || quotes.length > 0
 
   async function prepareOne(item: AttachmentRef) {
     if (!onPrepareAttachments) {
@@ -882,6 +931,7 @@ function Composer({
         {isStreaming && <span className="flow-ring" aria-hidden="true"><i /></span>}
         {/* Lo que hace Rinari y su lista de pasos, siempre a la vista (plan C). */}
         {sessionId && <ComposerStatus sessionId={sessionId} />}
+        <ComposerQuotes draftKey={draftKey} />
         {attachments.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-1.5 px-1">
             {attachments.map((file) => (
@@ -1021,7 +1071,7 @@ function Composer({
               pickRinari()
               return
             }
-            if (canSteer && onQueue && e.key === 'Tab' && !e.shiftKey && text.trim() && !e.nativeEvent.isComposing) {
+            if (canSteer && onQueue && e.key === 'Tab' && !e.shiftKey && (text.trim() || quotes.length > 0) && !e.nativeEvent.isComposing) {
               e.preventDefault()
               void handleSteer(true)
               return
@@ -1161,7 +1211,7 @@ function Composer({
             onChange={onReasoningChange}
           />
 
-          {canSteer && text.trim() ? (
+          {canSteer && (text.trim() || quotes.length > 0) ? (
             <button
               type="button"
               onClick={() => void handleSteer(false)}

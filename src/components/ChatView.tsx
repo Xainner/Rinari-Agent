@@ -723,7 +723,7 @@ function ChatView({
   )
 
   return (
-    <ActivityImageProvider key={sessionId}><ChatFileDropZone draftKey={sessionId || composerDraftKey || 'draft'} enabled={presentation === 'empty' || presentation === 'conversation'}>
+    <ActivityImageProvider key={sessionId}><ChatFileDropZone draftKey={sessionId || composerDraftKey || 'draft'} sessionId={sessionId} assistantName={assistantName} enabled={presentation === 'empty' || presentation === 'conversation'}>
     <HomeWelcome key={sessionId} sessionId={sessionId} draftKey={composerDraftKey} context={homeContext} engineReady={engineReady} conversationActive={presentation !== 'empty'} variant={homeVariant} persona={homePersona} hero={presence ? <PresenceHero /> : undefined} transcript={presentation === 'conversation' ? (
         <div key={sessionId + ':ready'} className="conversation-enter flex min-h-full flex-col">
           <div ref={scrollRef} className={`min-h-0 flex-1 overflow-y-auto${presence ? ' presence-scroll' : ''}`} onScroll={handleScroll} onWheel={userScrolls} onTouchStart={userScrolls} onPointerDown={pointerDown} onKeyDown={userScrolls}>

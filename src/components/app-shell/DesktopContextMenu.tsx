@@ -6,6 +6,7 @@ import { dispatchAction } from '../../services/actions'
 import { translate, type I18nKey } from '../../i18n'
 import { useUIStore } from '../../stores/ui'
 import { commandMessage } from '../../services/engine'
+import { messageSelection, quoteSelection } from '../../features/quote/quote'
 
 export default function DesktopContextMenu() {
   useEffect(() => {
@@ -21,6 +22,8 @@ export default function DesktopContextMenu() {
       const tr = (key: I18nKey) => translate(lang, key)
       const link = target?.closest('a') as HTMLAnchorElement | null
       const selection = window.getSelection()?.toString() ?? ''
+      // Text of a single message can also go to the chat's composer as a quote.
+      const quotable = messageSelection(window.getSelection())
       const items: ContextMenuItem[] = []
       if (selection)
         items.push({
@@ -29,6 +32,12 @@ export default function DesktopContextMenu() {
           run: () => {
             void copyText(selection)
           },
+        })
+      if (quotable)
+        items.push({
+          kind: 'action',
+          text: tr('selection.quote'),
+          run: () => quoteSelection(quotable),
         })
       if (link)
         items.push(

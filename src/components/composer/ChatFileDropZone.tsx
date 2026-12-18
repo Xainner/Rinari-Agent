@@ -11,8 +11,16 @@ export function useChatFileReceiver(receiver: Receiver) {
   useLayoutEffect(() => register?.(receiver), [register, receiver])
 }
 
-export function ChatFileDropZone({ draftKey, enabled = true, children }: {
+/**
+ * The root of one chat (transcript and composer). Its `data-chat-draft`,
+ * `data-chat-session` and `data-chat-assistant` tell the selection card
+ * (`features/quote`) which conversation a selected message belongs to, which
+ * box receives a quote and who answers there.
+ */
+export function ChatFileDropZone({ draftKey, sessionId, assistantName, enabled = true, children }: {
   draftKey: string
+  sessionId?: string
+  assistantName?: string
   enabled?: boolean
   children: ReactNode
 }) {
@@ -27,6 +35,7 @@ export function ChatFileDropZone({ draftKey, enabled = true, children }: {
   return (
     <RegisterReceiver.Provider value={register}>
       <div ref={drag.ref} className="chat-file-drop-zone" data-file-drag={drag.active || undefined}
+        data-chat-draft={draftKey} data-chat-session={sessionId || undefined} data-chat-assistant={assistantName || undefined}
         onDragEnter={enabled ? drag.onDragEnter : undefined}
         onDragOver={enabled ? event => { if (hasFiles(event.dataTransfer)) drag.onDragOver(event) } : undefined}
         onDragLeave={enabled ? drag.onDragLeave : undefined}

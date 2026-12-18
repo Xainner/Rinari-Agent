@@ -73,6 +73,7 @@ import type { ContinuedLink } from './types/protocol.generated'
 import { welcomeSeen, markWelcomeSeen } from './features/welcome/welcomeState'
 import StartupSplash from './components/StartupSplash'
 import DesktopContextMenu from './components/app-shell/DesktopContextMenu'
+import SelectionBar from './features/quote/SelectionBar'
 import { switchToProfileOf, useProfileWorkspace } from './features/profiles/useProfileWorkspace'
 import { useProfileMoves } from './features/profiles/useProfileMoves'
 import { CreateProjectDialog } from './features/projects/CreateProjectDialog'
@@ -1054,6 +1055,7 @@ function App() {
       {presenceSupported && <PresenceCopyKeeper />}
       <ScheduleForm />
       <DesktopContextMenu />
+      <SelectionBar />
       <ProcessRuntimeProvider
         epoch={session.connectionEpoch ?? 0}
         engineReady={session.ready}

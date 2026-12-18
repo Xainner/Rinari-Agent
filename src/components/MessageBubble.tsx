@@ -17,6 +17,7 @@ import { useOptionalEngineCommands, useOptionalEngineData } from '../features/en
 import { useChildrenStore } from '../features/children/childrenStore'
 import { scheduleTaskName } from '../features/schedules/scheduleModel'
 import { SpokenText } from '../features/presence/SpokenText'
+import { QuotedText } from '../features/quote/QuotedText'
 
 /** An audio or a video the owner sent (#57): a chip that opens its player in the bubble. */
 function PlayableAttachment({ attachment }: { attachment: NonNullable<ChatMessage['attachments']>[number] }) {
@@ -211,12 +212,12 @@ function MessageBubble({ message, copyContent, onFork, spoken }: MessageBubblePr
         {quotedSession && <ForwardedBadge sessionId={quotedSession} />}
         {via && <span className="user-via" data-testid="user-message-via">{t('message.via', { where: via })}</span>}
         <div className="flex w-full min-w-0 items-center justify-end gap-2">
-        <div data-testid="user-message-bubble" className={`user-bubble w-fit min-w-0 max-w-[85%] px-4 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] text-[var(--text)]${fresh ? ' is-fresh' : ''}`}>
+        <div data-testid="user-message-bubble" data-quotable="" className={`user-bubble w-fit min-w-0 max-w-[85%] px-4 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] text-[var(--text)]${fresh ? ' is-fresh' : ''}`}>
           {message.attachments && message.attachments.length > 0 && <div className="mb-2 flex flex-wrap gap-1.5">
             <MessageAttachments attachments={message.attachments} />
           </div>}
           {command && <><CommandChip name={command} kind={message.origin?.command_kind ?? 'command'} />{text && <br />}</>}
-          {text}
+          <QuotedText text={text} />
         </div>
         </div>
       </div>
@@ -246,7 +247,10 @@ function MessageBubble({ message, copyContent, onFork, spoken }: MessageBubblePr
 
   return (
     <div className="group relative">
-      {spoken ? <SpokenText text={message.content} animate={spoken.animate} /> : <Markdown>{message.content || '…'}</Markdown>}
+      {/* What can be quoted from the selection bar: the text, not the buttons below it. */}
+      <div data-quotable="">
+        {spoken ? <SpokenText text={message.content} animate={spoken.animate} /> : <Markdown>{message.content || '…'}</Markdown>}
+      </div>
       <button
         type="button"
         onClick={copy}

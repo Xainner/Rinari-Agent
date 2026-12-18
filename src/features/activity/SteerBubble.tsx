@@ -6,6 +6,7 @@ import { cn } from '../../lib/utils'
 import { commandMessage, engineApi, isCommandError } from '../../services/engine'
 import type { SteerTimelineItem } from './types'
 import { ChatReportLines, ChildReportSeparator, ErrandReportLines, MotherMessageLine, PresenceMessageLine } from '../../components/MessageBubble'
+import { QuotedText } from '../quote/QuotedText'
 
 /**
  * Lo que escribiste mientras Rinari trabajaba, en el punto donde lo leyó.
@@ -121,8 +122,8 @@ function OwnerSteerBubble({ item, sessionId }: { item: SteerTimelineItem; sessio
             onBlur={() => { if (!busy) setEditing(false) }}
           />
         ) : (
-          <div className={cn('steer-bubble w-fit min-w-0 max-w-[85%] rounded-2xl rounded-br-md bg-[var(--accent)]/15 px-3.5 py-2 text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] text-[var(--text)]', busy && 'opacity-60')}>
-            {item.content}
+          <div data-quotable="" className={cn('steer-bubble w-fit min-w-0 max-w-[85%] rounded-2xl rounded-br-md bg-[var(--accent)]/15 px-3.5 py-2 text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] text-[var(--text)]', busy && 'opacity-60')}>
+            <QuotedText text={item.content} />
           </div>
         )}
       </div>

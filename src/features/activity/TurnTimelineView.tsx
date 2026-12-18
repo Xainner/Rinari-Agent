@@ -1037,7 +1037,7 @@ const ActivityDetails = memo(function ActivityDetails({ items, status, onResolve
   const rail = useRef<HTMLDivElement>(null)
   useRailTrack(rail, turnRailNodes)
   return <div ref={rail} className="turn-rail space-y-2" data-live={live}>{blocks.map(block => block.type === 'text'
-    ? <div key={block.id} data-activity-item={block.id} className="relative py-0.5 text-[14px] leading-relaxed text-[var(--text)]">
+    ? <div key={block.id} data-activity-item={block.id} data-quotable="" className="relative py-0.5 text-[14px] leading-relaxed text-[var(--text)]">
         <span className="turn-node" data-state="text" aria-hidden="true" />
         <LiveText id={block.item.id} content={block.item.content} streaming={block.item.status === 'streaming'} live={live} />
       </div>

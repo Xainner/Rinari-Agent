@@ -13,6 +13,7 @@ import { I18nProvider } from '../../i18n'
 import { setPlatformForTests } from '../../platform'
 import { createTestBridge, type TestBridge } from '../../platform/testBridge'
 import type { NativeBrowserContext } from '../../platform/contract'
+import { rememberSessionEngine, resetEnvironmentsForTests } from '../../platform/environments'
 
 import BrowserSurface from './BrowserSurface'
 
@@ -414,5 +415,39 @@ describe('tamaño de la página (#44b)', () => {
     bridge.browserContext = nativeContext({ viewport_width: 390 })
     paint()
     await waitFor(() => expect(screen.getByTestId('browser-size').getAttribute('data-value')).toBe('390'))
+  })
+})
+
+// Presencia en un servidor (plan 0.4.6, RC-17): su conversación es del Engine
+// de allí. El navegador nativo es de este equipo y su Engine no la conoce:
+// preguntarle daba «Session not found: <id>» encima del panel.
+describe('una conversación de otro entorno', () => {
+  afterEach(() => resetEnvironmentsForTests())
+
+  it('no le pregunta al navegador de este equipo y no enseña su error', async () => {
+    rememberSessionEngine('ses-server', 'srv-1')
+    const asked: string[] = []
+    // Lo que contesta el Engine de este equipo por una conversación que no tiene.
+    bridge.browser.context = async (sessionId: string) => {
+      asked.push(sessionId)
+      throw new Error(`Session not found: ${sessionId}`)
+    }
+    // Lo que contesta el Engine del servidor (`browser.view.get`, ya enrutado allí).
+    paint({ sessionId: 'ses-server', frame: { state: 'disconnected', session_id: 'ses-server' } as never })
+    await waitFor(() => expect(screen.getByTestId('browser-view-slot').getAttribute('data-mode')).toBe('fallback'))
+    // Da tiempo a que una consulta al host, si la hubiera, vuelva con su error.
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(screen.queryByRole('alert')?.textContent ?? null).toBeNull()
+    expect(asked).toEqual([])
+    expect(bridge.browserCalls.some((call) => call.kind === 'attachSlot')).toBe(false)
+    expect(screen.getByText('Rinari no ha abierto un navegador en esta conversación.')).toBeTruthy()
+  })
+
+  it('una de este equipo sigue usando el navegador nativo', async () => {
+    rememberSessionEngine('ses-1', 'local')
+    bridge.browserContext = nativeContext()
+    paint()
+    await waitFor(() => expect(screen.getByTestId('browser-view-slot').getAttribute('data-mode')).toBe('native'))
+    expect(bridge.browserCalls.some((call) => call.kind === 'attachSlot')).toBe(true)
   })
 })

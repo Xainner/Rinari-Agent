@@ -4,6 +4,7 @@ import { Maximize2, Monitor, Smartphone, Tablet, TriangleAlert, Tv } from 'lucid
 import { useI18n } from '../../i18n'
 import type { BrowserView as BrowserFrame } from '../../types/protocol.generated'
 import { browserShortcut, type NativeBrowserContext, type NativeBrowserTarget } from '../../platform/contract'
+import { livesHere } from '../../platform/environments'
 import { CHAT_KEY, rememberable, useBrowserPrefs } from '../../stores/browserPrefs'
 
 import BrowserHome from './BrowserHome'
@@ -52,6 +53,11 @@ export interface BrowserSurfaceProps {
  * binding y contexto listo son tres cosas distintas, y anunciar «nativo» antes
  * de tiempo enseña un hueco que nunca se llena (§5.2).
  *
+ * El nativo es el navegador de **este equipo**. Una conversación de otro
+ * entorno (un servidor) no lo tiene: se ve lo que su Engine dice de su
+ * navegador (`browser.view.get`, enrutado allí), y al de aquí no se le
+ * pregunta. Antes se le preguntaba y su «Session not found» salía encima.
+ *
  * Ocultar la superficie no cierra nada: retira la presentación y ya.
  */
 /** Cmd en vez de Ctrl para los atajos del navegador. */
@@ -86,14 +92,17 @@ export default function BrowserSurface({
   const recordVisit = useBrowserPrefs((state) => state.recordVisit)
   const togglePin = useBrowserPrefs((state) => state.togglePin)
   const pinnedUrls = useBrowserPrefs((state) => state.pinned[projectKey])
+  const here = livesHere(sessionId)
   // La página de inicio (#46) se ve en lugar de «Preparando…» y de una
   // página en blanco: mientras está, la vista nativa no se presenta.
   const native = useNativeBrowser(sessionId, {
     shown,
     overlayDepth,
     presentWhen: (view) => !showsHome(view),
+    enabled: here,
   })
-  const context = native.context
+  // Lo que el hook recuerde de otra conversación de este equipo no es de esta.
+  const context = here ? native.context : null
 
   const useNative = Boolean(context?.supported && context.backend === 'electron-native')
   const connected = useNative
@@ -115,7 +124,7 @@ export default function BrowserSurface({
     ? (nativeTargets.find((page) => page.active)?.url ?? '')
     : (frame?.url ?? '')
 
-  const problem = error || native.error
+  const problem = error || (here ? native.error : '')
   const home = useNative && showsHome(context)
   // Ctrl+L: desde la página lo avisa main; desde la barra, este panel.
   const [focusHere, setFocusHere] = useState(0)

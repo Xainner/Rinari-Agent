@@ -84,6 +84,17 @@ export function engineOfSession(sessionId: string | null | undefined): string | 
   return sessionId ? (sessionEngines.get(sessionId) ?? null) : null
 }
 
+/**
+ * La conversación es de este equipo (o de ningún entorno conocido). Lo que
+ * solo existe aquí —el navegador nativo, con sus pestañas y su perfil— es
+ * solo de estas: una conversación de un servidor tiene el suyo allí, y el
+ * Engine de aquí no la conoce («Session not found»).
+ */
+export function livesHere(sessionId: string | null | undefined): boolean {
+  const owner = engineOfSession(sessionId)
+  return owner === null || owner === LOCAL_ENGINE
+}
+
 /** Un entorno olvidado: sus conversaciones dejan de enrutarse allí. */
 export function forgetEngine(engine: string): void {
   for (const [id, owner] of [...sessionEngines]) if (owner === engine) sessionEngines.delete(id)

@@ -26,6 +26,7 @@ import { compareUrl, useConversationSummary, useRepoStatus } from './summaryData
 import CreatePrDialog from './CreatePrDialog'
 import { STATE_LABEL, type ConnectorState } from '../connectors/connectorModel'
 import { platform } from '../../platform'
+import { openInConversationBrowser } from '../browser/openInPanel'
 
 /** El estado de un conector en el Resumen: el de C2 si llegó; si no, solo «conectado» o no. */
 export function connectorSummaryState(server: { connected: boolean; status: string | null }): ConnectorState {
@@ -130,10 +131,7 @@ function Panel({ sessionId, record, timelines, onClose }: { sessionId: string; r
   const { status: repo } = useRepoStatus(sessionId, data?.status?.capabilities?.repo_status_v1 === true && Boolean(root))
   const [prOpen, setPrOpen] = useState(false)
   const [allSources, setAllSources] = useState(false)
-  const openInPanel = (url: string) => {
-    openView(sessionId, 'browser')
-    void platform().browser.navigate(sessionId, url).catch(() => platform().opener.openUrl(url))
-  }
+  const openInPanel = leaving((url: string) => openInConversationBrowser(sessionId, url, () => platform().opener.openUrl(url)))
   // Se vuelve a leer al terminar cada turno: lo que cambia lo cambia un turno.
   useEffect(() => {
     if (busy) return

@@ -9,7 +9,7 @@
  * Encendida en más de un sitio (un instante al moverla, o hasta que la app
  * suelte la sobrante), manda la de un servidor, como en la app.
  */
-import type { BrowserInbox } from './inboxWatcher'
+import type { BrowserInbox, InboxHome } from './inboxWatcher'
 
 export interface PresenceHome {
   /** El Engine donde vive: el de este equipo o el de un servidor. */
@@ -61,4 +61,28 @@ export async function findPresenceHome(sources: PresenceSource[], localEngine: s
   )
   const on = answers.filter((home): home is PresenceHome => home !== null)
   return on.find((home) => home.engine !== localEngine) ?? on[0] ?? null
+}
+
+/**
+ * Lo que se le manda a su Engine cuando cambia el contador de una bandeja.
+ * Viviendo ella en otro entorno, la página está abierta en esta PC: se dice
+ * cuál (`environment`, como la lista su servidor), para que la lea aquí con
+ * `environment.use` y no la busque en su navegador de allí.
+ */
+export function inboxSignalParams(
+  home: InboxHome,
+  localEngine: string,
+  here: { id: string; name: string } | null,
+  inboxId: string,
+  count: number,
+  title: string,
+  baseline: boolean,
+): Record<string, unknown> {
+  return {
+    inbox_id: inboxId,
+    count,
+    title: title.slice(0, 300),
+    ...(baseline ? { baseline: true } : {}),
+    ...(home.engine !== localEngine && here?.id ? { environment: { id: here.id, name: here.name || here.id } } : {}),
+  }
 }

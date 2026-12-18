@@ -5,7 +5,7 @@
 const assert = require('node:assert/strict')
 const { readFileSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
-const { ui, click, clickText, command, evaluate, input, report, scenario, screenshot, seedBoard, size, stored, until, useLocalModel, wait, delay } = require('../harness.cjs')
+const { ui, click, clickText, command, evaluate, input, report, scenario, screenshot, seedBoard, size, stored, titleOf, until, useLocalModel, wait, delay } = require('../harness.cjs')
 
 const origin = () => ui.model.replace(/\/v1$/, '')
 
@@ -88,7 +88,7 @@ async function exercise() {
   await click(button)
   const item = `[...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent.trim() === 'Remove all')`
   await wait(`Boolean(${item})`)
-  assert(await evaluate(`(() => {const r=${item}.getBoundingClientRect();return r.width>0 && r.left>=0 && r.right<=innerWidth && ${item}.title.includes('Conversations')})()`))
+  assert(await evaluate(`(() => {const r=${item}.getBoundingClientRect();return r.width>0 && r.left>=0 && r.right<=innerWidth && ${titleOf(item)}.includes('Conversations')})()`))
   await screenshot('narrow-english')
   await evaluate(`${item}.click()`)
   await wait(`Boolean(document.querySelector('[role="alertdialog"]'))`)

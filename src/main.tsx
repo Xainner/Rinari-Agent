@@ -57,9 +57,10 @@ async function bootstrap(): Promise<void> {
     return
   }
 
-  const [{ default: App }, { default: AdaptiveToaster }, parity, vertical] = await Promise.all([
+  const [{ default: App }, { default: AdaptiveToaster }, { default: AppTitleTooltips }, parity, vertical] = await Promise.all([
     import('./App'),
     import('./components/AdaptiveToaster'),
+    import('./components/AppTitleTooltips'),
     import('./services/parityProbe'),
     import('./services/browserVerticalUiProbe'),
   ])
@@ -77,6 +78,7 @@ async function bootstrap(): Promise<void> {
     <React.StrictMode>
       <App />
       <AdaptiveToaster />
+      <AppTitleTooltips />
     </React.StrictMode>,
   )
   if (import.meta.env.DEV) document.title = 'Rinari Agent (DEV)'

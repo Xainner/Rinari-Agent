@@ -3,7 +3,9 @@
 // de modelo de A a B»), una sola vez, y sigue en su sitio tras reiniciar la app
 // y el Engine (#29).
 const assert = require('node:assert/strict')
-const { click, clickText, command, evaluate, input, reload, report, scenario, screenshot, useLocalModel, wait } = require('../harness.cjs')
+const { click, clickText, command, evaluate, input, reload, report, scenario, screenshot, titled, useLocalModel, wait } = require('../harness.cjs')
+
+const PICKER = `.composer-surface button${titled('Elegir modelo')}`
 
 const notice = '[data-testid="model-change"]'
 const expected = 'Se cambió de modelo de prueba-local a prueba-dos.'
@@ -30,10 +32,10 @@ async function exercise() {
   await wait('Boolean(document.querySelector(".composer-surface"))')
   await send('Hola', 'RESPUESTA UNO')
   assert.deepEqual(await notices(), [], 'no notice for the first model of a conversation')
-  await click('.composer-surface button[title="Elegir modelo"]')
+  await click(PICKER)
   await input('input[placeholder="Buscar modelos…"]', 'prueba-dos')
   await clickText('prueba-dos', '[data-radix-popper-content-wrapper] button', { includes: true })
-  await wait(`document.querySelector('.composer-surface button[title="Elegir modelo"]')?.textContent.includes('prueba-dos')`)
+  await wait(`document.querySelector(${JSON.stringify(PICKER)})?.textContent.includes('prueba-dos')`)
   await send('Sigue', 'RESPUESTA DOS')
   await noticeFollowsReply()
   await screenshot('notice')

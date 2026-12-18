@@ -2,7 +2,7 @@ const assert = require('node:assert/strict')
 // Only the scripted server bypasses the dead proxy, including for local presets.
 process.env.NO_PROXY = process.env.no_proxy = new URL(process.env.RINARI_UI_MODEL).host
 delete process.env.RINARI_LOGOS_TEST_UNSET
-const { ui, delay, evaluate, wait, command, reload, seedBoard, panesFor, click, clickText, input, key, menuShortcut, size, screenshot, report, scenario, settleAnimations, toggleDockView } = require('../harness.cjs')
+const { ui, delay, evaluate, wait, command, reload, seedBoard, panesFor, click, clickText, input, key, menuShortcut, size, screenshot, report, scenario, settleAnimations, titled, toggleDockView } = require('../harness.cjs')
 const expected = { openai:'openai', anthropic:'anthropic', openrouter:'openrouter', deepseek:'deepseek', groq:'groq', together:'together', mistral:'mistral', xai:'xai', 'opencode-zen':'opencode', 'opencode-go':'opencode', ollama:'ollama', lmstudio:'lmstudio', custom:'custom', gemini:'gemini', deepinfra:'deepinfra', fireworks:'fireworks', zai:'zai', 'zai-coding':'zai', moonshot:'moonshot', 'kimi-coding':'kimi', minimax:'minimax', 'minimax-coding':'minimax', chatgpt:'openai', 'github-copilot':'github-copilot', 'claude-subscription':'anthropic' }
 const logos = '[data-provider-brand]'
 let catalogSize = 0 // Set from the live catalog before any sheet is drawn.
@@ -99,7 +99,7 @@ scenario(async () => {
   await evaluate(`[...document.querySelectorAll('aside button')].find(b=>b.textContent.includes('Logos · conversación')).setAttribute('data-logo-chat','')`)
   await click('[data-logo-chat]')
   await wait(`Boolean(document.querySelector('.composer-surface [data-provider-brand="ollama"]'))`)
-  await click('.composer-surface button[title="Elegir modelo"]')
+  await click(`.composer-surface button${titled('Elegir modelo')}`)
   await wait(`document.querySelectorAll('[data-radix-popper-content-wrapper] ${logos}').length>=${saved.length}`)
   await healthy(); await screenshot('model-picker')
   await key('Escape')

@@ -51,7 +51,7 @@ scenario(async () => {
   const original = shell.showItemInFolder
   shell.showItemInFolder = (path) => { revealed.push(path) }
   try {
-    await evaluate(`[...document.querySelectorAll('button')].filter(b=>b.getAttribute('aria-label')==='Abrir en el Explorador de archivos'||b.title==='Abrir en el Explorador de archivos').at(-1).click()`)
+    await evaluate(`[...document.querySelectorAll('button')].filter(b=>b.getAttribute('aria-label')==='Abrir en el Explorador de archivos'||(b.title||b.dataset.rTitle)==='Abrir en el Explorador de archivos').at(-1).click()`)
     await wait('true')
     const deadline = Date.now() + 5000
     while (!revealed.length && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100))

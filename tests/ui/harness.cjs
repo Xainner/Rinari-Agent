@@ -82,6 +82,15 @@ const settleAnimations = (capMs = 2000) => evaluate(`(() => {
 })()`)
 /** Expresión JS que devuelve el primer elemento del selector. */
 const q = (selector) => `document.querySelector(${JSON.stringify(selector)})`
+/**
+ * Selector de un `title`. Mientras el puntero o el foco están sobre un
+ * elemento, la capa de títulos (src/lib/titleTooltips.ts) guarda su `title` en
+ * `data-r-title` para que no salga el tooltip del sistema; tras un `click()`
+ * el puntero se queda encima. Este selector encuentra los dos.
+ */
+const titled = (text) => `:is([title=${JSON.stringify(text)}],[data-r-title=${JSON.stringify(text)}])`
+/** Expresión JS con el `title` del elemento `expr`, aunque la capa de títulos lo tenga guardado. */
+const titleOf = (expr) => `((e)=>e.getAttribute('title')??e.getAttribute('data-r-title')??'')(${expr})`
 
 async function until(check, label, timeout = 30_000) {
   const deadline = Date.now() + timeout
@@ -310,7 +319,7 @@ function scenario(body, { width = 1500, height = 900, timeout = 300_000 } = {}) 
 }
 
 module.exports = {
-  ui, delay, evaluate, settleAnimations, q, until, wait, center, clickAt, click, toggleDockView, domClick, clickText, key, menuShortcut, wheel, input,
+  ui, delay, evaluate, settleAnimations, q, titled, titleOf, until, wait, center, clickAt, click, toggleDockView, domClick, clickText, key, menuShortcut, wheel, input,
   command, stored, screenshot, ready, reload, size, language, useLocalModel, seedBoard, panesFor,
   report, scenario, DEAD_MODEL,
 }

@@ -123,6 +123,10 @@ Reglas del arnés:
 
 - **Acciones:** `click` usa eventos de ratón de confianza; `domClick` y
   `clickText` sirven para menús y filas cuya posición no se prueba.
+- **Títulos:** tras un `click` el puntero se queda encima, y la capa de
+  títulos guarda el `title` en `data-r-title` para que no salga el tooltip del
+  sistema. Busca por `title` con `titled('Texto')` y léelo con `titleOf(expr)`,
+  nunca con `[title="…"]` ni `.title`.
 - **Fixtures:** solo se preparan por almacenamiento los fixtures, como
   `seedBoard`. La acción que se prueba se hace siempre desde la interfaz.
 - **Restricciones:** nada de proveedores externos ni de credenciales.

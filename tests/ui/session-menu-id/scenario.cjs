@@ -2,7 +2,7 @@
 // con clic derecho y con el botón de opciones, en español e inglés.
 const { clipboard } = require('electron')
 const assert = require('node:assert/strict')
-const { ui, clickText, command, evaluate, language, q, reload, report, scenario, screenshot, size, useLocalModel, wait, click } = require('../harness.cjs')
+const { ui, clickText, command, evaluate, language, q, reload, report, scenario, screenshot, size, titled, useLocalModel, wait, click } = require('../harness.cjs')
 
 const trigger = 'button[aria-label="Opciones de sesión"],button[aria-label="Session options"]'
 
@@ -18,7 +18,7 @@ async function open(title, dots) {
 const metrics = []
 async function verify(id, title, name, dots = false) {
   await open(title, dots)
-  const result = await evaluate(`(() => {const h=${q(`[role="menu"] [title="${id}"]`)},m=document.querySelector('[role="menu"]'),r=document.createRange();r.selectNodeContents(h);const rect=m.getBoundingClientRect();return {text:h.textContent,lines:r.getClientRects().length,full:h.scrollWidth<=h.clientWidth,left:rect.left,right:rect.right,width:rect.width,viewport:innerWidth}})()`)
+  const result = await evaluate(`(() => {const h=${q(`[role="menu"] ${titled(id)}`)},m=document.querySelector('[role="menu"]'),r=document.createRange();r.selectNodeContents(h);const rect=m.getBoundingClientRect();return {text:h.textContent,lines:r.getClientRects().length,full:h.scrollWidth<=h.clientWidth,left:rect.left,right:rect.right,width:rect.width,viewport:innerWidth}})()`)
   assert.equal(result.text, id)
   assert.equal(result.lines, 1, name + ': ID stays on one line')
   assert.equal(result.full, true, name + ': real session ID fits completely')

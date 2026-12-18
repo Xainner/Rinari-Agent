@@ -6,11 +6,11 @@ const { clipboard, dialog, nativeImage } = require('electron')
 const assert = require('node:assert/strict')
 const { readFileSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
-const { ui, click, clickAt, clickText, command, evaluate, input, key, panesFor, q, reload, report, scenario, screenshot, seedBoard, size, until, useLocalModel, wait, wheel, delay } = require('../harness.cjs')
+const { ui, click, clickAt, clickText, command, evaluate, input, key, panesFor, q, reload, report, scenario, screenshot, seedBoard, size, titled, until, useLocalModel, wait, wheel, delay } = require('../harness.cjs')
 
 const scroller = '.conversation-enter > .overflow-y-auto'
 const preview = '[role="dialog"][aria-label^="Vista previa"]'
-const historical = 'button[title="Abrir vista previa"]'
+const historical = `button${titled('Abrir vista previa')}`
 
 async function attach(prefix, name) {
   // Solo se guioniza la elección del archivo; la validación del host y la

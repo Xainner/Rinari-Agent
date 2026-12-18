@@ -426,6 +426,10 @@ html[data-theme='light'] body::after {
 .r-tip { background: var(--ink-4); border: 1px solid var(--line-2); box-shadow: var(--sh-2); }
 .r-tip[data-state='delayed-open'], .r-tip[data-state='instant-open'] { animation: rinari-pop-in var(--dur-fast) var(--ease-out); }
 .r-tip[data-state='closed'] { animation: rinari-fade-out 90ms ease-in; }
+/* Capa global de títulos (src/lib/titleTooltips.ts): el `title` de cualquier elemento, con este tooltip y no el del sistema. */
+.r-title-tip { position: fixed; left: 0; top: 0; z-index: 2147483000; box-sizing: border-box; width: max-content; max-width: min(320px, calc(100vw - 16px)); padding: 6px 10px; border-radius: var(--r-sm); font-size: 12px; line-height: 1.4; color: var(--text); white-space: pre-line; overflow-wrap: anywhere; pointer-events: none; user-select: none; }
+.r-title-tip[hidden] { display: none; }
+.r-title-tip[data-calm] { animation: none !important; }
 
 /* Utilidades de movimiento. */
 .r-rise { animation: rinari-rise var(--dur-slow) var(--ease-out) both; }

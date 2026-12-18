@@ -2,9 +2,9 @@
 // sigue preguntando y cómo quitarlo; cancelar no cambia nada; solo al
 // confirmar la conversación pasa a full-access. Bajar el permiso no pregunta.
 const assert = require('node:assert/strict')
-const { click, clickText, command, evaluate, reload, report, scenario, screenshot, settleAnimations, useLocalModel, wait } = require('../harness.cjs')
+const { click, clickText, command, evaluate, reload, report, scenario, screenshot, settleAnimations, titled, useLocalModel, wait } = require('../harness.cjs')
 
-const CHIP = '.composer-surface button[title="Permisos de este chat"]'
+const CHIP = `.composer-surface button${titled('Permisos de este chat')}`
 const DIALOG = '[data-testid="full-access-dialog"]'
 
 async function profile(sessionId) {

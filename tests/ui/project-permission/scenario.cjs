@@ -5,11 +5,11 @@
 const assert = require('node:assert/strict')
 const { mkdirSync } = require('node:fs')
 const { join } = require('node:path')
-const { ui, click, clickText, command, evaluate, input, reload, report, scenario, screenshot, settleAnimations, useLocalModel, wait } = require('../harness.cjs')
+const { ui, click, clickText, command, evaluate, input, reload, report, scenario, screenshot, settleAnimations, titled, useLocalModel, wait } = require('../harness.cjs')
 
 const SELECT = '[data-testid="project-permission"]'
 const DIALOG = '[data-testid="full-access-dialog"]'
-const CHIP = '.composer-surface button[title="Permisos de este chat"]'
+const CHIP = `.composer-surface button${titled('Permisos de este chat')}`
 
 const project = async (id) => (await command('project_list', { include_archived: true })).projects.find((p) => p.id === id)
 const permissionOf = async (id) => (await command('session_permission_get', { reference: id })).session.permission_profile
@@ -24,7 +24,7 @@ scenario(async () => {
   const { session: before } = await command('session_create', { project_id: alfa.id, title: 'Anterior' })
   await reload()
 
-  const header = `section[aria-label="Proyectos"] button[title=${JSON.stringify(alfa.root)}]`
+  const header = `section[aria-label="Proyectos"] button${titled(alfa.root)}`
   await click(`${header} + button + [aria-label="Opciones del proyecto"]`)
   await clickText('Editar', '[role="menuitem"]')
   await wait(`document.querySelector(${JSON.stringify(SELECT)})?.dataset.value === 'workspace'`)

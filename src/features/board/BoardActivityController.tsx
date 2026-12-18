@@ -22,6 +22,7 @@ import { useAttentionIndicators } from '../notifications/attentionIndicators'
 import { useUIStore } from '../../stores/ui'
 import { getWindowAttention } from '../../hooks/useWindowAttention'
 import { hasResultBlock } from '../activity/resultBlock'
+import { isDirectUse } from '../environments/directUse'
 import { lookupSession } from '../notifications/sessionDirectory'
 import { switchToProfileOf } from '../profiles/useProfileWorkspace'
 import { useWindowTitle } from '../../hooks/useWindowTitle'
@@ -116,7 +117,9 @@ export default function BoardActivityController() {
       }
       const source: TerminalSource = wasActive ? 'live' : previousStatus === undefined ? 'history' : 'snapshot'
       attention.observeTerminal(turn.sessionId, turn.turnId, outcome, source, turn.completedAt, {
-        quiet: !hasResultBlock(turn),
+        // Sin resultado que leer, o una vuelta de uso directo (`isDirectUse`):
+        // queda vista, sin aviso ni «sin leer».
+        quiet: !hasResultBlock(turn) || isDirectUse(turn.origin),
         away: !getWindowAttention().attended,
         seq: turn.terminalSeq,
       })

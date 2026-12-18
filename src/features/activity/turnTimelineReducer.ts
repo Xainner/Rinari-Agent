@@ -53,7 +53,7 @@ function text(value: unknown): string {
 }
 
 /** Los orígenes que cambian cómo se ve la burbuja del turno en vivo (la Agency: el texto no es del dueño). */
-const LIVE_ORIGINS = new Set(['peer', 'user', 'automation', 'schedule', 'agency_office', 'agency_errand', 'agency_delivery'])
+const LIVE_ORIGINS = new Set(['peer', 'user', 'automation', 'schedule', 'agency_office', 'agency_errand', 'agency_delivery', 'environment'])
 
 function originOf(value: unknown): MessageOrigin | undefined {
   if (!value || typeof value !== 'object') return undefined

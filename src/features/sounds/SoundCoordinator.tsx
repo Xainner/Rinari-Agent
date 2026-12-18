@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useRuntimeStore } from '../engine/EngineContext'
 import { getWindowAttention, useWindowAttention } from '../../hooks/useWindowAttention'
+import { isDirectUse } from '../environments/directUse'
 import { runNotifies } from '../schedules/NotifyField'
 import type { ScheduleNotify } from '../../services/engine'
 import { requestSound } from '../../services/notificationSounds'
@@ -67,7 +68,7 @@ export default function SoundCoordinator({ activeSession }: { activeSession: str
           live.add(timeline.turnId)
         } else if (wasLive) {
           live.delete(timeline.turnId)
-          if (!quiet(timeline.sessionId) && scheduledAllows(timeline, timeline.status !== 'completed')) {
+          if (!quiet(timeline.sessionId) && !isDirectUse(timeline.origin) && scheduledAllows(timeline, timeline.status !== 'completed')) {
             if (timeline.status === 'completed') requestSound('success')
             else if (timeline.status === 'failed' || timeline.status === 'stopped') requestSound('error')
             // `cancelled` lo pidió el usuario: silencio.

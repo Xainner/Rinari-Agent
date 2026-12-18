@@ -186,3 +186,24 @@ it('#64: «Responder» from a system notification sends the text to that convers
   act(() => { mockPlatform.bridge.replyNotification({ target: { sessionId: 'ses_a' }, text: 'y el logo en SVG' }) })
   expect(steerTo).toHaveBeenCalledWith('ses_a', 'y el logo en SVG')
 })
+
+it('plan 0.4.6 RC-17: what Rinari on a server used here is not an unread result', () => {
+  const engine = harness(true)
+  const { dispatch } = engine.runtime.getState()
+  dispatch({ type: 'timeline/loaded', sessionId: 'ses_a', turns: [] })
+  useBoardStore.getState().addPane('ses_a')
+  render(<BoardHarness engine={engine}><BoardActivityController /></BoardHarness>)
+  const origin = { kind: 'environment', direct: { run_id: 'direct_1', tool: 'browser.click', arguments: {} }, environment: { id: 'env_srv', name: 'saturno' } }
+  act(() => {
+    dispatch(event('turn.started', { turn_id: 't_direct', session_id: 'ses_a', origin }))
+    dispatch(event('turn.completed', { turn_id: 't_direct', session_id: 'ses_a', content: '{"ok": true}' }))
+  })
+  expect(engine.runtime.getState().timelines.t_direct.origin).toMatchObject({ kind: 'environment' })
+  expect(useBoardAttentionStore.getState().sessions.ses_a?.turns.t_direct?.state).toBe('seen')
+  // An errand another environment sent (no `direct`) is still a result to read.
+  act(() => {
+    dispatch(event('turn.started', { turn_id: 't_errand', session_id: 'ses_a', origin: { kind: 'environment', environment: { id: 'env_srv', name: 'saturno' }, request: 'x' } }))
+    dispatch(event('turn.completed', { turn_id: 't_errand', session_id: 'ses_a', content: 'listo' }))
+  })
+  expect(unreadTurnIds(useBoardAttentionStore.getState().sessions.ses_a)).toEqual(['t_errand'])
+})

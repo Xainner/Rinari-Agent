@@ -329,7 +329,10 @@ export interface SecretCopyResult {
  */
 export interface SignInRelayRequest {
   engine: string
+  /** El conector (MCP) o el proveedor (alias o id) de ese Engine. */
   name: string
+  /** Qué inicia sesión: un conector (por defecto) o una suscripción de proveedor. */
+  kind?: 'mcp' | 'provider'
 }
 
 /** Lo que dijo `mcp.auth.start` de ese Engine, con el navegador abierto aquí. */

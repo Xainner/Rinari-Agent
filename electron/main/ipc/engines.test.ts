@@ -56,6 +56,9 @@ describe('assertSecretCopy', () => {
 describe('assertSignInRelay', () => {
   it('takes another environment and a connector name', () => {
     expect(assertSignInRelay({ engine: SRV, name: 'Google Drive' })).toEqual({ engine: SRV, name: 'Google Drive' })
+    expect(assertSignInRelay({ engine: SRV, name: 'chatgpt', kind: 'provider' })).toEqual({ engine: SRV, name: 'chatgpt', kind: 'provider' })
+    expect(assertSignInRelay({ engine: SRV, name: 'notion', kind: 'mcp' })).toEqual({ engine: SRV, name: 'notion' })
+    expect(() => assertSignInRelay({ engine: SRV, name: 'x', kind: 'secret' })).toThrow()
     expect(() => assertSignInRelay({ engine: 'local', name: 'notion' })).toThrow(ValidationError)
     expect(() => assertSignInRelay({ engine: SRV, name: '  ' })).toThrow(ValidationError)
   })

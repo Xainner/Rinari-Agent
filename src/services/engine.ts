@@ -2681,10 +2681,15 @@ export const engineApi = {
   providerSettingsGet: () => platform().command<{ external_runtimes: boolean }>('provider_settings_get'),
   providerSettingsSet: (input: { external_runtimes: boolean }) =>
     platform().command<{ external_runtimes: boolean }>('provider_settings_set', input),
-  providerAuthStart: (ref: string, method: 'browser' | 'device') => platform().command<ProviderAuthSnapshot>('provider_auth_start', { ref, method }),
-  providerAuthGet: (ref: string, operation_id?: string) => platform().command<ProviderAuthSnapshot>('provider_auth_get', { ref, operation_id }),
-  providerAuthCancel: (ref: string) => platform().command<ProviderAuthSnapshot>('provider_auth_cancel', { ref }),
-  providerAuthLogout: (ref: string) => platform().command<ProviderAuthSnapshot>('provider_auth_logout', { ref }),
+  // `engine`: el del entorno donde vive el proveedor (otro equipo); sin él, el de contexto.
+  providerAuthStart: (ref: string, method: 'browser' | 'device', engine?: string) =>
+    platform().command<ProviderAuthSnapshot>('provider_auth_start', { ref, method }, engine ? { engine } : undefined),
+  providerAuthGet: (ref: string, operation_id?: string, engine?: string) =>
+    platform().command<ProviderAuthSnapshot>('provider_auth_get', { ref, operation_id }, engine ? { engine } : undefined),
+  providerAuthCancel: (ref: string, engine?: string) =>
+    platform().command<ProviderAuthSnapshot>('provider_auth_cancel', { ref }, engine ? { engine } : undefined),
+  providerAuthLogout: (ref: string, engine?: string) =>
+    platform().command<ProviderAuthSnapshot>('provider_auth_logout', { ref }, engine ? { engine } : undefined),
   providerCreate: (input: {
     alias: string;
     provider_type: string;

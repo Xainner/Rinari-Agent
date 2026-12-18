@@ -59,3 +59,58 @@ it('on another environment it signs in with a device code only', async () => {
     setContextEngine('local')
   }
 })
+
+it('on another environment that can relay, the browser here signs in there', async () => {
+  vi.useFakeTimers()
+  const { setContextEngine } = await import('../../platform/environments')
+  const { useEnvironments } = await import('../../stores/environments')
+  const bridge = createTestBridge()
+  restore = setPlatformForTests(bridge)
+  const command = vi.spyOn(bridge, 'command')
+  let gets = 0
+  bridge.mockCommand('provider_auth_get', () => (++gets === 1 ? disconnected : { ...disconnected, status: 'connected', operation_id: 'relay-1' }))
+  useEnvironments.setState({ environments: [{ engine: 'srv', name: 'Servidor', machineName: 'srv', kind: 'remote', state: 'ready', environmentId: 'env_srv', capabilities: { provider_auth_relay_v1: true } }] })
+  setContextEngine('srv')
+  const changed = vi.fn()
+  try {
+    render(<I18nProvider lang="en"><ProviderAuthPanel providerAlias="account" onConnected={changed} /></I18nProvider>)
+    await act(async () => { await Promise.resolve() })
+    expect(screen.queryByTestId('provider-remote-login')).toBeNull()
+    // The context moving on does not split the sign-in between two Engines.
+    setContextEngine('local')
+    await act(async () => { fireEvent.click(screen.getByText('Connect account')) })
+    expect(bridge.signInRelays).toEqual([{ engine: 'srv', name: 'account', kind: 'provider' }])
+    // The app's relay opened the browser; the panel does not open it twice.
+    expect(bridge.openedUrls).toEqual([])
+    expect(screen.getByRole('status').textContent).toBe('Waiting for authorization')
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
+    expect(changed).toHaveBeenCalledTimes(1)
+    expect(command.mock.calls.filter((call) => call[0] === 'provider_auth_get').map((call) => (call[2] as { engine?: string } | undefined)?.engine)).toEqual(['srv', 'srv'])
+  } finally {
+    setContextEngine('local')
+    useEnvironments.setState({ environments: [] })
+  }
+})
+
+it('cancelling a relayed sign-in stops listening here and cancels it there', async () => {
+  const { setContextEngine } = await import('../../platform/environments')
+  const { useEnvironments } = await import('../../stores/environments')
+  const bridge = createTestBridge()
+  restore = setPlatformForTests(bridge)
+  bridge.mockCommand('provider_auth_get', () => disconnected)
+  bridge.mockCommand('provider_auth_cancel', () => ({ ...disconnected, status: 'cancelled' }))
+  useEnvironments.setState({ environments: [{ engine: 'srv', name: 'Servidor', machineName: 'srv', kind: 'remote', state: 'ready', environmentId: 'env_srv', capabilities: { provider_auth_relay_v1: true } }] })
+  setContextEngine('srv')
+  try {
+    render(<I18nProvider lang="en"><ProviderAuthPanel providerAlias="account" onConnected={() => {}} /></I18nProvider>)
+    await screen.findByText('Disconnected')
+    fireEvent.click(screen.getByText('Connect account'))
+    await screen.findByText('Waiting for authorization')
+    fireEvent.click(screen.getByText('Cancel'))
+    await screen.findByText('Authorization cancelled')
+    expect(bridge.signInRelayCancels).toEqual([{ engine: 'srv', name: 'account', kind: 'provider' }])
+  } finally {
+    setContextEngine('local')
+    useEnvironments.setState({ environments: [] })
+  }
+})

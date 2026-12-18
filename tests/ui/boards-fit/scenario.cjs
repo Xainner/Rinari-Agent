@@ -3,7 +3,7 @@
 // foco, zoom, barra lateral, ventanas estrechas, recarga y migración del
 // schema 3. El proveedor es un puerto muerto: el turno falla a propósito.
 const assert = require('node:assert/strict')
-const { ui, click, command, domClick, evaluate, menuShortcut, report, scenario, screenshot, seedBoard, size, useLocalModel, wait, delay, settleAnimations } = require('../harness.cjs')
+const { FAILED_TURN_MS, ui, click, command, domClick, evaluate, menuShortcut, report, scenario, screenshot, seedBoard, size, useLocalModel, wait, delay, settleAnimations } = require('../harness.cjs')
 
 async function geometry() {
   // Mide con el board quieto: plegar, desplegar y la barra lateral se animan.
@@ -202,7 +202,7 @@ scenario(async () => {
   await wait('document.querySelector(".session-pane textarea")?.value === "Borrador de prueba"')
   const beforeTurn = (await geometry()).panes.map((p) => p.width)
   await domClick('.session-pane button[aria-label="Enviar mensaje"]')
-  await wait('document.querySelector(".session-pane").dataset.status === "failed"')
+  await wait('document.querySelector(".session-pane").dataset.status === "failed"', FAILED_TURN_MS)
   assert.deepEqual((await geometry()).panes.map((p) => p.width), beforeTurn)
   await screenshot('turn-failed-compact')
   // La barra conserva nombres accesibles sin etiquetas; Añadir sigue usable con desbordamiento.

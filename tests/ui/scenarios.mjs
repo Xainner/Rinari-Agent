@@ -94,6 +94,12 @@ const paragraphs = (count, line) => Array.from({ length: count }, (_, i) => line
 
 /** Texto de un mensaje de la API de chat (cadena o partes). */
 const contentText = (content) => typeof content === 'string' ? content : Array.isArray(content) ? content.map((part) => part?.text ?? '').join('') : ''
+/**
+ * Notas del arnés que van como mensaje del usuario y no son del dueño: el
+ * estado del turno, la hora local (CLI #77) y los avisos «Runtime: …» (por
+ * ejemplo, «tus herramientas corrieron y aún no dijiste nada»).
+ */
+const HARNESS_NOTE = /^(<turn-context>|Local time now: |Runtime: )/
 /** Carril de cada petición: el título de la conversación, un subagente o el coordinador. */
 /** Carril de una petición con sesiones hijas: la hija, el informe a la madre o la madre. */
 function childLaneOf(body) {
@@ -102,7 +108,7 @@ function childLaneOf(body) {
   if (messages.some((m) => m.role === 'user' && contentText(m.content).includes('[A task from the conversation'))) return 'child'
   // Lo que escribió el dueño (o la madre), no las notas del arnés que lo siguen:
   // el estado del turno y la hora local de cada turno (CLI #77).
-  const owner = messages.filter((m) => m.role === 'user' && !/^(<turn-context>|Local time now: )/.test(contentText(m.content)))
+  const owner = messages.filter((m) => m.role === 'user' && !HARNESS_NOTE.test(contentText(m.content)))
   if (contentText(owner.at(-1)?.content).includes('reported back')) return 'report'
   return 'main'
 }
@@ -115,7 +121,7 @@ function presenceHandsLaneOf(body) {
   const messages = body.messages ?? []
   if (contentText(messages[0]?.content).includes('concise conversation title')) return 'title'
   if (messages.some((m) => m.role === 'user' && contentText(m.content).includes("[A message from Rinari, writing from the owner's Presencia conversation"))) return 'chat'
-  const owner = messages.filter((m) => m.role === 'user' && !/^(<turn-context>|Local time now: )/.test(contentText(m.content)))
+  const owner = messages.filter((m) => m.role === 'user' && !HARNESS_NOTE.test(contentText(m.content)))
   if (contentText(owner.at(-1)?.content).includes('chats you were watching finished')) return 'report'
   return 'main'
 }
@@ -124,7 +130,7 @@ function presenceAutonomyLaneOf(body) {
   const messages = body.messages ?? []
   if (contentText(messages[0]?.content).includes('concise conversation title')) return 'title'
   if (messages.some((m) => m.role === 'user' && /CHAT-DEL-DUENO|\[A message from Rinari, writing from the owner's Presencia conversation/.test(contentText(m.content)))) return 'chat'
-  const owner = messages.filter((m) => m.role === 'user' && !/^(<turn-context>|Local time now: )/.test(contentText(m.content)))
+  const owner = messages.filter((m) => m.role === 'user' && !HARNESS_NOTE.test(contentText(m.content)))
   if (contentText(owner.at(-1)?.content).includes('[Autonomy:')) return 'auto'
   return 'main'
 }
@@ -132,7 +138,7 @@ function presenceAutonomyLaneOf(body) {
 function presenceSideLaneOf(body) {
   const messages = body.messages ?? []
   if (contentText(messages[0]?.content).includes('concise conversation title')) return 'title'
-  const owner = messages.filter((m) => m.role === 'user' && !/^(<turn-context>|Local time now: )/.test(contentText(m.content)))
+  const owner = messages.filter((m) => m.role === 'user' && !HARNESS_NOTE.test(contentText(m.content)))
   const last = contentText(owner.at(-1)?.content)
   // Su turno con el chat abierto de contexto (plan 0.4.6 §11.1).
   if (last.includes('What the owner has in front of them') && last.includes('«Revisar login»')) return 'side'

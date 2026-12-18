@@ -18,7 +18,8 @@ async function send(text) {
 scenario(async () => {
   await useLocalModel()
   const { autonomy, ...off } = await presence()
-  assert.deepEqual(off, { enabled: false, session: null, chat_permissions: 'full-access' }, 'off by default')
+  // Only the switch and its chats' permissions: the rest (her inboxes…) has its own scenarios.
+  assert.deepEqual({ enabled: off.enabled, session: off.session, chat_permissions: off.chat_permissions }, { enabled: false, session: null, chat_permissions: 'full-access' }, 'off by default')
   assert.equal(autonomy.paused, false, 'her autonomy has no brake on by default')
   assert.equal(await evaluate(has('[data-testid="sidebar-presence"]')), false, 'no entry while off')
 

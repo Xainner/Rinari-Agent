@@ -51,6 +51,10 @@ require('../../dist-electron/main.cjs')
 
 /** Proveedor local sin credenciales que nunca contesta: el turno falla. */
 const DEAD_MODEL = 'http://127.0.0.1:9/v1'
+// A turn whose provider cannot be reached fails only after the Engine's
+// retries (2+4+8+16+30+30 s, give or take a fifth: about a minute and a
+// half, audit 2026-11 A3). A scenario that waits for that failure waits this.
+const FAILED_TURN_MS = 180_000
 const BOARD_SCHEMA = 4
 
 const ui = {
@@ -321,5 +325,5 @@ function scenario(body, { width = 1500, height = 900, timeout = 300_000 } = {}) 
 module.exports = {
   ui, delay, evaluate, settleAnimations, q, titled, titleOf, until, wait, center, clickAt, click, toggleDockView, domClick, clickText, key, menuShortcut, wheel, input,
   command, stored, screenshot, ready, reload, size, language, useLocalModel, seedBoard, panesFor,
-  report, scenario, DEAD_MODEL,
+  report, scenario, DEAD_MODEL, FAILED_TURN_MS,
 }

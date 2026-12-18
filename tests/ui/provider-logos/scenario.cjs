@@ -2,7 +2,7 @@ const assert = require('node:assert/strict')
 // Only the scripted server bypasses the dead proxy, including for local presets.
 process.env.NO_PROXY = process.env.no_proxy = new URL(process.env.RINARI_UI_MODEL).host
 delete process.env.RINARI_LOGOS_TEST_UNSET
-const { ui, delay, evaluate, wait, command, reload, seedBoard, panesFor, click, clickText, input, key, menuShortcut, size, screenshot, report, scenario, settleAnimations, titled, toggleDockView } = require('../harness.cjs')
+const { FAILED_TURN_MS, ui, delay, evaluate, wait, command, reload, seedBoard, panesFor, click, clickText, input, key, menuShortcut, size, screenshot, report, scenario, settleAnimations, titled, toggleDockView } = require('../harness.cjs')
 const expected = { openai:'openai', anthropic:'anthropic', openrouter:'openrouter', deepseek:'deepseek', groq:'groq', together:'together', mistral:'mistral', xai:'xai', 'opencode-zen':'opencode', 'opencode-go':'opencode', ollama:'ollama', lmstudio:'lmstudio', custom:'custom', gemini:'gemini', deepinfra:'deepinfra', fireworks:'fireworks', zai:'zai', 'zai-coding':'zai', moonshot:'moonshot', 'kimi-coding':'kimi', minimax:'minimax', 'minimax-coding':'minimax', chatgpt:'openai', 'github-copilot':'github-copilot', 'claude-subscription':'anthropic' }
 const logos = '[data-provider-brand]'
 let catalogSize = 0 // Set from the live catalog before any sheet is drawn.
@@ -105,7 +105,7 @@ scenario(async () => {
   await key('Escape')
   await input('.composer-surface textarea','Prueba de identidad sin conexión')
   await click('.composer-surface button[aria-label="Enviar mensaje"]')
-  await wait(`document.body.innerText.includes('El turno falló')`,60000)
+  await wait(`document.body.innerText.includes('El turno falló')`,FAILED_TURN_MS)
   await command('session_model_set',{reference:ids[0],model:modelIds.custom,provider:'Cuenta custom'})
   await reload(); await clickText('Logos · conversación','aside button',{includes:true})
   await input('.composer-surface textarea','Prueba local de logos')

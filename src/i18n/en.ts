@@ -1598,7 +1598,7 @@ export const en: Record<I18nKey, string> = {
   'failure.access': '{provider} does not allow this request with {model}: check the credential and that it may use that model.',
   'failure.model': '{provider} cannot find {model} or does not have it available.',
   'failure.context': 'The request exceeds the context {model} accepts.',
-  'failure.request': '{provider} refused the request: it is not compatible with {model} or its endpoint.',
+  'failure.request': '{provider} refused the request for {model}; what it answered is below.',
   'failure.upstream': 'The {provider} service failed or did not answer in time.',
   'failure.engine': 'Rinari closed while this turn was working. What it did so far is kept; you can ask it to continue.',
   'vision.withoutImages': "This model can't see images; it continued without them. Use a vision model to have them seen.",

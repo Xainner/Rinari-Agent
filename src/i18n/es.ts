@@ -1615,7 +1615,7 @@ export const es = {
   'failure.access': '{provider} no permite esta solicitud con {model}: revisa la credencial y que pueda usar ese modelo.',
   'failure.model': '{provider} no encuentra o no tiene disponible {model}.',
   'failure.context': 'La solicitud supera el contexto que admite {model}.',
-  'failure.request': '{provider} rechazó la solicitud: no es compatible con {model} o con su endpoint.',
+  'failure.request': '{provider} rechazó la solicitud para {model}; abajo está lo que respondió.',
   'failure.upstream': 'El servicio de {provider} falló o no respondió a tiempo.',
   'failure.stream': 'La respuesta de {provider} terminó sin confirmar su final.',
   'failure.engine': 'Rinari se cerró mientras este turno trabajaba. Lo que hizo hasta ahí se conserva; puedes pedirle que continúe.',

@@ -74,7 +74,11 @@ describe('spoken answers', () => {
     expect(isSpokenText('Abre nombre_de_archivo.txt')).toBe(false)
     expect(isSpokenText('# Título\nAlgo')).toBe(false)
     expect(isSpokenText('Está en https://rinari.ai')).toBe(false)
-    expect(isSpokenText('x'.repeat(321))).toBe(false)
+    expect(isSpokenText('x'.repeat(500))).toBe(true)
+    expect(isSpokenText('x'.repeat(501))).toBe(false)
+    // Up to three paragraphs (real use: her greeting of three short paragraphs).
+    expect(isSpokenText('¡Hola, mi amor! 🎀\n\n¿Cómo te fue en la Daily? ¿Estás bien?\n\nSi viene calma, ¿revisamos la casa? 💕')).toBe(true)
+    expect(isSpokenText('Uno.\n\nDos.\n\nTres.\n\nCuatro.')).toBe(false)
     expect(isSpokenText('   ')).toBe(false)
   })
 
@@ -91,6 +95,16 @@ describe('spoken answers', () => {
     expect(line.textContent).toBe('Ya suena Again de YUI ahora')
     expect([...line.querySelectorAll('strong')].map((word) => word.textContent)).toEqual(['Again', 'de', 'YUI'])
     expect(line.querySelectorAll('.spoken-w')).toHaveLength(6)
+  })
+
+  it('keeps her paragraphs apart and lowers the letter of a long one', () => {
+    const { rerender } = render(<SpokenText text={'¡Hola! 🎀\n\n¿Cómo te fue?\nBien, espero.'} animate={false} />)
+    const line = screen.getByTestId('spoken-text')
+    expect(line.querySelectorAll('.spoken-paragraph')).toHaveLength(1)
+    expect(line.querySelectorAll('br')).toHaveLength(1)
+    expect(line.hasAttribute('data-long')).toBe(false)
+    rerender(<SpokenText text={'palabra '.repeat(45)} animate={false} />)
+    expect(screen.getByTestId('spoken-text').hasAttribute('data-long')).toBe(true)
   })
 
   it('animates only the words that arrive, never the ones already said', () => {

@@ -1,7 +1,11 @@
 import { useRef } from 'react'
 
 /** Lo más largo que se dice como subtítulo; lo demás se lee como siempre. */
-const SPOKEN_MAX = 320
+const SPOKEN_MAX = 500
+/** Desde aquí el subtítulo baja un poco la letra para no volverse un muro. */
+const SPOKEN_LONG = 320
+/** Hasta tres párrafos o líneas: dos cortes. */
+const SPOKEN_BREAKS = 2
 /** Una tanda de palabras nuevas tarda, como mucho, esto en aparecer entera. */
 const BATCH_MS = 900
 const STEP_MS = 45
@@ -31,14 +35,14 @@ export function spokenSegments(text: string): Segment[] {
 }
 
 /**
- * Una respuesta corta y sin más formato que negrita o cursiva (sin código,
- * listas, enlaces, tablas ni títulos): en la escena de Presencia se dice como
- * subtítulo, palabra a palabra.
+ * Una respuesta corta (hasta 500 caracteres y tres párrafos) y sin más formato
+ * que negrita o cursiva (sin código, listas, enlaces, tablas ni títulos): en
+ * la escena de Presencia se dice como subtítulo, palabra a palabra.
  */
 export function isSpokenText(text: string): boolean {
   const flat = text.trim()
   if (!flat || flat.length > SPOKEN_MAX) return false
-  if ((flat.match(/\n/g) ?? []).length > 2) return false
+  if ((flat.match(/\n+/g) ?? []).length > SPOKEN_BREAKS) return false
   const plain = spokenSegments(flat).map((segment) => segment.text).join('')
   return !/[`*_#>|[\]<]|https?:\/\/|^\s*(?:[-+]|\d+\.)\s/m.test(plain)
 }
@@ -65,9 +69,14 @@ export function SpokenText({ text, animate }: { text: string; animate: boolean }
   }
   let word = 0
   return (
-    <p className="spoken-text" data-testid="spoken-text">
+    <p className="spoken-text" data-testid="spoken-text" data-long={text.trim().length > SPOKEN_LONG || undefined}>
       {words.map(({ part, strong, em }, index) => {
-        if (/^\s+$/.test(part)) return part.includes('\n') ? <br key={index} /> : ' '
+        if (/^\s+$/.test(part)) {
+          // Un párrafo nuevo deja un respiro; un salto de línea, solo el salto.
+          const breaks = (part.match(/\n/g) ?? []).length
+          if (breaks >= 2) return <span key={index} className="spoken-paragraph" aria-hidden="true" />
+          return breaks === 1 ? <br key={index} /> : ' '
+        }
         const delay = delays.current[word++] ?? -1
         const shown = strong ? <strong>{part}</strong> : em ? <em>{part}</em> : part
         return delay < 0

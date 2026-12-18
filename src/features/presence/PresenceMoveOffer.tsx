@@ -10,6 +10,7 @@ import { markRecovered, recoveredFrom, usePresenceStore } from '../../stores/pre
 import { CONTINUE_CAPABILITY, movePresence, presenceMoving } from '../environments/continueElsewhere'
 import { copyWhen } from './presenceCopy'
 import { offerDirectUse } from './PresenceDirect'
+import { offerProviderKey } from '../environments/providerKey'
 
 const ASKED_KEY = 'rinari.presence.moveOffer.v1'
 
@@ -157,7 +158,7 @@ export default function PresenceMoveOffer() {
         })
         if (!confirmed) return
         const store = usePresenceStore.getState()
-        await movePresence(LOCAL_ENGINE, server.engine, lang, thisComputer)
+        await movePresence(LOCAL_ENGINE, server.engine, lang, thisComputer, (key) => offerProviderKey(key, server.engine, ask, t, thisComputer))
         store.setEngine(server.engine)
         await store.load(presenceEngines())
         toast.success(t('presence.home.moved', { name }))

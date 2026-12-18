@@ -22,6 +22,8 @@ import { platform } from '../../platform'
 import { LOCAL_ENGINE, rememberSessionEngine } from '../../platform/environments'
 import { engineApi, type ContinueCheck, type ImportCheck, type SessionSummary } from '../../services/engine'
 import { environmentLabel, environmentOf, type EnvironmentView } from '../../stores/environments'
+import type { MissingConnection } from '../library/library'
+import { missingProviderKey } from './providerKey'
 
 export const CONTINUE_CAPABILITY = 'session_continue_v1'
 
@@ -99,13 +101,16 @@ export function engineOfLink(environments: EnvironmentView[], link: ContinuedLin
 export interface ContinuePlan {
   check: ContinueCheck
   there: ImportCheck
+  /** Su modelo se conserva allí pero sin clave: se copia antes de seguir. */
+  key?: MissingConnection | null
 }
 
 /** La comprobación previa en los dos lados; no crea nada. */
-export async function planContinue(sessionId: string, target: string): Promise<ContinuePlan> {
+export async function planContinue(sessionId: string, target: string, thisComputer = ''): Promise<ContinuePlan> {
   const { check } = await engineApi.sessionExportCheck(sessionId)
   const there = await engineApi.sessionImportCheck(target, { project: check.project, model: check.model })
-  return { check, there }
+  const key = there.model.kept ? await missingProviderKey(check.model?.library_key, target, thisComputer).catch(() => null) : null
+  return { check, there, key }
 }
 
 /** Copia la conversación en `target` y devuelve la nueva; la de origen no cambia todavía. */
@@ -130,7 +135,13 @@ export async function continueIn(sessionId: string, target: string, thisComputer
  * Mueve la Presencia de `from` a `to` (D22). Si algo falla antes de soltarla,
  * sigue donde estaba; repetir no duplica (el destino reconoce el paquete).
  */
-export async function movePresence(from: string, to: string, language: Language, thisComputer: string): Promise<SessionSummary> {
+export async function movePresence(
+  from: string,
+  to: string,
+  language: Language,
+  thisComputer: string,
+  beforeAdopt?: (libraryKey: string | null) => Promise<void>,
+): Promise<SessionSummary> {
   presenceMoving.current = true
   try {
     const { presence } = await engineApi.presenceGet(from)
@@ -138,6 +149,11 @@ export async function movePresence(from: string, to: string, language: Language,
     if (!sessionId) throw new Error('presence-missing')
     rememberSessionEngine(sessionId, from)
     const made = await copyTo(sessionId, to)
+    if (beforeAdopt) {
+      // Antes de que empiece allí (su primer turno corre al adoptarla): la clave de su modelo.
+      const { check } = await engineApi.sessionExportCheck(sessionId).catch(() => ({ check: null }))
+      await beforeAdopt(check?.model?.library_key ?? null)
+    }
     const adopted = await engineApi.presenceAdopt(to, made.id, language)
     await engineApi.presenceRelease(from, language)
     // La que se quedó, ya un chat, dice dónde siguió.

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowRightLeft, CircleAlert, Laptop, LoaderCircle, PackageCheck, Server } from 'lucide-react'
+import { ArrowRightLeft, CircleAlert, Copy, Laptop, LoaderCircle, PackageCheck, Server } from 'lucide-react'
 import { toast } from 'sonner'
 import { create } from 'zustand'
 
@@ -10,7 +10,9 @@ import { platform } from '../../platform'
 import { commandMessage, type SessionSummary } from '../../services/engine'
 import { environmentLabel, useEnvironments } from '../../stores/environments'
 import type { EnginesView } from '../../../electron/shared/contracts'
+import { copyErrorText } from '../library/library'
 import { continueIn, continueTargets, packageTooBig, planContinue, uploadLimitFor, type ContinuePlan } from './continueElsewhere'
+import { copyProviderKey } from './providerKey'
 
 interface ContinueElsewhereState {
   target: { sessionId: string; engine: string } | null
@@ -48,6 +50,7 @@ export default function ContinueElsewhereDialog({ onOpened }: { onOpened: (sessi
   const [failed, setFailed] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [pool, setPool] = useState<EnginesView | null>(null)
+  const [copying, setCopying] = useState(false)
 
   useEffect(() => {
     if (!target) return
@@ -69,7 +72,7 @@ export default function ContinueElsewhereDialog({ onOpened }: { onOpened: (sessi
     let live = true
     setChecking(true)
     setFailed(null)
-    planContinue(target.sessionId, destination)
+    planContinue(target.sessionId, destination, thisComputer)
       .then((next) => { if (live) setPlan(next) })
       .catch((error) => { if (live) { setPlan(null); setFailed(commandMessage(error)) } })
       .finally(() => { if (live) setChecking(false) })
@@ -97,6 +100,22 @@ export default function ContinueElsewhereDialog({ onOpened }: { onOpened: (sessi
           ? t('continue.tooBig', { size: size(check.package_bytes ?? 0), limit: size(limit) })
           : null
     : null
+
+  // Su modelo sigue allí pero sin clave: se copia sellada antes de seguir (E7c).
+  const key = plan?.key ?? null
+  const copyKey = async () => {
+    if (!key) return
+    setCopying(true)
+    try {
+      await copyProviderKey(key)
+      toast.success(t('library.connect.copied', { name: key.name, where: key.where }))
+      setPlan((current) => (current ? { ...current, key: null } : current))
+    } catch (error) {
+      toast.error(copyErrorText(t, error))
+    } finally {
+      setCopying(false)
+    }
+  }
 
   const run = async () => {
     if (!target || !destination || !plan || stopped) return
@@ -200,6 +219,18 @@ export default function ContinueElsewhereDialog({ onOpened }: { onOpened: (sessi
                           : t('continue.modelOther', { model: check.model?.model ?? t('continue.itsModel'), other: there.model.model })}
                   </span>
                 </p>
+                {key && (
+                  <div className="continue-elsewhere-note" data-tone="warning" data-testid="continue-key">
+                    <CircleAlert size={14} aria-hidden="true" />
+                    <span>{t(key.sources[0] ? 'continue.keyMissing' : 'continue.keyType', { provider: key.name, where: key.where })}</span>
+                    {key.sources[0] && (
+                      <button type="button" className="btn btn-secondary btn-sm" disabled={copying} data-testid="continue-copy-key" onClick={() => void copyKey()}>
+                        {copying ? <LoaderCircle size={13} className="r-spin" aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+                        {t('library.connect.copy', { where: key.sources[0].where })}
+                      </button>
+                    )}
+                  </div>
+                )}
                 {stopped && (
                   <p className="continue-elsewhere-note" data-tone="danger" data-testid="continue-stopped">
                     <CircleAlert size={14} aria-hidden="true" /><span>{stopped}</span>

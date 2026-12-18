@@ -12,6 +12,7 @@ import { usePresenceStore } from '../../stores/presence'
 import ChatHeader from '../../components/app-shell/ChatHeader'
 import PresenceHome from '../presence/PresenceHome'
 import ContinueElsewhereDialog, { useContinueElsewhere } from './ContinueElsewhereDialog'
+import { offerProviderKey } from './providerKey'
 import { canContinue, continueIn, continueTargets, engineOfLink, movePresence, packageTooBig, uploadLimitFor } from './continueElsewhere'
 
 let restore: (() => void) | undefined
@@ -54,6 +55,23 @@ const check: ContinueCheck = {
   goal: { objective: 'Entregar el resumen', state: 'pursuing' },
   project: null,
   model: { type: 'openai', endpoint: 'https://api.example.test', account_hint: 'owner', provider: 'p', model: 'deepseek-4.1-flash', label: 'flash' },
+}
+
+const KEY = 'acct:openai|api.example.test|owner'
+const CAN_COPY = { ...CONTINUE, library_sync_v1: true, secret_copy_v1: true }
+
+/** Her provider is defined in both, connected only here (keys do not travel). */
+function keyOnlyHere() {
+  useEnvironments.setState({ environments: [{ ...pc, capabilities: CAN_COPY }, { ...server, capabilities: CAN_COPY }] })
+  vi.spyOn(engineApi, 'libraryView').mockImplementation(async (engine) => ({
+    version: 1,
+    environment: { id: `env_${engine}`, name: engine },
+    hub: null,
+    hubs: [],
+    items: [{ kind: 'provider', key: KEY, label: 'opencode-go', pending: [], connected: engine === 'local' }],
+    trash: [],
+    unreadable: [],
+  }) as never)
 }
 
 beforeEach(() => {
@@ -130,6 +148,37 @@ describe('continue in another environment (E6b)', () => {
     const moved = await movePresence('local', 'srv', 'es', 'Este equipo')
     expect(moved).toMatchObject({ id: 'ses_new', engine: 'srv' })
     expect(order).toEqual(['import', 'adopt:srv:ses_new:es', 'release:local', 'continued:ses_presence'])
+  })
+
+  it('moving her checks the key of her model there before she starts', async () => {
+    const order: string[] = []
+    vi.spyOn(engineApi, 'presenceGet').mockResolvedValue({ presence: { enabled: true, session: session('ses_presence', { lineage_kind: 'presence' }) } } as never)
+    vi.spyOn(engineApi, 'sessionExport').mockResolvedValue({ check, package: { export_id: 'exp_3', uri: 'artifact://ses_presence/exports/exp_3.zip', path: 'p', size: 1, sha256: 'x' } })
+    vi.spyOn(engineApi, 'sessionExportCheck').mockResolvedValue({ check: { ...check, presence: true, model: { ...check.model!, library_key: KEY } } })
+    vi.spyOn(engineApi, 'sessionImport').mockResolvedValue({ session: session('ses_new'), created: true, model: { kept: true }, project: null })
+    vi.spyOn(engineApi, 'presenceAdopt').mockImplementation(async (engine) => {
+      order.push(`adopt:${engine}`)
+      return { presence: { enabled: true, session: session('ses_new', { lineage_kind: 'presence' }) }, previous: null } as never
+    })
+    vi.spyOn(engineApi, 'presenceRelease').mockResolvedValue({ presence: { enabled: false, session: null }, released: null } as never)
+    vi.spyOn(engineApi, 'sessionContinued').mockResolvedValue({ session: session('ses_presence'), goal_paused: false })
+    await movePresence('local', 'srv', 'es', 'Este equipo', async (key) => { order.push(`key:${key}`) })
+    expect(order).toEqual([`key:${KEY}`, 'adopt:srv'])
+  })
+
+  it('offers to copy the key of her model when it is missing there, and copies it sealed', async () => {
+    keyOnlyHere()
+    const ask = vi.fn().mockResolvedValue(true)
+    const t = ((key: string, values?: Record<string, unknown>) => `${key}${values?.provider ? `:${values.provider}` : ''}`) as never
+    await offerProviderKey(KEY, 'srv', ask, t, 'Este equipo')
+    expect(ask).toHaveBeenCalledWith(expect.objectContaining({ title: 'continue.keyAskTitle:opencode-go' }))
+    expect((platform() as unknown as { secretCopies: unknown[] }).secretCopies).toEqual([{ from: 'local', to: 'srv', kind: 'provider', key: KEY }])
+    // Connected there, another provider, or no key to look for: nothing is asked.
+    ask.mockClear()
+    await offerProviderKey(KEY, 'local', ask, t, 'Este equipo')
+    await offerProviderKey('id:otro', 'srv', ask, t, 'Este equipo')
+    await offerProviderKey(null, 'srv', ask, t, 'Este equipo')
+    expect(ask).not.toHaveBeenCalled()
   })
 
   it('a retry after a failure between import and continued finishes without a second conversation', async () => {
@@ -214,6 +263,19 @@ describe('the dialog', () => {
     await userEvent.click(screen.getByTestId('continue-go'))
     await waitFor(() => expect(opened).toHaveBeenCalledWith(expect.objectContaining({ id: 'ses_srv', engine: 'srv' })))
     expect(useContinueElsewhere.getState().target).toBeNull()
+  })
+
+  it('its model is kept there but without its key: copied before it goes on', async () => {
+    keyOnlyHere()
+    vi.spyOn(engineApi, 'sessionExportCheck').mockResolvedValue({ check: { ...check, model: { ...check.model!, library_key: KEY } } })
+    vi.spyOn(engineApi, 'sessionImportCheck').mockResolvedValue({ project: null, model: { kept: true, provider: 'p', model: 'deepseek-4.1-flash' } })
+    render(<I18nProvider lang="es"><ContinueElsewhereDialog onOpened={vi.fn()} /></I18nProvider>)
+    useContinueElsewhere.getState().open('ses_pc', 'local')
+    const line = await screen.findByTestId('continue-key')
+    expect(line.textContent).toContain('falta la clave de opencode-go')
+    await userEvent.click(screen.getByTestId('continue-copy-key'))
+    await waitFor(() => expect(screen.queryByTestId('continue-key')).toBeNull())
+    expect((platform() as unknown as { secretCopies: unknown[] }).secretCopies).toEqual([{ from: 'local', to: 'srv', kind: 'provider', key: KEY }])
   })
 
   it('a running turn keeps it here and says why', async () => {

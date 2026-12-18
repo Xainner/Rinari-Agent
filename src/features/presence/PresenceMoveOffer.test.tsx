@@ -67,7 +67,7 @@ describe('offering to move her when a server connects (vivir en el servidor, pie
     mount()
     expect(await screen.findByText('¿Mudar a Rinari a Servidor?')).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Mudarla' }))
-    await waitFor(() => expect(moved).toHaveBeenCalledWith('local', 'srv', 'es', 'Este equipo'))
+    await waitFor(() => expect(moved).toHaveBeenCalledWith('local', 'srv', 'es', 'Este equipo', expect.any(Function)))
     await waitFor(() => expect(usePresenceStore.getState().engine).toBe('srv'))
     cleanup()
     usePresenceStore.setState({ engine: 'local', enabled: true })

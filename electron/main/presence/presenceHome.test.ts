@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { findPresenceHome, presenceOf, type PresenceSource } from './presenceHome'
+import { findPresenceHome, inboxSignalParams, presenceOf, type PresenceSource } from './presenceHome'
 
 const on = (sessionId: string, inboxes: unknown[] = []) => ({
   presence: { enabled: true, session: { id: sessionId }, messages: { inboxes } },
@@ -54,5 +54,33 @@ describe('findPresenceHome', () => {
     const silent: PresenceSource = { engine: 'srv-1', get: async () => Promise.reject(new Error('timeout')) }
     expect(await findPresenceHome([source('local', off), silent], 'local')).toBeNull()
     expect(await findPresenceHome([source('local', on('ses_here')), silent], 'local')).toMatchObject({ engine: 'local' })
+  })
+})
+
+describe('inboxSignalParams', () => {
+  const PC = { id: 'env_pc', name: 'PC de casa' }
+
+  it('with her here, the page is in her own browser: no computer is named', () => {
+    expect(inboxSignalParams({ engine: 'local', sessionId: 'ses_here' }, 'local', PC, 'inb_chat', 2, '(2) Chat', false)).toEqual({
+      inbox_id: 'inb_chat',
+      count: 2,
+      title: '(2) Chat',
+    })
+  })
+
+  it('with her on a server, it names this computer, as its server lists it', () => {
+    expect(inboxSignalParams({ engine: 'srv-1', sessionId: 'ses_server' }, 'local', PC, 'inb_chat', 0, 'Chat', true)).toEqual({
+      inbox_id: 'inb_chat',
+      count: 0,
+      title: 'Chat',
+      baseline: true,
+      environment: { id: 'env_pc', name: 'PC de casa' },
+    })
+  })
+
+  it('without this computer\'s identity yet, it says nothing it does not know', () => {
+    const params = inboxSignalParams({ engine: 'srv-1', sessionId: 'ses_server' }, 'local', null, 'inb_chat', 1, 'x'.repeat(400), false)
+    expect(params).not.toHaveProperty('environment')
+    expect((params.title as string).length).toBe(300)
   })
 })

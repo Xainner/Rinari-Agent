@@ -25,7 +25,9 @@ import {
   type TargetEntry,
 } from './browser/BrowserRegistry'
 import { InboxWatcher, type InboxHome, type WatchedPage } from './presence/inboxWatcher'
-import { findPresenceHome, type PresenceSource } from './presence/presenceHome'
+import { findPresenceHome, inboxSignalParams, type PresenceSource } from './presence/presenceHome'
+import { DirectConversations } from './presence/directUse'
+import { keptKind } from './browser/keptContext'
 import { hostContextView, nativeContextView, noNativeBrowser } from './browser/contextView'
 import { HiddenWake } from './browser/hiddenWake'
 import { isHostChannelEvent, isNavigableUrl } from './browser/operations'
@@ -304,13 +306,15 @@ let browserRegistry: BrowserRegistry | null = null
 async function prepareBrowserContext(sessionId: string): Promise<unknown> {
   if (keptForPresence(sessionId)) {
     // Presencia vive en otro entorno: el Engine de aquí no tiene su
-    // conversación, y su navegador de este equipo lo prepara el host solo.
+    // conversación. Su navegador de este equipo lo prepara el host solo, o es
+    // el de su uso directo de aquí.
     if (!browserRegistry) throw new Error('the browser is not ready')
-    const context = browserRegistry.ensureHostContext(sessionId, PRESENCE_PARTITION)
+    const context = browserRegistry.ensureHostContext(sessionId, PRESENCE_PARTITION, directConversations.directOf(sessionId))
     if (context.order.length === 0) {
       const target = browserRegistry.createTarget(context)
       await target.view.webContents.loadURL('about:blank')
       await browserRegistry.attach(target)
+      await publishTargetsOf(context)
     }
     return keptView(sessionId)
   }
@@ -340,19 +344,25 @@ async function prepareBrowserContext(sessionId: string): Promise<unknown> {
  * §11.2). Ni el Engine ni su broker saben de él (`hostOnly`).
  */
 function keptForPresence(sessionId: string): boolean {
-  if (browserRegistry?.contextForSession(sessionId)?.hostOnly) return true
+  if (keptKind(browserRegistry?.contextForSession(sessionId), sessionId)) return true
   const home = inboxWatcher.presenceEngine
   return home !== null && home !== LOCAL_ENGINE && inboxWatcher.presenceSessionId === sessionId
 }
 
-/** La vista de ese navegador, dicha por el host; `null` si esta conversación no tiene uno guardado aquí. */
-function keptView(sessionId: string): unknown | null {
+/**
+ * La vista de ese navegador para la conversación `sessionId`: la describe el
+ * host si solo lo guarda él, o el Engine de aquí si lo adoptó su uso directo
+ * (con el id de esa). `null` si esta conversación no tiene uno guardado aquí.
+ */
+async function keptView(sessionId: string): Promise<unknown | null> {
   const context = browserRegistry?.contextForSession(sessionId)
-  if (!context?.hostOnly) return null
-  return withTargetStates(
-    hostContextView(sessionId, browserRegistry!.describeTargets(context), context.activeTargetId),
-    browserRegistry!.targetStates(context),
-  )
+  const kind = keptKind(context, sessionId)
+  if (!context || !kind) return null
+  const view =
+    kind === 'host'
+      ? hostContextView(sessionId, browserRegistry!.describeTargets(context), context.activeTargetId)
+      : { ...((await engine.request('browser.context.get', { session_id: context.sessionId })) as object), session_id: sessionId }
+  return withTargetStates(view, browserRegistry!.targetStates(context))
 }
 
 /** Las pestañas de un contexto cambiaron: al Engine (que avisa a la UI) o, si es del host, a la UI directamente. */
@@ -370,7 +380,9 @@ function publishTargetsOf(context: ContextEntry): Promise<void> {
  */
 async function inboxContext(home: InboxHome): Promise<ContextEntry> {
   if (!browserRegistry) throw new Error('the browser is not ready')
-  if (home.engine !== LOCAL_ENGINE) return browserRegistry.ensureHostContext(home.sessionId, PRESENCE_PARTITION)
+  if (home.engine !== LOCAL_ENGINE) {
+    return browserRegistry.ensureHostContext(home.sessionId, PRESENCE_PARTITION, directConversations.directOf(home.sessionId))
+  }
   const existing = browserRegistry.contextForSession(home.sessionId)
   // Un navegador suyo que nació antes de saber cuál era su conversación
   // quedó en el perfil de los chats: se rehace en el suyo.
@@ -469,14 +481,18 @@ const inboxWatcher = new InboxWatcher({
       return
     }
     await publishTargetsOf(context)
+    // El de su uso directo de aquí sigue siendo de esa conversación; la suya
+    // de allí deja de verlo.
+    if (context.keptFor === home.sessionId && context.sessionId !== home.sessionId) {
+      browserRegistry.releaseKept(context)
+      send(PUSH.browserContextChanged, noNativeBrowser(home.sessionId))
+    }
   },
   signal: async (home, inboxId, count, title, baseline) => {
-    await engines.get(home.engine).request('presence.inbox.signal', {
-      inbox_id: inboxId,
-      count,
-      title: title.slice(0, 300),
-      ...(baseline ? { baseline: true } : {}),
-    })
+    // Viviendo ella en otro entorno, la página está en esta PC: se le dice cuál.
+    await engines
+      .get(home.engine)
+      .request('presence.inbox.signal', inboxSignalParams(home, LOCAL_ENGINE, localEnvironment, inboxId, count, title, baseline))
   },
   onError: (message, error) => diagnostics.log('warn', `${message}: ${error instanceof Error ? error.message : String(error)}`),
 })
@@ -577,6 +593,8 @@ async function refreshPcs(remoteId: string): Promise<void> {
  * «Entornos», E2): un comando o un archivo de una conversación va a su Engine.
  */
 const engineRoutes = new EngineRoutes()
+/** Las conversaciones de uso directo de este equipo y la de Presencia en un servidor de cada una. */
+const directConversations = new DirectConversations()
 
 function remoteError(error: unknown): unknown {
   if (error instanceof RemoteFileError || error instanceof RemoteSetupError) {
@@ -683,6 +701,7 @@ const engine = new EngineSupervisor({
     }
     hostLink?.engineEvent(event as unknown as Record<string, unknown>)
     engineRoutes.learnEvent(LOCAL_ENGINE, event)
+    directConversations.learnEvent(event)
     send(PUSH.engineEvent, { ...event, engine: LOCAL_ENGINE })
   },
   onStatus: (status: EngineStatus) => {
@@ -1012,14 +1031,21 @@ function registerAppScheme(root: string | null): void {
  * el nativo no necesita ninguno.
  */
 function publishBrowserContext(sessionId: string): void {
-  const kept = keptView(sessionId)
-  if (kept) {
-    send(PUSH.browserContextChanged, kept)
+  const context = browserRegistry?.contextForSession(sessionId)
+  if (keptKind(context, sessionId)) {
+    void keptView(sessionId)
+      .then((view) => view && send(PUSH.browserContextChanged, view))
+      .catch(() => undefined)
     return
   }
   void engine
     .request('browser.context.get', { session_id: sessionId })
-    .then((view) => send(PUSH.browserContextChanged, withHostState(sessionId, view)))
+    .then((view) => {
+      send(PUSH.browserContextChanged, withHostState(sessionId, view))
+      // El de un uso directo lo ve también la conversación de Presencia en el servidor.
+      const keptFor = context?.sessionId === sessionId ? context.keptFor : undefined
+      if (keptFor) send(PUSH.browserContextChanged, { ...(withHostState(sessionId, view) as object), session_id: keptFor })
+    })
     .catch(() => {
       // Un Engine que aún no responde no puede tumbar la UI.
     })
@@ -1151,7 +1177,7 @@ function browserServices(): HostServices['browser'] {
     // tiene navegador en este equipo: se dice así, no con su «Session not found».
     // El que este equipo guarda para Presencia en otro entorno lo describe el host.
     context: async (sessionId) =>
-      keptView(sessionId) ??
+      (await keptView(sessionId)) ??
       withHostState(sessionId, await nativeContextView(sessionId, () => engine.request('browser.context.get', { session_id: sessionId }))),
 
     prepare: async (sessionId) => withHostState(sessionId, await prepareContext(sessionId)),
@@ -1211,12 +1237,15 @@ function browserServices(): HostServices['browser'] {
     },
 
     setControl: (sessionId, owner, expectedRevision, automatic) => {
+      const context = browserRegistry?.contextForSession(sessionId)
       // En el que este equipo guarda para Presencia no hay agente: manda el dueño.
-      if (browserRegistry?.contextForSession(sessionId)?.hostOnly) {
+      if (context?.hostOnly) {
         return Promise.resolve({ control: 'user', control_state: 'user', control_revision: 0 })
       }
       if (!browserHost) throw new Error('the browser host is not ready')
-      return browserHost.setControl(sessionId, owner, expectedRevision, automatic)
+      // El que adoptó su uso directo lo arbitra el Engine de aquí, por esa conversación.
+      const engineSession = keptKind(context, sessionId) === 'direct' ? context!.sessionId : sessionId
+      return browserHost.setControl(engineSession, owner, expectedRevision, automatic)
     },
 
     // Navegación de la toolbar: es del usuario sobre su propia página, no una
@@ -1421,6 +1450,7 @@ function buildServices(): HostServices {
               : call.params
           const result = await target.request(call.method, engineParams)
           engineRoutes.learnResult(owner, result)
+          if (owner === LOCAL_ENGINE) directConversations.learnResult(result)
           diagnostics.commandDone(name, performance.now() - started)
           return result
         } catch (error) {
@@ -1958,9 +1988,13 @@ function openWindow(): void {
   browserRegistry = new BrowserRegistry({
     window: mainWindow,
     onPageNeedsFrame: () => hiddenWake.wake(),
-    // Las bandejas de Presencia, en su perfil (plan 0.4.6 §11.2).
+    // Las bandejas de Presencia, en su perfil (plan 0.4.6 §11.2), y lo que
+    // abre en esta PC cuando la usa desde un servidor (su uso directo).
     partitionFor: (sessionId) =>
-      sessionId === inboxWatcher.presenceSessionId ? PRESENCE_PARTITION : BROWSER_PARTITION,
+      sessionId === inboxWatcher.presenceSessionId || directConversations.sourceOf(sessionId) !== null
+        ? PRESENCE_PARTITION
+        : BROWSER_PARTITION,
+    keptBrowserFor: (sessionId) => directConversations.sourceOf(sessionId),
     onEvent: (event) =>
       browserHost?.notify(event.kind, event.contextId, event.targetId, event.detail),
     onInput: (context, entry, kind) => browserHost?.ownerInput(context, entry, kind),

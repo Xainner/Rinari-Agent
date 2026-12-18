@@ -28,6 +28,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs'
 import { isAbsolute, resolve, sep } from 'node:path'
 
+import { adoptKept, directToShare, keptToAdopt } from './keptContext'
 import { isNavigableUrl, safeDownloadName } from './operations'
 import type { OwnerInputKind } from './ownerActivity'
 import { openedTabPlacement, windowOpenDecision, type TargetState } from './tabs'
@@ -297,6 +298,13 @@ export interface ContextEntry {
    * siempre el usuario.
    */
   hostOnly?: boolean
+  /**
+   * La conversación de otro entorno que también lo ve (Presencia en un
+   * servidor), cuando es de su uso directo de aquí (`keptContext.ts`). El
+   * contexto es de `sessionId` y su Engine; esta es otra llave para
+   * encontrarlo.
+   */
+  keptFor?: string
 }
 
 export interface RegistryDeps {
@@ -327,6 +335,11 @@ export interface RegistryDeps {
   onPageNeedsFrame?: () => void
   /** El perfil de una sesión; sin esto, el compartido de los chats. */
   partitionFor?: (sessionId: string) => string
+  /**
+   * La conversación de Presencia en otro entorno para la que corre esta de uso
+   * directo de aquí, o `null`. Su navegador es el que este equipo le guarda.
+   */
+  keptBrowserFor?: (sessionId: string) => string | null
 }
 
 /**
@@ -414,6 +427,17 @@ export class BrowserRegistry {
       const existing = this.contexts.get(known)
       if (existing) return existing
     }
+    // El uso directo de una Presencia que vive en otro entorno: el navegador
+    // que este equipo le guarda (con sus bandejas) es el suyo.
+    const kept = keptToAdopt(this.deps.keptBrowserFor?.(sessionId) ?? null, (id) => this.contextForSession(id))
+    if (kept) {
+      adoptKept(kept, sessionId)
+      this.bySession.set(sessionId, kept.contextId)
+      // Como cualquier contexto nuevo de un Engine: el agente hasta que el
+      // dueño lo use (#46).
+      this.setControl(kept, 'agent')
+      return kept
+    }
 
     const contextId = randomUUID()
     const partition = profile ?? this.deps.partitionFor?.(sessionId) ?? BROWSER_PARTITION
@@ -459,13 +483,34 @@ export class BrowserRegistry {
    * El contexto que este equipo guarda para una conversación de otro entorno
    * (`hostOnly`), en `profile`. Uno que ya tuviera en otro perfil se rehace.
    */
-  ensureHostContext(sessionId: string, profile: string): ContextEntry {
+  ensureHostContext(sessionId: string, profile: string, directSessionId: string | null = null): ContextEntry {
     const existing = this.contextForSession(sessionId)
+    // Ya lo adoptó su uso directo de aquí: es ese.
+    if (existing && existing.keptFor === sessionId) return existing
+    if (!existing) {
+      // Su uso directo de aquí ya tiene navegador en su perfil: ese es el suyo.
+      const direct = directToShare(directSessionId, profile, (id) => this.contextForSession(id))
+      if (direct) {
+        direct.keptFor = sessionId
+        this.bySession.set(sessionId, direct.contextId)
+        return direct
+      }
+    }
     if (existing && existing.partition !== profile) this.disposeContext(existing.contextId)
     const context = this.ensureContext(sessionId, profile)
     context.hostOnly = true
     if (context.control !== 'user') this.setControl(context, 'user')
     return context
+  }
+
+  /**
+   * La conversación de otro entorno deja de ver el contexto de su uso directo
+   * (ella se fue de allí). El contexto sigue siendo de esa conversación.
+   */
+  releaseKept(context: ContextEntry): void {
+    if (!context.keptFor) return
+    if (this.bySession.get(context.keptFor) === context.contextId) this.bySession.delete(context.keptFor)
+    context.keptFor = undefined
   }
 
   context(contextId: string): ContextEntry | undefined {
@@ -1107,7 +1152,8 @@ export class BrowserRegistry {
     if (pending) clearTimeout(pending)
     this.pendingChanges.delete(contextId)
     this.contexts.delete(contextId)
-    this.bySession.delete(context.sessionId)
+    // Con todas sus llaves: la de su conversación y la de otro entorno que lo veía.
+    for (const [key, id] of [...this.bySession]) if (id === contextId) this.bySession.delete(key)
   }
 
   /**

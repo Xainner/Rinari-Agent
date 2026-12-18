@@ -129,7 +129,8 @@ export function assertSignInRelay(value: unknown): SignInRelayRequest {
   const engine = assertEngineId(raw.engine)
   if (engine === 'local') throw new ValidationError('this computer signs in on its own')
   if (typeof raw.name !== 'string' || !raw.name.trim() || !LIBRARY_KEY.test(raw.name)) throw new ValidationError('connector name is not valid')
-  return { engine, name: raw.name }
+  if (raw.kind !== undefined && raw.kind !== 'mcp' && raw.kind !== 'provider') throw new ValidationError('sign-in relay kind must be mcp or provider')
+  return raw.kind === 'provider' ? { engine, name: raw.name, kind: 'provider' } : { engine, name: raw.name }
 }
 
 /** `remote`: `null` (apagado) o el id de un servidor emparejado; `keepAwake`: booleano. */

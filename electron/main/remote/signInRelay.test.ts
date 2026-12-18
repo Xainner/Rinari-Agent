@@ -133,6 +133,81 @@ describe('SignInRelay', () => {
   })
 })
 
+describe('SignInRelay with a provider subscription', () => {
+  function providerEngine(port: number, capable = true) {
+    const calls: Array<[string, unknown]> = []
+    const fake: RelayEngine = {
+      status: () => ({ state: 'ready', capabilities: capable ? { provider_auth_relay_v1: true } : { oauth_relay_v1: true } }) as unknown as EngineStatus,
+      request: vi.fn(async (method: string, params?: unknown) => {
+        calls.push([method, params])
+        if (method === 'provider.auth.start') {
+          return {
+            operation_id: 'op-1',
+            provider_id: 'prov_1',
+            status: 'waiting',
+            authorization_url: 'https://auth.example.test/oauth/authorize?state=s1',
+            user_code: null,
+            expires_at: Date.now() / 1000 + 900,
+            detail: '',
+            redirect_uri: `http://localhost:${port}/auth/callback`,
+          }
+        }
+        if (method === 'provider.auth.callback') return { provider_id: 'prov_1', status: 200, text: 'Rinari is connected. You can close this tab.' }
+        return { provider_id: 'prov_1', status: 'cancelled' }
+      }),
+    }
+    return { fake, calls }
+  }
+
+  it('starts with relay on that Engine, listens here and hands the return over', async () => {
+    const port = await freePort()
+    const { fake, calls } = providerEngine(port)
+    const opened: string[] = []
+    const relay = new SignInRelay({ engine: () => fake, openExternal: async (url) => void opened.push(url) })
+    const start = await relay.start({ engine: 'srv', name: 'chatgpt', kind: 'provider' })
+    expect(calls[0]).toEqual(['provider.auth.start', { ref: 'chatgpt', method: 'browser', relay: true }])
+    expect(start).toMatchObject({ flow_id: 'op-1', authorize_url: 'https://auth.example.test/oauth/authorize?state=s1', browser_opened: true })
+    expect(typeof start.expires_at).toBe('string')
+    expect(opened).toEqual(['https://auth.example.test/oauth/authorize?state=s1'])
+
+    const response = await fetch(`http://127.0.0.1:${port}/auth/callback?code=abc&state=s1`)
+    expect(response.status).toBe(200)
+    expect(await response.text()).toContain('Rinari is connected.')
+    expect(calls[1]).toEqual(['provider.auth.callback', { ref: 'chatgpt', operation_id: 'op-1', query: { code: 'abc', state: 's1' } }])
+    await settle()
+    expect(relay.waiting()).toBe(0)
+  })
+
+  it('a connector and a provider of the same name do not share a sign-in', async () => {
+    const port = await freePort()
+    const { fake, calls } = providerEngine(port)
+    const relay = new SignInRelay({ engine: () => fake, openExternal: async () => undefined })
+    await relay.start({ engine: 'srv', name: 'chatgpt', kind: 'provider' })
+    // The connector's end does not stop the provider's sign-in.
+    relay.engineEvent('srv', { event: 'mcp.auth.finished', payload: { flow_id: 'op-1' } })
+    expect(relay.waiting()).toBe(1)
+    // Still waiting: nothing stops.
+    relay.engineEvent('srv', { event: 'provider.auth.updated', payload: { operation_id: 'op-1', status: 'waiting' } })
+    expect(relay.waiting()).toBe(1)
+    // Connected elsewhere (or cancelled, expired): the port here closes.
+    relay.engineEvent('srv', { event: 'provider.auth.updated', payload: { operation_id: 'op-1', status: 'connected' } })
+    expect(relay.waiting()).toBe(0)
+
+    await relay.start({ engine: 'srv', name: 'chatgpt', kind: 'provider' })
+    await relay.cancel({ engine: 'srv', name: 'chatgpt', kind: 'provider' })
+    expect(calls.at(-1)).toEqual(['provider.auth.cancel', { ref: 'chatgpt' }])
+    expect(relay.waiting()).toBe(0)
+  })
+
+  it('an Engine that cannot relay a provider sign-in is told to update', async () => {
+    const port = await freePort()
+    const { fake, calls } = providerEngine(port, false)
+    const relay = new SignInRelay({ engine: () => fake, openExternal: async () => undefined })
+    await expect(relay.start({ engine: 'srv', name: 'chatgpt', kind: 'provider' })).rejects.toMatchObject({ code: 'MCP_AUTH_FAILED' })
+    expect(calls).toEqual([])
+  })
+})
+
 describe('loopbackRedirect', () => {
   it('only takes a return to this computer', () => {
     expect(loopbackRedirect('http://127.0.0.1:5555/callback')).toEqual({ port: 5555, path: '/callback' })

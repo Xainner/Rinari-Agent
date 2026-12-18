@@ -1,6 +1,6 @@
 /**
- * Iniciar sesión en un conector de otro equipo con el navegador de este
- * (plan «Entornos», E7c, D31).
+ * Iniciar sesión en un conector o en la suscripción de un proveedor de otro
+ * equipo con el navegador de este (plan «Entornos», E7c, D31).
  *
  * El Engine de un servidor o de otra PC prepara el inicio de sesión
  * (`mcp.auth.start` sin abrir navegador): su `redirect_uri` apunta a un puerto
@@ -10,6 +10,10 @@
  * comprueba el estado y canjea el código con su verificador como si la vuelta
  * hubiera llegado a su propio puerto. La página que ve el navegador es la que
  * él contesta. El código y el estado no se guardan ni se registran aquí.
+ *
+ * Con un proveedor (ChatGPT por suscripción) es lo mismo con sus métodos:
+ * `provider.auth.start {relay: true}`, `provider.auth.callback` y
+ * `provider.auth.cancel`.
  */
 
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -17,6 +21,7 @@ import type { SignInRelayRequest, SignInRelayStart } from '../../shared/contract
 import { EngineCommandError, type EngineStatus } from '../engine/EngineSupervisor'
 
 export const SIGN_IN_RELAY_CAPABILITY = 'oauth_relay_v1'
+export const PROVIDER_RELAY_CAPABILITY = 'provider_auth_relay_v1'
 
 const DEFAULT_WAIT_MS = 5 * 60_000
 const MIN_WAIT_MS = 30_000
@@ -47,6 +52,7 @@ export interface SignInRelayOptions {
 interface Flow {
   engine: string
   name: string
+  kind: 'mcp' | 'provider'
   flowId: string
   path: string
   listening: Listening
@@ -109,7 +115,40 @@ export function listenLoopback(port: number, handler: RelayHandler): Promise<Lis
 }
 
 function keyOf(request: SignInRelayRequest): string {
-  return `${request.engine}\u0000${request.name}`
+  return `${request.engine}\u0000${request.kind ?? 'mcp'}\u0000${request.name}`
+}
+
+/** Los métodos de ese Engine para cada clase de inicio de sesión. */
+const METHODS = {
+  mcp: {
+    capability: SIGN_IN_RELAY_CAPABILITY,
+    start: (name: string) => ['mcp.auth.start', { name, open_browser: false }] as const,
+    cancel: (name: string) => ['mcp.auth.cancel', { name }] as const,
+    callback: (name: string, flowId: string, query: Record<string, string>) => ['mcp.auth.callback', { name, flow_id: flowId, query }] as const,
+  },
+  provider: {
+    capability: PROVIDER_RELAY_CAPABILITY,
+    start: (name: string) => ['provider.auth.start', { ref: name, method: 'browser', relay: true }] as const,
+    cancel: (name: string) => ['provider.auth.cancel', { ref: name }] as const,
+    callback: (name: string, flowId: string, query: Record<string, string>) => ['provider.auth.callback', { ref: name, operation_id: flowId, query }] as const,
+  },
+}
+
+/** Un método de ese Engine con sus parámetros. */
+function send(engine: RelayEngine, call: readonly [string, unknown]): Promise<unknown> {
+  return engine.request(call[0], call[1])
+}
+
+/** Lo que contestó el inicio de un proveedor, con los nombres del de un conector. */
+function providerStart(view: Record<string, unknown> | null): Partial<SignInRelayStart> | null {
+  if (!view || view.status !== 'waiting') return null
+  const seconds = typeof view.expires_at === 'number' ? view.expires_at : null
+  return {
+    flow_id: typeof view.operation_id === 'string' ? view.operation_id : undefined,
+    authorize_url: typeof view.authorization_url === 'string' ? view.authorization_url : undefined,
+    redirect_uri: typeof view.redirect_uri === 'string' ? view.redirect_uri : undefined,
+    ...(seconds !== null ? { expires_at: new Date(seconds * 1000).toISOString() } : {}),
+  }
 }
 
 export class SignInRelay {
@@ -120,14 +159,17 @@ export class SignInRelay {
   async start(request: SignInRelayRequest): Promise<SignInRelayStart> {
     const key = keyOf(request)
     this.stop(key)
+    const kind = request.kind ?? 'mcp'
+    const methods = METHODS[kind]
     const engine = this.options.engine(request.engine)
-    if (engine.status().capabilities?.[SIGN_IN_RELAY_CAPABILITY] !== true) {
+    if (engine.status().capabilities?.[methods.capability] !== true) {
       throw failure('OAUTH_RELAY_UNSUPPORTED', 'relay_unsupported', 'Update Rinari in that environment to sign in from here')
     }
-    const start = (await engine.request('mcp.auth.start', { name: request.name, open_browser: false })) as Partial<SignInRelayStart> | null
+    const answered = (await send(engine, methods.start(request.name))) as Record<string, unknown> | null
+    const start = kind === 'provider' ? providerStart(answered) : (answered as Partial<SignInRelayStart> | null)
     const redirect = loopbackRedirect(start?.redirect_uri)
     if (!start || typeof start.flow_id !== 'string' || typeof start.authorize_url !== 'string' || !redirect) {
-      await engine.request('mcp.auth.cancel', { name: request.name }).catch(() => undefined)
+      await send(engine, methods.cancel(request.name)).catch(() => undefined)
       throw failure('OAUTH_RELAY_UNSUPPORTED', 'relay_unsupported', 'That environment did not prepare a sign-in this computer can finish')
     }
     const flowId = start.flow_id
@@ -137,13 +179,13 @@ export class SignInRelay {
         void this.answer(key, incoming, response)
       })
     } catch (error) {
-      await engine.request('mcp.auth.cancel', { name: request.name }).catch(() => undefined)
+      await send(engine, methods.cancel(request.name)).catch(() => undefined)
       this.options.log?.('warn', `sign-in relay: port ${redirect.port} is busy here (${error instanceof Error ? error.message : String(error)})`)
       throw failure('OAUTH_PORT_IN_USE', 'relay_port_busy', 'The port the sign-in returns to is busy on this computer')
     }
     const timer = setTimeout(() => this.stop(key), this.waitMs(start.expires_at))
     timer.unref?.()
-    this.flows.set(key, { engine: request.engine, name: request.name, flowId, path: redirect.path, listening, timer })
+    this.flows.set(key, { engine: request.engine, name: request.name, kind, flowId, path: redirect.path, listening, timer })
     let opened = false
     try {
       await this.options.openExternal(start.authorize_url)
@@ -166,15 +208,26 @@ export class SignInRelay {
   async cancel(request: SignInRelayRequest): Promise<void> {
     const had = this.stop(keyOf(request))
     if (!had) return
-    await this.options.engine(request.engine).request('mcp.auth.cancel', { name: request.name }).catch(() => undefined)
+    await send(this.options.engine(request.engine), METHODS[request.kind ?? 'mcp'].cancel(request.name)).catch(() => undefined)
   }
 
   /** Un evento de un Engine del grupo: el final de un inicio de sesión cierra su escucha. */
   engineEvent(engine: string, event: unknown): void {
-    const frame = event as { event?: unknown; payload?: { flow_id?: unknown } } | null
-    if (frame?.event !== 'mcp.auth.finished') return
+    const frame = event as { event?: unknown; payload?: { flow_id?: unknown; operation_id?: unknown; status?: unknown } } | null
+    let kind: Flow['kind']
+    let flowId: unknown
+    if (frame?.event === 'mcp.auth.finished') {
+      kind = 'mcp'
+      flowId = frame.payload?.flow_id
+    } else if (frame?.event === 'provider.auth.updated' && frame.payload?.status !== 'waiting') {
+      // Conectado, cancelado, vencido o con error: ya nadie vuelve a ese puerto.
+      kind = 'provider'
+      flowId = frame.payload?.operation_id
+    } else {
+      return
+    }
     for (const [key, flow] of [...this.flows]) {
-      if (flow.engine === engine && flow.flowId === frame.payload?.flow_id) this.stop(key)
+      if (flow.engine === engine && flow.kind === kind && flow.flowId === flowId) this.stop(key)
     }
   }
 
@@ -237,11 +290,7 @@ export class SignInRelay {
     let status = 502
     let text = 'Rinari could not reach that computer to finish the sign-in. Return to Rinari.'
     try {
-      const result = (await this.options.engine(flow.engine).request('mcp.auth.callback', {
-        name: flow.name,
-        flow_id: flow.flowId,
-        query,
-      })) as { status?: unknown; text?: unknown } | null
+      const result = (await send(this.options.engine(flow.engine), METHODS[flow.kind].callback(flow.name, flow.flowId, query))) as { status?: unknown; text?: unknown } | null
       if (typeof result?.status === 'number' && result.status >= 100 && result.status < 600) status = result.status
       if (typeof result?.text === 'string' && result.text) text = result.text
     } catch (error) {

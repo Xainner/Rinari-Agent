@@ -49,6 +49,12 @@ export interface EnvironmentIdentity {
    * Gateway (plan «Entornos», D1): dos máquinas con el mismo id se distinguen por ella.
    */
   public_key?: string | null
+  /**
+   * El dueño deja que Presencia, viviendo en un servidor, use este equipo
+   * directamente (`environment_direct_v1`). Viaja en el registro ante el
+   * Gateway: sin él, cada reconexión lo olvidaba hasta volver a tocar el interruptor.
+   */
+  direct?: boolean
 }
 
 export interface EngineError {
@@ -133,6 +139,7 @@ function toEnvironment(value: unknown): EnvironmentIdentity | null {
   if (!raw || typeof raw.id !== 'string' || !raw.id || typeof raw.name !== 'string') return null
   const identity: EnvironmentIdentity = { id: raw.id, name: raw.name, name_set: raw.name_set === true }
   if (typeof raw.public_key === 'string' && raw.public_key) identity.public_key = raw.public_key
+  if (raw.direct === true) identity.direct = true
   return identity
 }
 

@@ -41,6 +41,15 @@ describe('handshake', () => {
     expect(old.ok && old.hello.environment).toEqual({ id: 'env-1', name: 'PC', name_set: false })
   })
 
+  it('conserva que el dueño deja usar este equipo directamente: viaja al registrarse fuera', () => {
+    const on = parseHello(helloValue({ environment: { id: 'env-1', name: 'PC', direct: true } }))
+    expect(on.ok && on.hello.environment).toEqual({ id: 'env-1', name: 'PC', name_set: false, direct: true })
+    const off = parseHello(helloValue({ environment: { id: 'env-1', name: 'PC', direct: false } }))
+    expect(off.ok && off.hello.environment).toEqual({ id: 'env-1', name: 'PC', name_set: false })
+    const loose = parseHello(helloValue({ environment: { id: 'env-1', name: 'PC', direct: 'yes' } }))
+    expect(loose.ok && loose.hello.environment).toEqual({ id: 'env-1', name: 'PC', name_set: false })
+  })
+
   it('rechaza otro protocolo', () => {
     const parsed = parseHello(helloValue({ protocol: 'otro-engine' }))
     expect(parsed.ok).toBe(false)

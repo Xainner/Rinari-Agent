@@ -6,6 +6,7 @@ import type { BrowserView as BrowserFrame } from '../../types/protocol.generated
 import { browserShortcut, type NativeBrowserContext, type NativeBrowserTarget } from '../../platform/contract'
 import { livesHere } from '../../platform/environments'
 import { CHAT_KEY, rememberable, useBrowserPrefs } from '../../stores/browserPrefs'
+import { usePresenceStore } from '../../stores/presence'
 
 import BrowserHome from './BrowserHome'
 import { PAGE_WIDTHS, usePageSizeStore } from './pageSize'
@@ -57,6 +58,10 @@ export interface BrowserSurfaceProps {
  * entorno (un servidor) no lo tiene: se ve lo que su Engine dice de su
  * navegador (`browser.view.get`, enrutado allí), y al de aquí no se le
  * pregunta. Antes se le preguntaba y su «Session not found» salía encima.
+ * La excepción es Presencia: este equipo le guarda un navegador para sus
+ * bandejas de página (plan 0.4.6 §11.2), donde el dueño entra a ellas. Por la
+ * suya sí se pregunta al host; si no le guarda ninguno, dice que no y se ve el
+ * de su Engine.
  *
  * Ocultar la superficie no cierra nada: retira la presentación y ya.
  */
@@ -93,16 +98,19 @@ export default function BrowserSurface({
   const togglePin = useBrowserPrefs((state) => state.togglePin)
   const pinnedUrls = useBrowserPrefs((state) => state.pinned[projectKey])
   const here = livesHere(sessionId)
+  const presenceId = usePresenceStore((state) => state.sessionId)
+  // Presencia vive en otro entorno: el de sus bandejas lo guarda este equipo.
+  const keptHere = !here && sessionId === presenceId
   // La página de inicio (#46) se ve en lugar de «Preparando…» y de una
   // página en blanco: mientras está, la vista nativa no se presenta.
   const native = useNativeBrowser(sessionId, {
     shown,
     overlayDepth,
     presentWhen: (view) => !showsHome(view),
-    enabled: here,
+    enabled: here || keptHere,
   })
   // Lo que el hook recuerde de otra conversación de este equipo no es de esta.
-  const context = here ? native.context : null
+  const context = here || keptHere ? native.context : null
 
   const useNative = Boolean(context?.supported && context.backend === 'electron-native')
   const connected = useNative
@@ -124,7 +132,9 @@ export default function BrowserSurface({
     ? (nativeTargets.find((page) => page.active)?.url ?? '')
     : (frame?.url ?? '')
 
-  const problem = error || (here ? native.error : '')
+  // Lo que falla en un lado no sale encima del navegador del otro: con el que
+  // este equipo guarda para Presencia a la vista, solo cuenta el de aquí.
+  const problem = keptHere ? (useNative ? native.error : error) : error || (here ? native.error : '')
   const home = useNative && showsHome(context)
   // Ctrl+L: desde la página lo avisa main; desde la barra, este panel.
   const [focusHere, setFocusHere] = useState(0)
@@ -258,6 +268,8 @@ export default function BrowserSurface({
 
       {/* La vista con capturas avisa de que no se puede usar aquí; el navegador nativo no necesita nota. */}
       {!useNative && <footer className="browser-footer">{t('browser.fallbackNote')}</footer>}
+      {/* Salvo el que este equipo guarda para Presencia: no es el de su Engine. */}
+      {useNative && keptHere && <footer className="browser-footer" data-testid="browser-kept-note">{t('browser.keptForPresence')}</footer>}
     </section>
   )
 }

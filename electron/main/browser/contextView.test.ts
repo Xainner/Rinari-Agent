@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { EngineCommandError } from '../engine/EngineSupervisor'
-import { nativeContextView, noNativeBrowser } from './contextView'
+import { hostContextView, nativeContextView, noNativeBrowser } from './contextView'
 
 describe('nativeContextView', () => {
   it('devuelve lo que dice el Engine de este equipo', async () => {
@@ -23,5 +23,24 @@ describe('nativeContextView', () => {
       throw new EngineCommandError('ENGINE_DOWN', 'engine is not running')
     }
     await expect(nativeContextView('ses-here', ask)).rejects.toMatchObject({ code: 'ENGINE_DOWN' })
+  })
+})
+
+describe('hostContextView', () => {
+  it('el navegador que este equipo guarda para Presencia en un servidor es nativo, está listo y lo maneja el dueño', () => {
+    const tab = { target_id: 't1', url: 'https://chat.example.com/', title: '(2) Chat', active: true }
+    expect(hostContextView('ses-server', [tab], 't1')).toEqual({
+      session_id: 'ses-server',
+      supported: true,
+      host_registered: true,
+      context_state: 'ready',
+      available: true,
+      backend: 'electron-native',
+      control: 'user',
+      control_state: 'user',
+      control_revision: 0,
+      active_target_id: 't1',
+      targets: [tab],
+    })
   })
 })

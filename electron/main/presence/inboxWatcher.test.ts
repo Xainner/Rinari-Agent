@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { InboxWatcher, unreadCount, type BrowserInbox, type InboxWatcherDeps, type WatchedPage } from './inboxWatcher'
+import { InboxWatcher, unreadCount, type BrowserInbox, type InboxHome, type InboxWatcherDeps, type WatchedPage } from './inboxWatcher'
 
 class FakePage implements WatchedPage {
   private listeners = new Set<(title: string) => void>()
@@ -39,30 +39,54 @@ class FakePage implements WatchedPage {
   }
 }
 
-function harness(initial: { inboxes: BrowserInbox[]; pages?: FakePage[]; enabled?: boolean }) {
-  const state = { enabled: initial.enabled ?? true, inboxes: initial.inboxes }
-  const pages = [...(initial.pages ?? [])]
-  const signals: Array<{ inboxId: string; count: number; baseline: boolean }> = []
-  const opened: string[] = []
+/** Presencia en este equipo y en un servidor: dos conversaciones distintas. */
+const HERE: InboxHome = { engine: 'local', sessionId: 'ses_presence' }
+const SERVER: InboxHome = { engine: 'srv-1', sessionId: 'ses_on_server' }
+
+const key = (home: InboxHome) => `${home.engine}/${home.sessionId}`
+
+function harness(initial: { inboxes: BrowserInbox[]; pages?: FakePage[]; enabled?: boolean; home?: InboxHome }) {
+  const state = { enabled: initial.enabled ?? true, inboxes: initial.inboxes, home: initial.home ?? HERE }
+  // Las pestañas de cada navegador de este equipo: el de su conversación aquí
+  // o el que guarda para ella cuando vive en un servidor.
+  const browsers = new Map<string, FakePage[]>([[key(state.home), [...(initial.pages ?? [])]]])
+  const tabsOf = (home: InboxHome) => {
+    const known = browsers.get(key(home))
+    if (known) return known
+    const made: FakePage[] = []
+    browsers.set(key(home), made)
+    return made
+  }
+  const signals: Array<{ engine: string; inboxId: string; count: number; baseline: boolean }> = []
+  const opened: Array<{ where: string; url: string }> = []
+  const closed: Array<{ where: string; targetIds: string[] }> = []
   const watched: string[] = []
+  const log: string[] = []
   let next = 1
   const deps: InboxWatcherDeps = {
-    presence: async () => (state.enabled ? { sessionId: 'ses_presence', inboxes: state.inboxes } : null),
-    pages: async () => pages.filter((page) => !page.gone),
-    open: async (_sessionId, url) => {
-      opened.push(url)
+    presence: async () => (state.enabled ? { ...state.home, inboxes: state.inboxes } : null),
+    pages: async (home) => tabsOf(home).filter((page) => !page.gone),
+    open: async (home, url) => {
+      opened.push({ where: key(home), url })
+      log.push(`open ${key(home)}`)
       const page = new FakePage(`t${next++}`, url, '')
-      pages.push(page)
+      tabsOf(home).push(page)
       return page
     },
-    watch: (_sessionId, page) => {
+    watch: (_home, page) => {
       watched.push(page.targetId)
     },
-    signal: async (inboxId, count, _title, baseline) => {
-      signals.push({ inboxId, count, baseline })
+    close: async (home, targetIds) => {
+      closed.push({ where: key(home), targetIds })
+      log.push(`close ${key(home)}`)
+      for (const page of tabsOf(home)) if (targetIds.includes(page.targetId)) page.gone = true
+    },
+    signal: async (home, inboxId, count, _title, baseline) => {
+      signals.push({ engine: home.engine, inboxId, count, baseline })
     },
   }
-  return { watcher: new InboxWatcher(deps), state, pages, signals, opened, watched }
+  const pages = tabsOf(state.home)
+  return { watcher: new InboxWatcher(deps), state, pages, tabsOf, signals, opened, closed, watched, log }
 }
 
 const CHAT: BrowserInbox = { id: 'inb_chat', name: 'Chat web', url: 'https://chat.example.com/' }
@@ -82,13 +106,14 @@ describe('InboxWatcher', () => {
   it('opens one tab per inbox and starts from what is already unread', async () => {
     const h = harness({ inboxes: [CHAT, MAIL] })
     await h.watcher.sync()
-    expect(h.opened).toEqual([CHAT.url, MAIL.url])
+    expect(h.opened.map((item) => item.url)).toEqual([CHAT.url, MAIL.url])
     expect(h.watched).toEqual(['t1', 't2'])
     expect(h.watcher.presenceSessionId).toBe('ses_presence')
+    expect(h.watcher.presenceEngine).toBe('local')
     // A fresh page has no counter: the mark is 0, and it is not news.
     expect(h.signals).toEqual([
-      { inboxId: 'inb_chat', count: 0, baseline: true },
-      { inboxId: 'inb_mail', count: 0, baseline: true },
+      { engine: 'local', inboxId: 'inb_chat', count: 0, baseline: true },
+      { engine: 'local', inboxId: 'inb_mail', count: 0, baseline: true },
     ])
   })
 
@@ -97,7 +122,7 @@ describe('InboxWatcher', () => {
     const h = harness({ inboxes: [CHAT], pages: [open] })
     await h.watcher.sync()
     expect(h.opened).toEqual([])
-    expect(h.signals).toEqual([{ inboxId: 'inb_chat', count: 2, baseline: true }])
+    expect(h.signals).toEqual([{ engine: 'local', inboxId: 'inb_chat', count: 2, baseline: true }])
   })
 
   it('reports each change of the counter, rises and falls alike', async () => {
@@ -110,9 +135,9 @@ describe('InboxWatcher', () => {
     page.setTitle('Chat web')
     await Promise.resolve()
     expect(h.signals.slice(1)).toEqual([
-      { inboxId: 'inb_chat', count: 1, baseline: false },
-      { inboxId: 'inb_chat', count: 4, baseline: false },
-      { inboxId: 'inb_chat', count: 0, baseline: false },
+      { engine: 'local', inboxId: 'inb_chat', count: 1, baseline: false },
+      { engine: 'local', inboxId: 'inb_chat', count: 4, baseline: false },
+      { engine: 'local', inboxId: 'inb_chat', count: 0, baseline: false },
     ])
   })
 
@@ -127,7 +152,9 @@ describe('InboxWatcher', () => {
     await h.watcher.sync()
     expect(h.watcher.watched()).toEqual([])
     expect(h.watcher.presenceSessionId).toBeNull()
+    expect(h.watcher.presenceEngine).toBeNull()
     expect(h.pages.every((page) => !page.gone)).toBe(true)
+    expect(h.closed).toEqual([])
   })
 
   it('opens the tab again when the owner closed it', async () => {
@@ -135,14 +162,14 @@ describe('InboxWatcher', () => {
     await h.watcher.sync()
     h.pages[0].gone = true
     await h.watcher.sync()
-    expect(h.opened).toEqual([CHAT.url, CHAT.url])
+    expect(h.opened.map((item) => item.url)).toEqual([CHAT.url, CHAT.url])
     expect(h.watcher.watched()).toEqual([{ inboxId: 'inb_chat', targetId: 't2', count: 0 }])
   })
 
   it('joins calls that arrive while it syncs', async () => {
     const h = harness({ inboxes: [CHAT] })
     await Promise.all([h.watcher.sync(), h.watcher.sync(), h.watcher.sync()])
-    expect(h.opened).toEqual([CHAT.url])
+    expect(h.opened.map((item) => item.url)).toEqual([CHAT.url])
   })
 
   it('skips an inbox whose address is not a web page', async () => {
@@ -150,5 +177,93 @@ describe('InboxWatcher', () => {
     await h.watcher.sync()
     expect(h.opened).toEqual([])
     expect(h.watcher.watched()).toEqual([])
+  })
+})
+
+describe('InboxWatcher with Presencia on a server', () => {
+  it('watches the pages on this computer and tells the Engine where she lives', async () => {
+    const h = harness({ inboxes: [CHAT], home: SERVER })
+    await h.watcher.sync()
+    // The tab lives in the browser this computer keeps for her, not in hers on the server.
+    expect(h.opened).toEqual([{ where: 'srv-1/ses_on_server', url: CHAT.url }])
+    expect(h.watcher.presenceSessionId).toBe('ses_on_server')
+    expect(h.watcher.presenceEngine).toBe('srv-1')
+    h.pages[0].setTitle('(3) Chat web')
+    await Promise.resolve()
+    expect(h.signals).toEqual([
+      { engine: 'srv-1', inboxId: 'inb_chat', count: 0, baseline: true },
+      { engine: 'srv-1', inboxId: 'inb_chat', count: 3, baseline: false },
+    ])
+  })
+
+  it('follows her when she moves to the server: the tabs here close before the new ones open', async () => {
+    const h = harness({ inboxes: [CHAT, MAIL] })
+    await h.watcher.sync()
+    const local = [...h.pages]
+    // movePresence: the server adopts her (on in both for a moment), then this computer releases her.
+    h.state.home = SERVER
+    await h.watcher.sync()
+    expect(h.closed).toEqual([{ where: 'local/ses_presence', targetIds: ['t1', 't2'] }])
+    expect(local.every((page) => page.gone)).toBe(true)
+    expect(h.log).toEqual(['open local/ses_presence', 'open local/ses_presence', 'close local/ses_presence', 'open srv-1/ses_on_server', 'open srv-1/ses_on_server'])
+    expect(h.watcher.watched().map((item) => item.targetId)).toEqual(['t3', 't4'])
+    // An old tab does not report any more; the new ones report to the server.
+    local[0].setTitle('(9) Chat web')
+    h.tabsOf(SERVER)[0].setTitle('(1) Chat web')
+    await Promise.resolve()
+    expect(h.signals.filter((signal) => !signal.baseline)).toEqual([{ engine: 'srv-1', inboxId: 'inb_chat', count: 1, baseline: false }])
+  })
+
+  it('follows her back home, also when she was off for a moment in between', async () => {
+    const h = harness({ inboxes: [CHAT], home: SERVER })
+    await h.watcher.sync()
+    h.state.enabled = false
+    await h.watcher.sync()
+    expect(h.closed).toEqual([])
+    h.state.enabled = true
+    h.state.home = { engine: 'local', sessionId: 'ses_back_here' }
+    await h.watcher.sync()
+    expect(h.closed).toEqual([{ where: 'srv-1/ses_on_server', targetIds: ['t1'] }])
+    expect(h.opened.at(-1)).toEqual({ where: 'local/ses_back_here', url: CHAT.url })
+    expect(h.signals.at(-1)).toEqual({ engine: 'local', inboxId: 'inb_chat', count: 0, baseline: true })
+  })
+
+  it('a server that stops answering and comes back keeps the same tabs', async () => {
+    const h = harness({ inboxes: [CHAT], home: SERVER })
+    await h.watcher.sync()
+    h.pages[0].setTitle('(2) Chat web')
+    // Unreachable: no Engine says she is on, so she is not watched meanwhile.
+    h.state.enabled = false
+    await h.watcher.sync()
+    expect(h.watcher.watched()).toEqual([])
+    h.state.enabled = true
+    await h.watcher.sync()
+    expect(h.closed).toEqual([])
+    expect(h.opened).toHaveLength(1)
+    // Back: what is unread now is its mark again, not news.
+    expect(h.signals.at(-1)).toEqual({ engine: 'srv-1', inboxId: 'inb_chat', count: 2, baseline: true })
+  })
+
+  it('this computer\'s Engine going away does not stop the pages kept for her on a server', async () => {
+    const h = harness({ inboxes: [CHAT], home: SERVER })
+    await h.watcher.sync()
+    h.watcher.engineLost('local')
+    expect(h.watcher.watched()).toHaveLength(1)
+    h.watcher.engineLost('srv-1')
+    expect(h.watcher.watched()).toEqual([])
+    expect(h.pages.every((page) => !page.gone)).toBe(true)
+  })
+
+  it('with her here, losing this computer\'s Engine stops watching until it is back', async () => {
+    const h = harness({ inboxes: [CHAT] })
+    await h.watcher.sync()
+    h.watcher.engineLost('srv-1')
+    expect(h.watcher.watched()).toHaveLength(1)
+    h.watcher.engineLost('local')
+    expect(h.watcher.watched()).toEqual([])
+    await h.watcher.sync()
+    expect(h.opened).toHaveLength(1)
+    expect(h.closed).toEqual([])
+    expect(h.watcher.watched()).toHaveLength(1)
   })
 })

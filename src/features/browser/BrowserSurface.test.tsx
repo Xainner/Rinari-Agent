@@ -14,6 +14,7 @@ import { setPlatformForTests } from '../../platform'
 import { createTestBridge, type TestBridge } from '../../platform/testBridge'
 import type { NativeBrowserContext } from '../../platform/contract'
 import { rememberSessionEngine, resetEnvironmentsForTests } from '../../platform/environments'
+import { usePresenceStore } from '../../stores/presence'
 
 import BrowserSurface from './BrowserSurface'
 
@@ -422,7 +423,10 @@ describe('tamaño de la página (#44b)', () => {
 // de allí. El navegador nativo es de este equipo y su Engine no la conoce:
 // preguntarle daba «Session not found: <id>» encima del panel.
 describe('una conversación de otro entorno', () => {
-  afterEach(() => resetEnvironmentsForTests())
+  afterEach(() => {
+    resetEnvironmentsForTests()
+    usePresenceStore.setState({ sessionId: null })
+  })
 
   it('no le pregunta al navegador de este equipo y no enseña su error', async () => {
     rememberSessionEngine('ses-server', 'srv-1')
@@ -449,5 +453,42 @@ describe('una conversación de otro entorno', () => {
     paint()
     await waitFor(() => expect(screen.getByTestId('browser-view-slot').getAttribute('data-mode')).toBe('native'))
     expect(bridge.browserCalls.some((call) => call.kind === 'attachSlot')).toBe(true)
+  })
+
+  // Las bandejas de Presencia en un servidor (plan 0.4.6 §11.2): «Iniciar
+  // sesión» abre este panel, y el navegador donde se entra es el que este
+  // equipo le guarda, no el de su servidor.
+  it('la de Presencia en un servidor enseña el navegador que este equipo le guarda, y lo dice', async () => {
+    rememberSessionEngine('ses-server', 'srv-1')
+    usePresenceStore.setState({ sessionId: 'ses-server' })
+    // Lo que describe main de ese navegador (`hostContextView`): listo y del dueño.
+    bridge.browserContext = nativeContext({
+      session_id: 'ses-server',
+      control: 'user',
+      control_state: 'user',
+      control_revision: 0,
+      targets: [{ target_id: 't1', url: 'https://chat.example.com/', title: 'Chat', active: true }],
+    })
+    // El visor del servidor puede fallar a la vez: no es de este navegador.
+    paint({ sessionId: 'ses-server', frame: { state: 'disconnected', session_id: 'ses-server' } as never, error: 'server view failed' })
+    await waitFor(() => expect(screen.getByTestId('browser-view-slot').getAttribute('data-mode')).toBe('native'))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(bridge.browserCalls.some((call) => call.kind === 'attachSlot')).toBe(true)
+    expect(screen.getByTestId('browser-kept-note').textContent).toBe(
+      'Navegador de esta PC. Rinari vive en otro entorno, y sus bandejas se abren y se vigilan aquí.',
+    )
+    expect(screen.queryByText('Vista previa con capturas de la página de Rinari. Para interactuar tú, ábrela fuera.')).toBeNull()
+  })
+
+  it('sin uno guardado aquí, la de Presencia en un servidor sigue con el de su Engine y sin avisos de este equipo', async () => {
+    rememberSessionEngine('ses-server', 'srv-1')
+    usePresenceStore.setState({ sessionId: 'ses-server' })
+    // main: este equipo no le guarda navegador (`noNativeBrowser`).
+    bridge.browserContext = null
+    paint({ sessionId: 'ses-server', frame: { state: 'disconnected', session_id: 'ses-server' } as never })
+    await waitFor(() => expect(screen.getByTestId('browser-view-slot').getAttribute('data-mode')).toBe('fallback'))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByTestId('browser-kept-note')).toBeNull()
   })
 })

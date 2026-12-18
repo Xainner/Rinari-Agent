@@ -290,6 +290,13 @@ export interface ContextEntry {
   viewportWidth?: number | null
   /** El cursor del agente, una vista aparte encima de la página (plan 0.4.0 #46). */
   cursor?: { raise(): void; hide(): void; dispose(): void } | null
+  /**
+   * Lo guarda este equipo para una conversación que su Engine no tiene: las
+   * bandejas de Presencia cuando vive en otro entorno (plan 0.4.6 §11.2). Ni
+   * el Engine ni su broker saben de él, no hay agente que lo use aquí y manda
+   * siempre el usuario.
+   */
+  hostOnly?: boolean
 }
 
 export interface RegistryDeps {
@@ -401,7 +408,7 @@ export class BrowserRegistry {
   }
 
   /** Crea el contexto de una sesión, o devuelve el que ya tenga. */
-  ensureContext(sessionId: string): ContextEntry {
+  ensureContext(sessionId: string, profile?: string): ContextEntry {
     const known = this.bySession.get(sessionId)
     if (known) {
       const existing = this.contexts.get(known)
@@ -409,7 +416,7 @@ export class BrowserRegistry {
     }
 
     const contextId = randomUUID()
-    const partition = this.deps.partitionFor?.(sessionId) ?? BROWSER_PARTITION
+    const partition = profile ?? this.deps.partitionFor?.(sessionId) ?? BROWSER_PARTITION
     const container = new View()
     // En el suelo, no a cero: ver `LAYOUT_FLOOR`. Un contexto que se usa antes
     // de que el usuario abra el panel tiene que maquetar igual.
@@ -446,6 +453,19 @@ export class BrowserRegistry {
     // (`docs/architecture/browser-native.md`), así que mientras tanto la
     // barrera es explícita y no un estado de reposo.
     return entry
+  }
+
+  /**
+   * El contexto que este equipo guarda para una conversación de otro entorno
+   * (`hostOnly`), en `profile`. Uno que ya tuviera en otro perfil se rehace.
+   */
+  ensureHostContext(sessionId: string, profile: string): ContextEntry {
+    const existing = this.contextForSession(sessionId)
+    if (existing && existing.partition !== profile) this.disposeContext(existing.contextId)
+    const context = this.ensureContext(sessionId, profile)
+    context.hostOnly = true
+    if (context.control !== 'user') this.setControl(context, 'user')
+    return context
   }
 
   context(contextId: string): ContextEntry | undefined {
@@ -1204,6 +1224,8 @@ export class BrowserRegistry {
   resetForEngineLoss(): { manualControlRevoked: boolean } {
     let manualControlRevoked = false
     for (const context of this.contexts.values()) {
+      // El que este equipo guarda sin Engine no era de esa instancia.
+      if (context.hostOnly) continue
       manualControlRevoked ||= context.control === 'user'
       // Un permiso manual pertenecía a la instancia que desapareció. La
       // nueva empieza en agent y no puede heredar una superficie remota aún

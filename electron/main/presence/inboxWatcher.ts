@@ -13,12 +13,25 @@
  * bandeja del sistema sigue recibiendo y cambiando su título. Una página que
  * solo redibuja su título en cada cuadro (requestAnimationFrame) no lo cambia
  * con la ventana oculta: es un límite conocido.
+ *
+ * Presencia puede vivir aquí o en un servidor (plan «Entornos», E6b). Sus
+ * bandejas de página son de este equipo en los dos casos: el vigilante sigue
+ * adonde vive (`InboxHome`), abre las pestañas aquí y le cuenta a **ese**
+ * Engine. Cuando se muda, las pestañas del sitio que deja se cierran antes de
+ * abrir las nuevas: una mensajería web suele admitir una sola pestaña abierta
+ * por perfil, y la vieja dejaría a la nueva sin contador.
  */
 
 export interface BrowserInbox {
   id: string
   name: string
   url: string
+}
+
+/** Dónde vive Presencia: el Engine y su conversación allí. */
+export interface InboxHome {
+  engine: string
+  sessionId: string
 }
 
 /** Lo que el vigilante necesita de una pestaña. */
@@ -32,16 +45,22 @@ export interface WatchedPage {
 }
 
 export interface InboxWatcherDeps {
-  /** Presencia encendida, su conversación y sus bandejas de tipo página. */
-  presence(): Promise<{ sessionId: string; inboxes: BrowserInbox[] } | null>
-  /** Las pestañas del navegador de esa conversación (lo prepara si no existe). */
-  pages(sessionId: string): Promise<WatchedPage[]>
-  /** Abre la dirección en una pestaña de esa conversación, sin traerla al frente. */
-  open(sessionId: string, url: string): Promise<WatchedPage>
+  /** Dónde vive Presencia encendida y sus bandejas de tipo página; `null` si está apagada. */
+  presence(): Promise<(InboxHome & { inboxes: BrowserInbox[] }) | null>
+  /**
+   * Las pestañas del navegador de este equipo para sus bandejas: el de su
+   * conversación si vive aquí, o el que este equipo le guarda si vive en otro
+   * entorno (lo prepara si no existe).
+   */
+  pages(home: InboxHome): Promise<WatchedPage[]>
+  /** Abre la dirección en una pestaña de ese navegador, sin traerla al frente. */
+  open(home: InboxHome, url: string): Promise<WatchedPage>
   /** Sin freno de fondo para esa pestaña. */
-  watch(sessionId: string, page: WatchedPage): void
-  /** El Engine: subió, bajó o es la marca inicial (`baseline`, sin aviso). */
-  signal(inboxId: string, count: number, title: string, baseline: boolean): Promise<void>
+  watch(home: InboxHome, page: WatchedPage): void
+  /** Cierra las pestañas que se miraban para un sitio donde ya no vive. */
+  close(home: InboxHome, targetIds: string[]): Promise<void>
+  /** El Engine donde vive: subió, bajó o es la marca inicial (`baseline`, sin aviso). */
+  signal(home: InboxHome, inboxId: string, count: number, title: string, baseline: boolean): Promise<void>
   onError?(message: string, error: unknown): void
 }
 
@@ -62,6 +81,10 @@ function originOf(url: string): string | null {
   }
 }
 
+function sameHome(a: InboxHome | null, b: InboxHome | null): boolean {
+  return a !== null && b !== null && a.engine === b.engine && a.sessionId === b.sessionId
+}
+
 interface Watching {
   inboxId: string
   targetId: string
@@ -73,10 +96,25 @@ export class InboxWatcher {
   private watching = new Map<string, Watching>()
   private syncing: Promise<void> | null = null
   private again = false
-  /** La conversación de Presencia, para que el navegador le dé su perfil. */
-  presenceSessionId: string | null = null
+  /** Dónde vive según la última lectura; `null` si está apagada. */
+  private home: InboxHome | null = null
+  /**
+   * Las pestañas que se miraban donde vivía al dejar de mirar: si vuelve ahí
+   * se adoptan; si vive en otro sitio, se cierran.
+   */
+  private left: { home: InboxHome; targetIds: string[] } | null = null
 
   constructor(private readonly deps: InboxWatcherDeps) {}
+
+  /** La conversación de Presencia, para que el navegador le dé su perfil. */
+  get presenceSessionId(): string | null {
+    return this.home?.sessionId ?? null
+  }
+
+  /** El Engine donde vive Presencia. */
+  get presenceEngine(): string | null {
+    return this.home?.engine ?? null
+  }
 
   /**
    * Abre o adopta una pestaña por bandeja y empieza a mirar su título. Varias
@@ -104,8 +142,18 @@ export class InboxWatcher {
 
   /** Deja de mirar todo (Presencia apagada, el Engine se fue). Las pestañas quedan. */
   stop(): void {
+    const targetIds = [...this.watching.values()].map((item) => item.targetId)
+    if (this.home && targetIds.length > 0) this.left = { home: this.home, targetIds }
     for (const item of this.watching.values()) item.stop()
     this.watching.clear()
+  }
+
+  /**
+   * Ese Engine se fue. Si ella vive ahí, se deja de mirar hasta que vuelva; si
+   * vive en otro, se sigue: sus pestañas no dependen de él.
+   */
+  engineLost(engine: string): void {
+    if (this.home?.engine === engine) this.stop()
   }
 
   /** Qué bandeja mira cada pestaña ahora mismo. */
@@ -115,8 +163,22 @@ export class InboxWatcher {
 
   private async syncOnce(): Promise<void> {
     const presence = await this.deps.presence()
-    this.presenceSessionId = presence?.sessionId ?? null
-    if (!presence || presence.inboxes.length === 0) {
+    const home: InboxHome | null = presence ? { engine: presence.engine, sessionId: presence.sessionId } : null
+    if (this.home && !sameHome(this.home, home)) this.stop()
+    this.home = home
+    if (home && this.left) {
+      const left = this.left
+      this.left = null
+      // Se mudó: sus pestañas de allí se cierran antes de abrir las de aquí.
+      if (!sameHome(left.home, home)) {
+        try {
+          await this.deps.close(left.home, left.targetIds)
+        } catch (error) {
+          this.deps.onError?.('closing the inbox tabs she left failed', error)
+        }
+      }
+    }
+    if (!presence || !home || presence.inboxes.length === 0) {
       this.stop()
       return
     }
@@ -127,7 +189,7 @@ export class InboxWatcher {
         this.watching.delete(inboxId)
       }
     }
-    let pages = await this.deps.pages(presence.sessionId)
+    let pages = await this.deps.pages(home)
     for (const inbox of presence.inboxes) {
       const current = this.watching.get(inbox.id)
       if (current && pages.some((page) => page.targetId === current.targetId && !page.destroyed())) continue
@@ -140,31 +202,31 @@ export class InboxWatcher {
       const taken = new Set([...this.watching.values()].map((item) => item.targetId))
       let page = pages.find((candidate) => !taken.has(candidate.targetId) && originOf(candidate.url()) === origin)
       if (!page) {
-        page = await this.deps.open(presence.sessionId, inbox.url)
+        page = await this.deps.open(home, inbox.url)
         pages = [...pages, page]
       }
-      this.follow(presence.sessionId, inbox, page)
+      this.follow(home, inbox, page)
     }
   }
 
-  private follow(sessionId: string, inbox: BrowserInbox, page: WatchedPage): void {
-    this.deps.watch(sessionId, page)
+  private follow(home: InboxHome, inbox: BrowserInbox, page: WatchedPage): void {
+    this.deps.watch(home, page)
     const item: Watching = { inboxId: inbox.id, targetId: page.targetId, count: unreadCount(page.title()), stop: () => {} }
     // Lo que ya estaba sin leer al empezar a mirar es la marca, no un aviso:
     // abrir la app no la despierta por mensajes viejos.
-    void this.report(item, page.title(), true)
+    void this.report(home, item, page.title(), true)
     item.stop = page.onTitle((title) => {
       const count = unreadCount(title)
       if (count === item.count) return
       item.count = count
-      void this.report(item, title, false)
+      void this.report(home, item, title, false)
     })
     this.watching.set(inbox.id, item)
   }
 
-  private async report(item: Watching, title: string, baseline: boolean): Promise<void> {
+  private async report(home: InboxHome, item: Watching, title: string, baseline: boolean): Promise<void> {
     try {
-      await this.deps.signal(item.inboxId, unreadCount(title), title, baseline)
+      await this.deps.signal(home, item.inboxId, unreadCount(title), title, baseline)
     } catch (error) {
       this.deps.onError?.(`inbox ${item.inboxId} signal failed`, error)
     }

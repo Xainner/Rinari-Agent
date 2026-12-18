@@ -3,10 +3,10 @@
 // y el modelo de siempre de Rinari no se mueve. El chat del agente no está en
 // session.list, así que su fila se actualiza con lo que responde el Engine.
 const assert = require('node:assert/strict')
-const { click, command, evaluate, reload, report, scenario, screenshot, settleAnimations, useLocalModel, wait } = require('../harness.cjs')
+const { click, command, evaluate, reload, report, scenario, screenshot, settleAnimations, titled, useLocalModel, wait } = require('../harness.cjs')
 
 const CARD = '[data-testid="agency-card"]'
-const PICKER = '.composer-model-controls button[title="Elegir modelo"]'
+const PICKER = `.composer-model-controls button${titled('Elegir modelo')}`
 
 async function pick(alias) {
   await click(PICKER)

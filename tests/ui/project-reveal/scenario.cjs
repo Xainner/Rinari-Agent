@@ -6,10 +6,10 @@ const { dialog } = require('electron')
 const assert = require('node:assert/strict')
 const { mkdirSync, readFileSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
-const { ui, click, clickText, command, evaluate, input, key, reload, report, scenario, screenshot, useLocalModel, wait, delay } = require('../harness.cjs')
+const { ui, click, clickText, command, evaluate, input, key, reload, report, scenario, screenshot, titled, useLocalModel, wait, delay } = require('../harness.cjs')
 
 const choices = () => evaluate(`JSON.parse(localStorage.getItem('rinari.projectsExpanded') || '{}')`)
-const header = (p) => `section[aria-label="Proyectos"] button[title=${JSON.stringify(p.root)}]`
+const header = (p) => `section[aria-label="Proyectos"] button${titled(p.root)}`
 async function expanded(p, expected) {
   await wait(`JSON.parse(localStorage.getItem('rinari.projectsExpanded') || '{}')[${JSON.stringify(p.id)}]===${JSON.stringify(expected)}`)
   await wait(`document.querySelector(${JSON.stringify(header(p))})?.getAttribute('aria-expanded')===${JSON.stringify(String(expected))}`)

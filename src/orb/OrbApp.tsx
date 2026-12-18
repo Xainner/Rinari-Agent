@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
 
 import type { OrbLayout, OrbView } from '../../electron/shared/orb'
+import { TitleTooltips } from '../components/ui/title-tooltips'
 import { I18nProvider, useI18n } from '../i18n'
 import type { OrbBridge } from './bridge'
 import { ORB_TONE, OrbBubble, orbStateKey } from './OrbBubble'
@@ -36,6 +37,7 @@ export function OrbApp({ bridge }: { bridge: OrbBridge }) {
   return (
     <I18nProvider lang={view?.lang ?? 'es'}>
       <OrbStage view={view} layout={layout} bridge={bridge} focusTick={focusTick} />
+      <TitleTooltips calm={view?.calm === true} />
     </I18nProvider>
   )
 }

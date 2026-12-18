@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import type { HandsView } from '../../electron/shared/hands'
+import { TitleTooltips } from '../components/ui/title-tooltips'
 import type { HandsBridge } from './bridge'
 
 /**
@@ -100,6 +101,7 @@ export function HandsApp({ bridge, part }: { bridge: HandsBridge; part: 'frame' 
           {stopping ? copy.stopping : copy.stop}
         </button>
       </div>
+      <TitleTooltips calm={calm} />
     </div>
   )
 }

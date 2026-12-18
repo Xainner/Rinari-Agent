@@ -4,7 +4,7 @@
 const assert = require('node:assert/strict')
 const { readFileSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
-const { ui, click, clickText, command, evaluate, input, key, reload, report, scenario, screenshot, toggleDockView, useLocalModel, wait, delay } = require('../harness.cjs')
+const { ui, click, clickText, command, evaluate, input, key, q, reload, report, scenario, screenshot, titleOf, toggleDockView, useLocalModel, wait, delay } = require('../harness.cjs')
 
 const layouts = () => evaluate(`JSON.parse(localStorage.getItem('rinari.sessionDock.v1') || '{}')`)
 const board = () => evaluate(`JSON.parse(localStorage.getItem('rinari.board.v1') || '{}')`)
@@ -68,7 +68,7 @@ async function exercise() {
   await state(fresh, false)
   assert.deepEqual(await layout(saved.id), kept)
   const close = pa + ' button[aria-label="Cerrar Navegador"]'
-  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(close)}).title`), 'Cerrar Navegador')
+  assert.equal(await evaluate(titleOf(q(close))), 'Cerrar Navegador')
   await click(close); await state(a.id, false)
   assert.equal((await board()).panes.length, 3)
   assert.equal((await command('session_get', { reference: a.id })).session.state, 'active')
@@ -112,7 +112,7 @@ async function exercise() {
   const english = await pane(a.id)
   await click(english + ' button[aria-label="Show or hide side panel"]')
   await state(a.id, true)
-  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(english + ' button[aria-label="Close Browser"]')}).title`), 'Close Browser')
+  assert.equal(await evaluate(titleOf(q(english + ' button[aria-label="Close Browser"]'))), 'Close Browser')
   assert(await evaluate(`Boolean(document.querySelector(${JSON.stringify(english + ' [aria-label="Session side panel"]')}))`))
   await screenshot('english-side-panel')
   await click(english + ' button[aria-label="Close Browser"]')

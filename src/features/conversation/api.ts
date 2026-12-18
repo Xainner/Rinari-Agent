@@ -73,10 +73,13 @@ export interface VoiceTranscriptPage {
 
 export type VoiceControl = 'heartbeat' | 'mute' | 'unmute' | 'language' | 'speech_ended' | 'cancel_work'
 
+/** El Engine de otro entorno (Presencia en el servidor); sin él, el de siempre. */
+const on = (engine?: string) => (engine ? { engine } : undefined)
+
 /** La conversación por voz (`voice_conversation_v1`, idea-conversacion.md). */
 export const voiceApi = {
-  catalog: () => platform().command<{ layers: VoiceLayer[]; notes?: VoiceNotesCatalog }>('voice_catalog_get'),
-  settings: () => platform().command<VoiceSettings>('voice_settings_get'),
+  catalog: (engine?: string) => platform().command<{ layers: VoiceLayer[]; notes?: VoiceNotesCatalog }>('voice_catalog_get', undefined, on(engine)),
+  settings: (engine?: string) => platform().command<VoiceSettings>('voice_settings_get', undefined, on(engine)),
   update: (settings: Partial<Omit<VoiceSettings, 'voice'>> & { voice?: VoiceChoice }) =>
     platform().command<VoiceSettings>('voice_settings_update', { settings }),
   usage: () => platform().command<VoiceUsage>('voice_usage_get'),
@@ -93,21 +96,21 @@ export const voiceApi = {
     platform().command<{ mime: string; data: string; voice: string; note?: string }>('voice_notes_test', { language }),
   preview: (layer: string, voiceId: string) =>
     platform().command<{ mime: string; data: string }>('voice_voices_preview', { layer, voice_id: voiceId }),
-  relay: (callId: string, requestId: string, events: Record<string, unknown>[]) =>
-    platform().command<{ taken: number }>('voice_call_relay', { call_id: callId, request_id: requestId, events }),
+  relay: (callId: string, requestId: string, events: Record<string, unknown>[], engine?: string) =>
+    platform().command<{ taken: number }>('voice_call_relay', { call_id: callId, request_id: requestId, events }, on(engine)),
   target: (focusedSessionId?: string) =>
     platform().command<VoiceTarget>('voice_target_resolve', focusedSessionId ? { focused_session_id: focusedSessionId } : {}),
-  start: (args: { request_id: string; session_id: string; sdp?: string; language?: string }) =>
-    platform().command<VoiceCall>('voice_call_start', args),
-  get: (callId: string) => platform().command<VoiceCall>('voice_call_get', { call_id: callId }),
-  signaling: (callId: string, requestId: string) =>
-    platform().command<VoiceSignaling>('voice_call_signaling_get', { call_id: callId, request_id: requestId }),
-  ready: (callId: string, requestId: string) =>
-    platform().command<VoiceCall>('voice_call_client_ready', { call_id: callId, request_id: requestId }),
-  control: (callId: string, requestId: string, action: VoiceControl, language?: 'es' | 'en') =>
-    platform().command<VoiceCall>('voice_call_control', { call_id: callId, request_id: requestId, action, ...(language ? { language } : {}) }),
-  hangUp: (callId: string, requestId: string) =>
-    platform().command<VoiceCall>('voice_call_hang_up', { call_id: callId, request_id: requestId }),
+  start: (args: { request_id: string; session_id: string; sdp?: string; language?: string }, engine?: string) =>
+    platform().command<VoiceCall>('voice_call_start', args, on(engine)),
+  get: (callId: string, engine?: string) => platform().command<VoiceCall>('voice_call_get', { call_id: callId }, on(engine)),
+  signaling: (callId: string, requestId: string, engine?: string) =>
+    platform().command<VoiceSignaling>('voice_call_signaling_get', { call_id: callId, request_id: requestId }, on(engine)),
+  ready: (callId: string, requestId: string, engine?: string) =>
+    platform().command<VoiceCall>('voice_call_client_ready', { call_id: callId, request_id: requestId }, on(engine)),
+  control: (callId: string, requestId: string, action: VoiceControl, language?: 'es' | 'en', engine?: string) =>
+    platform().command<VoiceCall>('voice_call_control', { call_id: callId, request_id: requestId, action, ...(language ? { language } : {}) }, on(engine)),
+  hangUp: (callId: string, requestId: string, engine?: string) =>
+    platform().command<VoiceCall>('voice_call_hang_up', { call_id: callId, request_id: requestId }, on(engine)),
   transcript: (sessionId: string, cursor = 0, limit = 200) =>
     platform().command<VoiceTranscriptPage>('voice_transcript_list', { session_id: sessionId, cursor, limit }),
 }

@@ -1,10 +1,13 @@
-import { useEffect, useSyncExternalStore } from 'react'
-import { Mic, MicOff, PhoneOff, Settings2, Square, X } from 'lucide-react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { Copy, Mic, MicOff, PhoneOff, Settings2, Square, X } from 'lucide-react'
+import { toast } from 'sonner'
 import { useI18n, type I18nKey } from '../../i18n'
 import { usePresenceStore } from '../../stores/presence'
 import { useUIStore } from '../../stores/ui'
 import { useOptionalRuntimeStore } from '../engine/EngineContext'
-import { useConversationAvailability } from './availability'
+import { copyErrorText } from '../library/library'
+import { copyProviderKey } from '../environments/providerKey'
+import { useConversationAvailability, watchRemoteVoice } from './availability'
 import { callController, liveCaption, useCallStore } from './call'
 
 /**
@@ -26,21 +29,45 @@ export default function CallBar({ labelFor }: { labelFor?: (sessionId: string) =
   const error = useCallStore((s) => s.error)
   const fragments = useCallStore((s) => s.fragments)
   const busy = useBusy(sessionId)
+  const [copying, setCopying] = useState(false)
 
-  // Al abrir la app: si se puede llamar (para el orbe y los botones de llamada).
+  // Al abrir la app: si se puede llamar (para el orbe y los botones de llamada),
+  // también donde vive una conversación de otro entorno cuando se conecta.
   useEffect(() => {
     void useConversationAvailability.getState().refresh()
+    return watchRemoteVoice()
   }, [])
 
   if (phase === 'idle') return null
   if (phase === 'error') {
-    const text = error?.text || t(error?.key ?? 'conversation.error.connection')
+    const text = error?.text || t(error?.key ?? 'conversation.error.connection', { where: error?.where ?? '' })
+    const copy = error?.copy
+    const copyAndCall = async () => {
+      if (!copy || !sessionId) return
+      setCopying(true)
+      try {
+        await copyProviderKey(copy)
+        toast.success(t('conversation.call.keyCopied', { where: copy.where }))
+        callController.dismiss()
+        void callController.start(sessionId, { presence: sessionId === presenceId })
+      } catch (failure) {
+        toast.error(copyErrorText(t, failure))
+      } finally {
+        setCopying(false)
+      }
+    }
     return (
       <div className="call-bar" data-state="error" role="alert" data-testid="call-bar">
         <p className="call-bar-error">{text}</p>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => { callController.dismiss(); goSettings('conversation') }}>
-          <Settings2 size={13} aria-hidden="true" /> {t('conversation.call.settings')}
-        </button>
+        {copy ? (
+          <button type="button" className="btn btn-primary btn-sm" disabled={copying} onClick={() => void copyAndCall()} data-testid="call-copy-key">
+            <Copy size={13} aria-hidden="true" /> {t('conversation.call.copyKey')}
+          </button>
+        ) : (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => { callController.dismiss(); goSettings('conversation') }}>
+            <Settings2 size={13} aria-hidden="true" /> {t('conversation.call.settings')}
+          </button>
+        )}
         <button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label={t('conversation.call.dismiss')} onClick={() => callController.dismiss()}>
           <X size={13} aria-hidden="true" />
         </button>

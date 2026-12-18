@@ -7,7 +7,8 @@ import { platform } from '../../platform'
 import { usePresenceStore } from '../../stores/presence'
 import { useUIStore } from '../../stores/ui'
 import { useDictationMic } from '../dictation/recorder'
-import { callableHere, useConversationAvailability } from './availability'
+import { environmentLabel, useEnvironments } from '../../stores/environments'
+import { callable, remoteEngineOf, useConversationAvailability } from './availability'
 import { callController, useCallStore } from './call'
 
 /**
@@ -100,10 +101,14 @@ class WakeListener {
 
 export const wakeListener = new WakeListener()
 
-/** A quién llama la frase: Presencia si está encendida, si no el chat abierto. */
+/**
+ * A quién llama la frase: Presencia si está encendida, si no el chat abierto.
+ * Con Presencia en otro entorno cuya voz no está lista no se llama a otro chat
+ * en su lugar: se dice por qué no contesta ella.
+ */
 export function wakeTarget(presenceId: string | null, activeSessionId: string | null): string | null {
-  if (callableHere(presenceId)) return presenceId
-  if (callableHere(activeSessionId)) return activeSessionId
+  if (presenceId) return callable(presenceId) ? presenceId : null
+  if (callable(activeSessionId)) return activeSessionId
   return null
 }
 
@@ -111,7 +116,15 @@ function answer(activeSessionId: string | null): void {
   const presenceId = usePresenceStore.getState().sessionId
   const target = wakeTarget(presenceId, activeSessionId)
   if (!target) {
-    toast.info(translate(useUIStore.getState().lang, 'conversation.wake.noTarget'))
+    const lang = useUIStore.getState().lang
+    // Presencia vive en otro entorno y allí la voz no está lista: se dice eso, no «enciéndela».
+    const where = remoteEngineOf(presenceId)
+    if (presenceId && where) {
+      const env = useEnvironments.getState().environments.find((item) => item.engine === where)
+      toast.info(translate(lang, 'conversation.wake.notReadyThere', { where: environmentLabel(env, translate(lang, 'servers.thisComputer')) }))
+      return
+    }
+    toast.info(translate(lang, 'conversation.wake.noTarget'))
     return
   }
   void callController.start(target, { presence: target === presenceId })

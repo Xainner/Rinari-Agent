@@ -5,7 +5,10 @@ import { commandMessage } from '../../services/engine'
 import { useUIStore } from '../../stores/ui'
 import type { VoiceCall, VoiceFragment } from '../../types/protocol.generated'
 import { ENDED_STATES, voiceApi } from './api'
+import { remoteEngineOf } from './availability'
+import type { MissingConnection } from '../library/library'
 import { LayerSocket } from './layerSocket'
+import { missingVoiceKey } from './remoteVoice'
 
 /**
  * Una llamada de voz con un chat (idea-conversacion.md §4). La app solo lleva
@@ -22,6 +25,8 @@ export type CallErrorKey =
   | 'conversation.error.timeout'
   | 'conversation.error.playback'
   | 'conversation.error.unsupported'
+  | 'conversation.error.voiceKey'
+  | 'conversation.error.voiceKeyNowhere'
 
 export interface CallState {
   phase: CallPhase
@@ -37,7 +42,14 @@ export interface CallState {
   /** El dueño está hablando ahora (nivel de entrada). */
   hearing: boolean
   costUsd: number
-  error: { key?: CallErrorKey; text?: string } | null
+  error: {
+    key?: CallErrorKey
+    text?: string
+    /** La conexión de voz que le falta al entorno donde vive la conversación, para copiarla allí. */
+    copy?: MissingConnection
+    /** Dónde vive la conversación (para el aviso). */
+    where?: string
+  } | null
 }
 
 const INITIAL: CallState = {
@@ -65,9 +77,9 @@ class CallError extends Error {
 class CallEnded extends Error {}
 
 /** Cómo lleva el audio la capa elegida; sin poder leerlo, WebRTC. */
-async function layerMedia(): Promise<'webrtc' | 'websocket'> {
+async function layerMedia(engine?: string): Promise<'webrtc' | 'websocket'> {
   try {
-    const [settings, catalog] = await Promise.all([voiceApi.settings(), voiceApi.catalog()])
+    const [settings, catalog] = await Promise.all([voiceApi.settings(engine), voiceApi.catalog(engine)])
     const layer = catalog.layers.find((item) => item.id === settings.layer) as { media?: string } | undefined
     return layer?.media === 'websocket' ? 'websocket' : 'webrtc'
   } catch {
@@ -86,6 +98,11 @@ export class CallController {
   private inputMeter: AnalyserNode | null = null
   private outputMeter: AnalyserNode | null = null
   private request = ''
+  /**
+   * El Engine donde vive la conversación llamada, si no es el de esta PC
+   * (Presencia en el servidor): allí se arma y se controla la llamada.
+   */
+  private engine: string | undefined = undefined
   private generation = 0
   private unsubs: Unsubscribe[] = []
   private timer: ReturnType<typeof setInterval> | null = null
@@ -114,9 +131,20 @@ export class CallController {
       if (generation !== this.generation) throw new Error('cancelled')
     }
     const request = (this.request = crypto.randomUUID())
+    const engine = (this.engine = remoteEngineOf(sessionId))
     useCallStore.setState({ ...INITIAL, phase: 'connecting', sessionId, presence: options.presence === true })
     try {
-      const media = await layerMedia()
+      if (engine) {
+        // Las claves no viajan con la biblioteca: si al servidor le falta la de
+        // la voz, se dice antes de abrir el micrófono y se ofrece copiarla.
+        const missing = await missingVoiceKey(engine, translate(useUIStore.getState().lang, 'servers.thisComputer')).catch(() => null)
+        check()
+        if (missing) {
+          await this.stop({ key: missing.sources.length ? 'conversation.error.voiceKey' : 'conversation.error.voiceKeyNowhere', copy: missing.sources.length ? missing : undefined, where: missing.where }, false)
+          return
+        }
+      }
+      const media = await layerMedia(engine)
       check()
       if (!navigator.mediaDevices?.getUserMedia) throw new CallError('conversation.error.unsupported')
       if (media === 'webrtc' && typeof RTCPeerConnection === 'undefined') throw new CallError('conversation.error.unsupported')
@@ -174,16 +202,16 @@ export class CallController {
       const offer = await peer.createOffer()
       await peer.setLocalDescription(offer)
       check()
-      const call = await voiceApi.start({ request_id: request, session_id: sessionId, sdp: offer.sdp ?? '', language: useUIStore.getState().lang })
+      const call = await voiceApi.start({ request_id: request, session_id: sessionId, sdp: offer.sdp ?? '', language: useUIStore.getState().lang }, engine)
       if (generation !== this.generation) {
-        await voiceApi.hangUp(call.id, request).catch(() => {})
+        await voiceApi.hangUp(call.id, request, engine).catch(() => {})
         return
       }
       useCallStore.setState({ call })
       const deadline = Date.now() + CONNECT_MS
       for (;;) {
         check()
-        const signal = await voiceApi.signaling(call.id, request)
+        const signal = await voiceApi.signaling(call.id, request, engine)
         check()
         if (signal.sdp) {
           await peer.setRemoteDescription({ type: 'answer', sdp: signal.sdp })
@@ -198,7 +226,7 @@ export class CallController {
         if (Date.now() > deadline) throw new CallError('conversation.error.timeout')
         await wait(50)
       }
-      useCallStore.setState({ call: await voiceApi.ready(call.id, request) })
+      useCallStore.setState({ call: await voiceApi.ready(call.id, request, engine) })
       check()
       stream.getAudioTracks().forEach((track) => {
         track.enabled = true
@@ -229,9 +257,10 @@ export class CallController {
     })
     this.unsubs.push(await platform().events.onEngineEvent(({ event, payload }) => this.onEvent(event, payload)))
     check()
-    const call = await voiceApi.start({ request_id: request, session_id: sessionId, language: useUIStore.getState().lang })
+    const engine = this.engine
+    const call = await voiceApi.start({ request_id: request, session_id: sessionId, language: useUIStore.getState().lang }, engine)
     if (generation !== this.generation) {
-      await voiceApi.hangUp(call.id, request).catch(() => {})
+      await voiceApi.hangUp(call.id, request, engine).catch(() => {})
       return
     }
     useCallStore.setState({ call })
@@ -240,7 +269,7 @@ export class CallController {
     let initiation: Record<string, unknown> | null = null
     for (;;) {
       check()
-      const signal = await voiceApi.signaling(call.id, request)
+      const signal = await voiceApi.signaling(call.id, request, engine)
       check()
       if (signal.url && signal.initiation) {
         url = signal.url
@@ -256,7 +285,7 @@ export class CallController {
       initiation,
       context,
       stream,
-      relay: (events) => voiceApi.relay(call.id, request, events),
+      relay: (events) => voiceApi.relay(call.id, request, events, engine),
       closed: (clean) => {
         // Un cierre normal lo cuenta el Engine (voice.call.updated); uno brusco se corta aquí.
         if (!clean) this.fail({ key: 'conversation.error.connection' })
@@ -270,7 +299,7 @@ export class CallController {
       throw new CallError(Date.now() > deadline ? 'conversation.error.timeout' : 'conversation.error.connection')
     }
     check()
-    useCallStore.setState({ call: await voiceApi.ready(call.id, request) })
+    useCallStore.setState({ call: await voiceApi.ready(call.id, request, engine) })
     check()
     socket.setMuted(false)
     useCallStore.setState({ phase: 'active' })
@@ -310,7 +339,7 @@ export class CallController {
     if (!call) return
     if (Date.now() - this.heartbeatAt >= HEARTBEAT_MS) {
       this.heartbeatAt = Date.now()
-      void voiceApi.control(call.id, this.request, 'heartbeat').catch(() => this.fail({ key: 'conversation.error.connection' }))
+      void voiceApi.control(call.id, this.request, 'heartbeat', undefined, this.engine).catch(() => this.fail({ key: 'conversation.error.connection' }))
     }
     const { input, output } = this.levels()
     const hearing = !state.muted && input > LEVEL
@@ -320,7 +349,7 @@ export class CallController {
     // El dueño terminó de hablar: el Engine revisa si fue un «sí», un «no» o «cuelga».
     if (this.speechPending && Date.now() - this.lastSoundAt > SPEECH_END_MS && Date.now() - this.lastTranscriptAt > 500) {
       this.speechPending = false
-      void voiceApi.control(call.id, this.request, 'speech_ended').catch(() => {})
+      void voiceApi.control(call.id, this.request, 'speech_ended', undefined, this.engine).catch(() => {})
     }
   }
 
@@ -333,13 +362,13 @@ export class CallController {
     })
     this.socket?.setMuted(muted)
     useCallStore.setState({ muted, hearing: false })
-    await voiceApi.control(state.call.id, this.request, muted ? 'mute' : 'unmute').catch(() => {})
+    await voiceApi.control(state.call.id, this.request, muted ? 'mute' : 'unmute', undefined, this.engine).catch(() => {})
   }
 
   /** Detiene el trabajo que el chat hace por esta llamada, sin colgar. */
   async cancelWork(): Promise<void> {
     const call = useCallStore.getState().call
-    if (call) await voiceApi.control(call.id, this.request, 'cancel_work').catch(() => {})
+    if (call) await voiceApi.control(call.id, this.request, 'cancel_work', undefined, this.engine).catch(() => {})
   }
 
   async hangUp(): Promise<void> {
@@ -355,6 +384,7 @@ export class CallController {
     const state = useCallStore.getState()
     if (state.phase === 'idle' || state.phase === 'error') return
     const request = this.request
+    const engine = this.engine
     ++this.generation
     if (this.timer) clearInterval(this.timer)
     this.timer = null
@@ -386,7 +416,7 @@ export class CallController {
     this.speechPending = false
     useCallStore.setState({ phase: error ? 'error' : 'idle', error: error ?? null, speaking: false, hearing: false, muted: false })
     if (tellEngine && state.call && !ENDED_STATES.has(state.call.state)) {
-      await voiceApi.hangUp(state.call.id, request).catch(() => {})
+      await voiceApi.hangUp(state.call.id, request, engine).catch(() => {})
     }
   }
 

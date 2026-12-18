@@ -3,6 +3,7 @@ import { translate } from '../../i18n'
 import { useBoardAttentionStore } from '../../stores/boardAttention'
 import { usePresenceStore } from '../../stores/presence'
 import { orbVoice } from '../conversation/orbVoice'
+import { useConversationAvailability } from '../conversation/availability'
 import { useCallStore } from '../conversation/call'
 import { useUIStore } from '../../stores/ui'
 import { useOptionalEngineCommands } from '../engine/EngineContext'
@@ -62,6 +63,8 @@ export function usePresenceScene(): PresenceScene {
       useBoardAttentionStore.subscribe(queue),
       useUIStore.subscribe(queue),
       useCallStore.subscribe(queue),
+      // La voz de donde vive ella llega después (Presencia en el servidor).
+      useConversationAvailability.subscribe(queue),
     ]
     compute()
     return () => {

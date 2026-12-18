@@ -102,7 +102,10 @@ describe('Ajustes › Dictado', () => {
     expect(within(panel).getByText('Descargado')).toBeTruthy() // large-v3-turbo
     await userEvent.click(within(panel).getAllByRole('button', { name: 'Descargar' })[1])
     await waitFor(() => expect(bridge.calls.filter((c) => c.name === 'speech_model_download').map((c) => c.args)).toEqual([{ model: 'small' }]))
-    await userEvent.selectOptions(within(panel).getByLabelText('Idioma'), 'es')
+    await userEvent.click(within(panel).getByLabelText('Idioma'))
+    // The codes go by their name in the app's language.
+    expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(expect.arrayContaining(['El de la app', 'Español']))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Español' }))
     await waitFor(() => expect(bridge.calls.some((c) => c.name === 'speech_settings_set' && c.args.language === 'es')).toBe(true))
     expect((within(panel).getByLabelText('Vocabulario') as HTMLInputElement).value).toBe('Boards')
   })

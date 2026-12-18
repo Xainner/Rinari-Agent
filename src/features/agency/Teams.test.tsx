@@ -4,6 +4,7 @@
 // (D-14), y lo de toda la Agency en Ajustes (Vía 2 con «Pronto», D-28).
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { chooseOption } from '../../test/select'
 import { afterEach, expect, it, vi } from 'vitest'
 import { I18nProvider } from '../../i18n'
 import type { AgencyAgent, AgencySettingsData, AgencyTeam, Errand, OfficeMessage } from './types'
@@ -239,15 +240,18 @@ it('creates a team with up to eight agents and its chief', async () => {
 it('a team works in a project of its profile, sent only when it changes', async () => {
   const onSaved = vi.fn()
   wrap(<TeamForm agents={[writer, video]} team={team} onSaved={onSaved} onCancel={() => {}} />)
-  const select = await screen.findByTestId('agency-team-project') as HTMLSelectElement
-  await waitFor(() => expect(within(select).getByText('Nebula Café')).toBeTruthy())
+  const select = await screen.findByTestId('agency-team-project')
+  await userEvent.click(select)
+  // Each project with its folder under its name.
+  expect((await screen.findByRole('menuitem', { name: /Nebula Café/ })).textContent).toContain('C:/p/cafe')
   // Neither an archived project nor one of another profile: the Engine refuses them.
-  expect(within(select).queryByText('Vieja')).toBeNull()
-  expect(within(select).queryByText('Del trabajo')).toBeNull()
+  expect(screen.queryByRole('menuitem', { name: /Vieja/ })).toBeNull()
+  expect(screen.queryByRole('menuitem', { name: /Del trabajo/ })).toBeNull()
+  await userEvent.keyboard('{Escape}')
   await userEvent.click(screen.getByTestId('agency-team-submit'))
   await waitFor(() => expect(onSaved).toHaveBeenCalled())
   expect(api.agencyUpdateTeam.mock.calls[0][1]).not.toHaveProperty('project_id')
-  await userEvent.selectOptions(select, 'proj_cafe')
+  await chooseOption(select, /Nebula Café/)
   await userEvent.click(screen.getByTestId('agency-team-submit'))
   await waitFor(() => expect(api.agencyUpdateTeam).toHaveBeenCalledTimes(2))
   expect(api.agencyUpdateTeam.mock.calls[1][1]).toMatchObject({ project_id: 'proj_cafe' })

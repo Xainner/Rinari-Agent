@@ -3629,6 +3629,8 @@ export const en: Record<I18nKey, string> = {
   'plan.implement': 'Implement plan',
   'models.noneFound': 'No models found.',
   'common.close': 'Close',
+  'select.search': 'Search…',
+  'select.noMatches': 'No matches',
   'settings.shortcuts.recording': 'Press a key combination…',
   'settings.shortcuts.howTo': 'Use Ctrl, Alt or Shift with another key. Esc cancels.',
   'settings.shortcuts.reset': 'Reset',

@@ -1,5 +1,5 @@
 import { Search, X } from 'lucide-react'
-import { useId, type InputHTMLAttributes } from 'react'
+import { useId, type InputHTMLAttributes, type Ref } from 'react'
 import { useI18n } from '../../i18n'
 import { cn } from '../../lib/utils'
 
@@ -9,6 +9,7 @@ interface SearchFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, '
   className?: string
   /** Empties the search: shows the «X» while there is text, and Esc does the same. */
   onClear?: () => void
+  ref?: Ref<HTMLInputElement>
 }
 
 /**
@@ -17,7 +18,7 @@ interface SearchFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, '
  * padding the field ends up with. The container draws the focus (border and
  * soft glow, as `.field-input`), the input inside draws none.
  */
-export function SearchField({ label, className, id, placeholder, onClear, onKeyDown, ...input }: SearchFieldProps) {
+export function SearchField({ label, className, id, placeholder, onClear, onKeyDown, ref, ...input }: SearchFieldProps) {
   const fallbackId = useId()
   const inputId = id ?? fallbackId
   const value = typeof input.value === 'string' ? input.value : ''
@@ -26,6 +27,7 @@ export function SearchField({ label, className, id, placeholder, onClear, onKeyD
       <label htmlFor={inputId} className="sr-only">{label}</label>
       <Search size={15} aria-hidden="true" className="search-field-icon" />
       <input
+        ref={ref}
         id={inputId}
         type="search"
         className="search-field-input"

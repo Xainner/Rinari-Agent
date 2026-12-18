@@ -18,7 +18,11 @@ it('sets the fallback and auxiliary models, and compaction only with an auxiliar
   render(<I18nProvider lang="es"><ModelRolesSetting /></I18nProvider>)
   const compaction = await screen.findByRole('checkbox', { name: /compactar/ })
   expect((compaction as HTMLInputElement).disabled).toBe(true)
-  await userEvent.selectOptions(screen.getByLabelText('Modelo auxiliar'), 'mdl_cheap')
+  const auxiliary = screen.getByLabelText('Modelo auxiliar')
+  // The trigger says its value to screen readers, not only its label.
+  expect(auxiliary.getAttribute('aria-describedby') && document.getElementById(auxiliary.getAttribute('aria-describedby')!)?.textContent).toBe('El de la conversación')
+  await userEvent.click(auxiliary)
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'cheap · opencode-go' }))
   expect(set).toHaveBeenCalledWith({ auxiliary: 'mdl_cheap' })
   await waitFor(() => expect((screen.getByRole('checkbox', { name: /compactar/ }) as HTMLInputElement).disabled).toBe(false))
 })

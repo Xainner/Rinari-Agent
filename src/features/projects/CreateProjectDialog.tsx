@@ -6,6 +6,7 @@ import { cn } from '../../lib/utils'
 import { commandMessage, engineApi, type ProjectSummary, type SessionSummary } from '../../services/engine'
 import type { ProjectFolderCheck } from '../../types/protocol.generated'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../components/ui/dialog'
+import { Select } from '../../components/ui/select'
 import { useProfileName } from '../../components/app-shell/SidebarIdentity'
 import { useProfileStore } from '../profiles/profileStore'
 import { branchLabel } from './ProjectBranch'
@@ -174,9 +175,12 @@ export function CreateProjectDialog({ onCreated }: { onCreated: (project: Projec
           {profiles.length > 1 && (
             <>
               <label className="field-label" htmlFor={profileFieldId}>{t('createProject.profile')}</label>
-              <select id={profileFieldId} className="field-input" value={profileId ?? activeId ?? ''} onChange={(event) => setProfileId(event.target.value)}>
-                {profiles.map((profile) => <option key={profile.id} value={profile.id}>{nameOf(profile)}</option>)}
-              </select>
+              <Select
+                id={profileFieldId}
+                value={profileId ?? activeId ?? ''}
+                onChange={setProfileId}
+                options={profiles.map((profile) => ({ value: profile.id, label: nameOf(profile) }))}
+              />
             </>
           )}
         </div>

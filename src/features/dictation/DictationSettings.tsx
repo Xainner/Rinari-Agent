@@ -6,6 +6,8 @@ import { useI18n, type I18nKey } from '../../i18n'
 import { commandMessage, engineApi, errorText, onEngineEvent, type SpeechStatus } from '../../services/engine'
 import { useDictationPrefs } from './dictationPrefs'
 import { ProgressBar } from '../../components/ui/progress-bar'
+import { Select } from '../../components/ui/select'
+import { languageName } from '../../lib/languageNames'
 
 export function formatSize(bytes: number): string {
   return bytes >= 1_000_000_000 ? `${(bytes / 1_000_000_000).toFixed(1)} GB` : `${Math.round(bytes / 1_000_000)} MB`
@@ -60,7 +62,7 @@ export function useSpeechModelEvents(onReady: () => void) {
  * Engine; «enviar al terminar» es del escritorio y está apagado por defecto.
  */
 export default function DictationSettings() {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const [status, setStatus] = useState<SpeechStatus | null>(null)
   const [unavailable, setUnavailable] = useState(false)
   const [vocabulary, setVocabulary] = useState('')
@@ -178,17 +180,17 @@ export default function DictationSettings() {
 
       <div className={card}>
         <label className="block text-sm font-semibold text-[var(--text)]" htmlFor="dictation-language">{t('dictation.language')}</label>
-        <select
+        <Select
           id="dictation-language"
+          className="mt-2"
           value={status.language}
-          onChange={(event) => void save({ language: event.target.value })}
-          className="mt-2 w-full rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] px-2.5 py-1.5 text-sm text-[var(--text)]"
-        >
-          <option value="">{t('dictation.languageApp')}</option>
-          {status.languages.map((code) => (
-            <option key={code} value={code}>{code === 'auto' ? t('dictation.languageAuto') : code}</option>
-          ))}
-        </select>
+          onChange={(language) => void save({ language })}
+          options={[
+            { value: '', label: t('dictation.languageApp') },
+            // Los idiomas por su nombre en el de la app («Portugués»), no por su código.
+            ...status.languages.map((code) => ({ value: code, label: code === 'auto' ? t('dictation.languageAuto') : languageName(code, lang) })),
+          ]}
+        />
         <label className="mt-4 block text-sm font-semibold text-[var(--text)]" htmlFor="dictation-vocabulary">{t('dictation.vocabulary')}</label>
         <p className="mt-1 text-xs text-[var(--text-subtle)]">{t('dictation.vocabularyDesc')}</p>
         <input

@@ -3,6 +3,7 @@ import { installMockPlatform } from '../../test/mockPlatform'
 const { invoke, openFiles } = installMockPlatform()
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { chooseOption } from '../../test/select'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { I18nProvider } from '../../i18n'
 import type { ProfileBundle } from '../../services/engine'
@@ -77,7 +78,7 @@ it('creates with name, description, folders, trust and profile', async () => {
   await userEvent.type(name, 'Tienda')
   await userEvent.type(screen.getByLabelText(/Descripción/), 'La tienda')
   await userEvent.click(screen.getByRole('button', { name: /Confiar en todas/ }))
-  await userEvent.selectOptions(screen.getByLabelText('Perfil'), 'trabajo')
+  await chooseOption(screen.getByLabelText('Perfil'), /Trabajo/)
   await waitFor(() => expect((screen.getByTestId('create-project-submit') as HTMLButtonElement).disabled).toBe(false))
   await userEvent.click(screen.getByTestId('create-project-submit'))
   await waitFor(() => expect(onCreated).toHaveBeenCalled())

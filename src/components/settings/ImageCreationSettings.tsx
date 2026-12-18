@@ -380,17 +380,25 @@ export default function ImageCreationSettings() {
             ) : (
               <label className="block text-xs text-[var(--text-muted)]">
                 {t('images.subscription')}
-                <select className={inputClass} value={draft.provider_id || subscriptions[0].provider_id} onChange={(event) => setDraft({ ...draft, provider_id: event.target.value })}>
-                  {subscriptions.map((item) => <option key={item.provider_id} value={item.provider_id}>{item.name}</option>)}
-                </select>
+                <Select
+                  className="mt-1"
+                  label={t('images.subscription')}
+                  value={draft.provider_id || subscriptions[0].provider_id}
+                  onChange={(provider_id) => setDraft({ ...draft, provider_id })}
+                  options={subscriptions.map((item) => ({ value: item.provider_id, label: item.name }))}
+                />
               </label>
             ))}
             {adding === 'openrouter' && routers.length > 0 && !draft.api_key.trim() && (
               <label className="block text-xs text-[var(--text-muted)]">
                 {t('images.openrouterProvider')}
-                <select className={inputClass} value={draft.provider_id || routers[0].provider_id} onChange={(event) => setDraft({ ...draft, provider_id: event.target.value })}>
-                  {routers.map((item) => <option key={item.provider_id} value={item.provider_id}>{item.name}</option>)}
-                </select>
+                <Select
+                  className="mt-1"
+                  label={t('images.openrouterProvider')}
+                  value={draft.provider_id || routers[0].provider_id}
+                  onChange={(provider_id) => setDraft({ ...draft, provider_id })}
+                  options={routers.map((item) => ({ value: item.provider_id, label: item.name }))}
+                />
               </label>
             )}
             {KEYED.has(adding) && (
@@ -472,17 +480,25 @@ export default function ImageCreationSettings() {
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block text-xs text-[var(--text-muted)]">
               {t('images.default')}
-              <select aria-label={t('images.default')} className={inputClass} disabled={busy} value={config.default_connector ?? ''} onChange={(event) => void save({ default_connector: event.target.value || null })}>
-                <option value="">{t('images.noDefault')}</option>
-                {config.connectors.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-              </select>
+              <Select
+                className="mt-1"
+                label={t('images.default')}
+                disabled={busy}
+                value={config.default_connector ?? ''}
+                onChange={(id) => void save({ default_connector: id || null })}
+                options={[{ value: '', label: t('images.noDefault') }, ...config.connectors.map((item) => ({ value: item.id, label: item.label }))]}
+              />
             </label>
             <label className="block text-xs text-[var(--text-muted)]">
               {t('images.edit')}
-              <select aria-label={t('images.edit')} className={inputClass} disabled={busy} value={config.edit_connector ?? ''} onChange={(event) => void save({ edit_connector: event.target.value || null })}>
-                <option value="">{t('images.sameAsDefault')}</option>
-                {config.connectors.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-              </select>
+              <Select
+                className="mt-1"
+                label={t('images.edit')}
+                disabled={busy}
+                value={config.edit_connector ?? ''}
+                onChange={(id) => void save({ edit_connector: id || null })}
+                options={[{ value: '', label: t('images.sameAsDefault') }, ...config.connectors.map((item) => ({ value: item.id, label: item.label }))]}
+              />
             </label>
             <label className="block text-xs text-[var(--text-muted)] sm:col-span-2">
               {t('images.budget')}

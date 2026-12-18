@@ -2,13 +2,13 @@ import { useEffect, useMemo, useState } from 'react'
 import { Archive, Copy, Crown, FolderOpen, Plug, Target, UsersRound, Wallet } from 'lucide-react'
 import { toast } from 'sonner'
 import { useI18n } from '../../i18n'
-import { inputClass } from '../../lib/ui'
 import { cn } from '../../lib/utils'
 import { commandMessage, engineApi, type McpServer, type ProjectSummary } from '../../services/engine'
 import AgentAvatar from './AgentAvatar'
 import { BudgetFields, ConnectorTiles, EditorHero, EditorPage, EditorSection } from './AgencyEditor'
 import { useConnectorDirectory } from './useConnectorDirectory'
 import { useConfirm } from '../../components/ui/useConfirm'
+import { Select } from '../../components/ui/select'
 import type { AgencyAgent, AgencyTeam, AgencyTeamInput } from './types'
 
 /** Un equipo tiene hasta 8 agentes; para más, otro equipo (6.2). */
@@ -288,19 +288,17 @@ export default function TeamForm({ agents, team, onSaved, onCancel, onArchived }
       </EditorSection>
 
       <EditorSection icon={FolderOpen} title={t('agency.team.project')} hint={t('agency.team.projectHint')}>
-        <select
-          className={inputClass}
+        <Select
           value={projectId ?? ''}
-          aria-label={t('agency.team.project')}
-          onChange={(event) => setProjectId(event.target.value || null)}
-          data-testid="agency-team-project"
-        >
-          <option value="">{t('agency.team.projectNone')}</option>
-          {projectGone && <option value={projectId!}>{t('agency.team.projectMissing')}</option>}
-          {teamProjects.map((project) => (
-            <option key={project.id} value={project.id} title={project.canonical_root}>{project.name}</option>
-          ))}
-        </select>
+          label={t('agency.team.project')}
+          onChange={(value) => setProjectId(value || null)}
+          testId="agency-team-project"
+          options={[
+            { value: '', label: t('agency.team.projectNone') },
+            ...(projectGone ? [{ value: projectId!, label: t('agency.team.projectMissing') }] : []),
+            ...teamProjects.map((project) => ({ value: project.id, label: project.name, detail: project.canonical_root })),
+          ]}
+        />
       </EditorSection>
 
       <EditorSection icon={Plug} title={t('agency.form.connectors')} hint={t('agency.team.connectorsHint')}>

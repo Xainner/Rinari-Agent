@@ -78,18 +78,24 @@ function ConnectorToolFields({ connectors, server, tool, onServer, onTool, idPre
     <div className="grid gap-3 sm:grid-cols-2">
       <label className="block">
         <span className={labelClass}>{t('agency.rules.connector')}</span>
-        <select value={server} data-testid={`${idPrefix}-server`} onChange={(event) => { onServer(event.target.value); onTool('') }} className={inputClass}>
-          <option value="">—</option>
-          {connectors.map((name) => <option key={name} value={name}>{name}</option>)}
-        </select>
+        <Select
+          label={t('agency.rules.connector')}
+          value={server}
+          testId={`${idPrefix}-server`}
+          onChange={(value) => { onServer(value); onTool('') }}
+          options={[{ value: '', label: '—' }, ...connectors.map((name) => ({ value: name, label: name }))]}
+        />
       </label>
       <label className="block">
         <span className={labelClass}>{t('agency.rules.tool')}</span>
         {tools.length > 0 ? (
-          <select value={tool} data-testid={`${idPrefix}-tool`} onChange={(event) => onTool(event.target.value)} className={inputClass}>
-            <option value="">—</option>
-            {tools.map((name) => <option key={name} value={name}>{name}</option>)}
-          </select>
+          <Select
+            label={t('agency.rules.tool')}
+            value={tool}
+            testId={`${idPrefix}-tool`}
+            onChange={onTool}
+            options={[{ value: '', label: '—' }, ...tools.map((name) => ({ value: name, label: name }))]}
+          />
         ) : (
           // Sin la lista (conector sin conectar): el nombre a mano, lo valida el Engine.
           <input value={tool} maxLength={MAX_TOOL_NAME} data-testid={`${idPrefix}-tool`} spellCheck={false} onChange={(event) => onTool(event.target.value)} className={`${inputClass} font-mono`} />
@@ -321,9 +327,13 @@ export default function RuleForm({ agentId, open, rule = null, onClose, onSaved,
               </label>
               <label className="block">
                 <span className={labelClass}>{t('agency.rules.onResultLabel')}</span>
-                <select value={onResult} data-testid="agency-rule-on-result" onChange={(event) => edit(setOnResult)(event.target.value as ScheduledToolSpec['on_result'])} className={inputClass}>
-                  {ON_RESULT.map((value) => <option key={value} value={value}>{t(`agency.rules.onResult.${value}` as I18nKey)}</option>)}
-                </select>
+                <Select<ScheduledToolSpec['on_result']>
+                  label={t('agency.rules.onResultLabel')}
+                  value={onResult}
+                  testId="agency-rule-on-result"
+                  onChange={edit(setOnResult)}
+                  options={ON_RESULT.map((value) => ({ value, label: t(`agency.rules.onResult.${value}` as I18nKey) }))}
+                />
               </label>
               {onResult === 'agent' && (
                 <label className="block">

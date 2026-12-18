@@ -4,7 +4,8 @@ import { engineApi, commandMessage, type ModelSummary, type ProviderSummary } fr
 import type { VisionSettings as Config } from '../../types/protocol.generated'
 import { useI18n } from '../../i18n'
 import { cn } from '../../lib/utils'
-import { inputClass, Section } from './parts'
+import { Section } from './parts'
+import { Select } from '../ui/select'
 import { useImageReadPrefs } from '../../stores/imageReadPrefs'
 import ImageCreationSettings from './ImageCreationSettings'
 
@@ -94,27 +95,23 @@ export default function VisionSettings({ models, providers, imageCreation = fals
 
           {config.mode !== 'conversation' && (
             <Section title={t('vision.modelTitle')} desc={t('vision.modelHint')}>
-              <select
-                aria-label={t('vision.modelTitle')}
-                className={inputClass}
+              <Select
+                label={t('vision.modelTitle')}
                 disabled={busy}
                 value={config.model_id ?? ''}
-                onChange={(event) => void save({ model_id: event.target.value || null })}
-              >
-                <option value="">{t('vision.noModel')}</option>
-                {providers.map((provider) => {
-                  const options = usable.filter((model) => model.provider_id === provider.id && visual(model))
-                  return options.length === 0 ? null : (
-                    <optgroup key={provider.id} label={provider.alias}>
-                      {options.map((model) => (
-                        <option key={model.id} value={model.id}>
-                          {model.alias}{model.capabilities?.vision === true ? '' : ` · ${t('vision.unknown')}`}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )
-                })}
-              </select>
+                onChange={(id) => void save({ model_id: id || null })}
+                options={[
+                  { value: '', label: t('vision.noModel') },
+                  // Por proveedor, como los grupos del selector nativo.
+                  ...providers.flatMap((provider) => usable
+                    .filter((model) => model.provider_id === provider.id && visual(model))
+                    .map((model) => ({
+                      value: model.id,
+                      label: `${model.alias}${model.capabilities?.vision === true ? '' : ` · ${t('vision.unknown')}`}`,
+                      group: provider.alias,
+                    }))),
+                ]}
+              />
             </Section>
           )}
         </>
@@ -132,9 +129,13 @@ function DefaultImageMode() {
   const setMode = useImageReadPrefs((state) => state.setMode)
   return (
     <Section title={t('vision.defaultRead')} desc={t('vision.defaultReadHint')}>
-      <select aria-label={t('vision.defaultRead')} className={inputClass} value={mode} onChange={(event) => setMode(event.target.value as typeof mode)} data-testid="vision-default-read">
-        {(['image', 'text', 'both'] as const).map((value) => <option key={value} value={value}>{t(`attach.read.${value}`)}</option>)}
-      </select>
+      <Select<typeof mode>
+        label={t('vision.defaultRead')}
+        value={mode}
+        onChange={setMode}
+        testId="vision-default-read"
+        options={(['image', 'text', 'both'] as const).map((value) => ({ value, label: t(`attach.read.${value}`) }))}
+      />
     </Section>
   )
 }

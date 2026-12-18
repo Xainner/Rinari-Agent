@@ -1,3 +1,4 @@
+import { Select } from '../../components/ui/select'
 import { useI18n } from '../../i18n'
 import { inputClass, labelClass } from '../../lib/ui'
 import type { ScheduleSpec } from '../../services/engine'
@@ -20,13 +21,12 @@ export default function ScheduleSpecField({ spec, onChange }: { spec: ScheduleSp
   return (
     <fieldset className="space-y-2">
       <legend className={labelClass}>{t('schedules.form.when')}</legend>
-      <select aria-label={t('schedules.form.when')} value={spec.kind} onChange={(event) => onChange(SPEC_DEFAULTS[event.target.value as ScheduleSpec['kind']]())} className={inputClass}>
-        <option value="once">{t('schedules.spec.once')}</option>
-        <option value="daily">{t('schedules.spec.daily')}</option>
-        <option value="weekly">{t('schedules.spec.weekly')}</option>
-        <option value="interval">{t('schedules.spec.interval')}</option>
-        <option value="cron">{t('schedules.spec.cron')}</option>
-      </select>
+      <Select<ScheduleSpec['kind']>
+        label={t('schedules.form.when')}
+        value={spec.kind}
+        onChange={(kind) => onChange(SPEC_DEFAULTS[kind]())}
+        options={(['once', 'daily', 'weekly', 'interval', 'cron'] as const).map((kind) => ({ value: kind, label: t(`schedules.spec.${kind}`) }))}
+      />
       {spec.kind === 'cron' && (
         <label className="block">
           <input aria-label={t('schedules.spec.cron')} value={spec.expr} spellCheck={false} onChange={(event) => onChange({ kind: 'cron', expr: event.target.value })} className={`${inputClass} font-mono`} />
@@ -52,19 +52,20 @@ export default function ScheduleSpecField({ spec, onChange }: { spec: ScheduleSp
             }}
             className={`${inputClass} w-24`}
           />
-          <select
-            aria-label={t('schedules.form.unit')}
+          <Select<'seconds' | 'minutes'>
+            className="w-auto"
+            label={t('schedules.form.unit')}
             value={spec.seconds !== undefined ? 'seconds' : 'minutes'}
             // Cambiar la unidad solo cambia la unidad (H-21): convertir 60 min
             // en 3600 s dejaba al dueño corrigiendo un número que no escribió.
-            onChange={(event) => onChange(event.target.value === 'seconds'
+            onChange={(unit) => onChange(unit === 'seconds'
               ? { kind: 'interval', seconds: Math.max(MIN_INTERVAL_SECONDS, spec.minutes ?? MIN_INTERVAL_SECONDS) }
               : { kind: 'interval', minutes: Math.max(1, spec.seconds ?? 1) })}
-            className={`${inputClass} w-auto`}
-          >
-            <option value="seconds">{t('schedules.form.seconds')}</option>
-            <option value="minutes">{t('schedules.form.minutes')}</option>
-          </select>
+            options={[
+              { value: 'seconds', label: t('schedules.form.seconds') },
+              { value: 'minutes', label: t('schedules.form.minutes') },
+            ]}
+          />
         </div>
       )}
       {spec.kind === 'weekly' && (

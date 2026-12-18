@@ -4,6 +4,7 @@ import { useI18n } from '../../i18n'
 import { commandMessage, engineApi, type ModelRoles } from '../../services/engine'
 import { useOptionalEngineData } from '../engine/EngineContext'
 import { Section } from '../../components/settings/parts'
+import { Select } from '../../components/ui/select'
 
 /**
  * Ajustes → Proveedores: el modelo de respaldo (sigue el turno cuando el
@@ -34,16 +35,18 @@ export default function ModelRolesSetting() {
     }
   }
 
+  const options = [
+    { value: '', label: t('modelRoles.none') },
+    ...models.map((model) => ({ value: model.id, label: model.provider ? `${model.alias} · ${model.provider}` : model.alias })),
+  ]
   const select = (role: 'fallback' | 'auxiliary') => (
-    <select
+    <Select
       id={`model-role-${role}`}
+      testId={`model-role-${role}`}
       value={roles[role] ?? ''}
-      onChange={(event) => void change({ [role]: event.target.value || null })}
-      className="field-input"
-    >
-      <option value="">{t('modelRoles.none')}</option>
-      {models.map((model) => <option key={model.id} value={model.id}>{model.alias}{model.provider ? ` · ${model.provider}` : ''}</option>)}
-    </select>
+      onChange={(value) => void change({ [role]: value || null })}
+      options={options}
+    />
   )
 
   return (

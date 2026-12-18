@@ -1,6 +1,7 @@
 import { Hammer, ListOrdered, NotebookText } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Markdown from '../../components/Markdown'
+import { Select } from '../../components/ui/select'
 import { useI18n } from '../../i18n'
 import { useOptionalEngineCommands, useOptionalEngineData, useOptionalRuntimeStore } from '../engine/EngineContext'
 import type { RuntimeStore } from '../engine/runtimeStore'
@@ -53,13 +54,17 @@ function Body({ sessionId, timelines }: { sessionId: string; timelines: Record<s
     <div className="plan-view" data-testid="plan-view" data-turn-id={plan.turnId}>
       <div className="plan-view-bar">
         {plans.length > 1 ? (
-          <select className="changes-turn-select" aria-label={t('plan.view.pick')} value={plan.turnId} onChange={(event) => setSelectedId(event.target.value)}>
-            {plans.map((entry, index) => (
-              <option key={entry.turnId} value={entry.turnId}>
-                {`${index === 0 ? t('plan.view.latest', { time: clock(entry.startedAt) }) : t('plan.view.at', { time: clock(entry.startedAt) })}${entry.version > 1 ? ` · ${t('plan.view.version', { n: entry.version })}` : ''}`}
-              </option>
-            ))}
-          </select>
+          <Select
+            compact
+            className="changes-turn-select"
+            label={t('plan.view.pick')}
+            value={plan.turnId}
+            onChange={setSelectedId}
+            options={plans.map((entry, index) => ({
+              value: entry.turnId,
+              label: `${index === 0 ? t('plan.view.latest', { time: clock(entry.startedAt) }) : t('plan.view.at', { time: clock(entry.startedAt) })}${entry.version > 1 ? ` · ${t('plan.view.version', { n: entry.version })}` : ''}`,
+            }))}
+          />
         ) : <span className="plan-view-when">{t('plan.view.at', { time: clock(plan.startedAt) })}</span>}
         <span className="flex-1" />
         {latest && <PlanAdjust sessionId={sessionId} planTurnId={plan.turnId} disabled={busy} />}

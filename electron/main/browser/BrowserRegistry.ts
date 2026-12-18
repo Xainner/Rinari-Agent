@@ -32,6 +32,7 @@ import { adoptKept, directToShare, keptToAdopt } from './keptContext'
 import { isNavigableUrl, safeDownloadName } from './operations'
 import type { OwnerInputKind } from './ownerActivity'
 import { openedTabPlacement, windowOpenDecision, type TargetState } from './tabs'
+import { plainChromeUserAgent } from './userAgent'
 import type { ResolvedLayout } from './ViewLayoutCoordinator'
 
 /**
@@ -378,8 +379,22 @@ export class BrowserRegistry {
   private stopDownloadRouting: (() => void) | null = null
   /** Las páginas siguen pintando con la ventana oculta (`keepPainting`). */
   private painting = false
+  /** Perfiles que ya se presentan como Chrome (`presentAsChrome`). */
+  private readonly plainAgents = new Set<string>()
 
   constructor(private readonly deps: RegistryDeps) {}
+
+  /**
+   * El perfil se presenta a los sitios como el Chrome que es, antes de su
+   * primera página (ver `plainChromeUserAgent`): con el agente de Electron,
+   * WhatsApp Web no abre y una bandeja de Presencia no se puede ni iniciar.
+   */
+  private presentAsChrome(partition: string): void {
+    if (this.plainAgents.has(partition)) return
+    this.plainAgents.add(partition)
+    const profile = electronSession.fromPartition(partition)
+    profile.setUserAgent(plainChromeUserAgent(profile.getUserAgent()))
+  }
 
   /**
    * Con la ventana oculta, las páginas siguen pintando y recibiendo clics
@@ -441,6 +456,7 @@ export class BrowserRegistry {
 
     const contextId = randomUUID()
     const partition = profile ?? this.deps.partitionFor?.(sessionId) ?? BROWSER_PARTITION
+    this.presentAsChrome(partition)
     const container = new View()
     // En el suelo, no a cero: ver `LAYOUT_FLOOR`. Un contexto que se usa antes
     // de que el usuario abra el panel tiene que maquetar igual.

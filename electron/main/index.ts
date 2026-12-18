@@ -25,6 +25,7 @@ import {
   type TargetEntry,
 } from './browser/BrowserRegistry'
 import { InboxWatcher, type BrowserInbox, type WatchedPage } from './presence/inboxWatcher'
+import { nativeContextView } from './browser/contextView'
 import { HiddenWake } from './browser/hiddenWake'
 import { isHostChannelEvent, isNavigableUrl } from './browser/operations'
 import { loadPage } from './browser/loadPage'
@@ -1054,8 +1055,10 @@ function browserServices(): HostServices['browser'] {
 
   return {
     // Consulta sin efectos: mirar el estado desde la UI no abre un navegador.
+    // Una conversación que el Engine de aquí no tiene (la de un servidor) no
+    // tiene navegador en este equipo: se dice así, no con su «Session not found».
     context: async (sessionId) =>
-      withHostState(sessionId, await engine.request('browser.context.get', { session_id: sessionId })),
+      withHostState(sessionId, await nativeContextView(sessionId, () => engine.request('browser.context.get', { session_id: sessionId }))),
 
     prepare: async (sessionId) => withHostState(sessionId, await prepareContext(sessionId)),
 

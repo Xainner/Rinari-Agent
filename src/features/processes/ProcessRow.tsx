@@ -17,7 +17,7 @@ import {
 } from './processesModel'
 
 import { platform } from '../../platform'
-import { useSessionDockStore } from '../../stores/sessionDock'
+import { openInConversationBrowser } from '../browser/openInPanel'
 
 function statusColor(key: ReturnType<typeof deriveStatusKey>): string {
   switch (key) {
@@ -88,23 +88,12 @@ export default function ProcessRow({
   const stopping = stopState.state === 'requesting' || stopState.state === 'reconciling'
   const validUrl = typeof resource.url === 'string' && isHttpUrl(resource.url) ? resource.url : null
   const port = validUrl ? new URL(validUrl).port : ''
-  const openView = useSessionDockStore((state) => state.openView)
   const openUrl = (url: string) => {
     setUrlError('')
     const external = () => platform().opener.openUrl(url).catch((reason: unknown) =>
       setUrlError(reason instanceof Error ? reason.message : String(reason)),
     )
-    if (!sessionId) {
-      void external()
-      return
-    }
-    try {
-      openView(sessionId, 'browser')
-      void platform().browser.navigate(sessionId, url).catch(external)
-    } catch {
-      // Un host sin navegador en el panel: el del sistema.
-      void external()
-    }
+    openInConversationBrowser(sessionId, url, external)
   }
 
   return (

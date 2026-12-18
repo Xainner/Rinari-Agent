@@ -106,9 +106,14 @@ export function useNativeBrowser(
     overlayDepth?: number
     /** Con este contexto, ¿se presenta la página? La de inicio la tapa (#46). */
     presentWhen?: (context: NativeBrowserContext | null) => boolean
+    /**
+     * `false`: este equipo no tiene navegador para la conversación (es de
+     * otro entorno). No se consulta al host ni se reserva hueco.
+     */
+    enabled?: boolean
   },
 ): NativeBrowserState {
-  const { overlayDepth = 0, presentWhen } = options
+  const { overlayDepth = 0, presentWhen, enabled = true } = options
   const [context, setContext] = useState<NativeBrowserContext | null>(null)
   const [error, setError] = useState('')
   const [focusAddress, setFocusAddress] = useState(0)
@@ -184,7 +189,7 @@ export function useNativeBrowser(
 
   // Metadata: una carga inicial y después por evento. Sin temporizadores.
   useEffect(() => {
-    if (!sessionId) return
+    if (!sessionId || !enabled) return
     let alive = true
     let unsubscribe: (() => void) | undefined
 
@@ -222,12 +227,12 @@ export function useNativeBrowser(
       unsubscribe?.()
       stopShortcuts?.()
     }
-  }, [sessionId])
+  }, [sessionId, enabled])
 
   // El slot se reserva mientras el panel existe. Al desmontar se **retira la
   // presentación**, no el contexto: el turno sigue y la página también.
   useEffect(() => {
-    if (!sessionId) return
+    if (!sessionId || !enabled) return
     let alive = true
     void platform()
       .browser.attachSlot(sessionId)
@@ -253,7 +258,7 @@ export function useNativeBrowser(
       if (slot) setSurface(slot, null)
       if (slot) void platform().browser.detachSlot(slot)
     }
-  }, [sessionId, publish, setSurface])
+  }, [sessionId, enabled, publish, setSurface])
 
   // Todo lo que mueve el slot: su propio tamaño, el scroll de un antepasado,
   // la ventana, y los cambios de visibilidad u overlay.

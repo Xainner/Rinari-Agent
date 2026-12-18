@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { useI18n } from '../../i18n'
 import { commandMessage } from '../../services/engine'
 import { platform, type WorkspaceMedia } from '../../platform'
-import { useSessionDockStore } from '../../stores/sessionDock'
+import { openInConversationBrowser } from '../browser/openInPanel'
 import { FileLink, FileTurnContext, useFileWorkspace, type FileWorkspaceController } from '../files/FileWorkspace'
 import { MediaPlayer } from '../files/MediaPlayer'
 import { durationFromText } from '../files/AudioPlayer'
@@ -84,7 +84,6 @@ function PresentedTile({ file, index, single }: { file: PresentedFile; index: nu
   const { t } = useI18n()
   const files = useFileWorkspace()
   const turnId = useContext(FileTurnContext)
-  const openView = useSessionDockStore((state) => state.openView)
   const ref = useRef<HTMLLIElement>(null)
   const near = useNearView(ref)
   const [detail, setDetail] = useState<string | null>(null)
@@ -94,10 +93,7 @@ function PresentedTile({ file, index, single }: { file: PresentedFile; index: nu
   const open = () => {
     if (web && file.url) {
       const url = file.url
-      if (files) {
-        openView(files.sessionId, 'browser')
-        void platform().browser.navigate(files.sessionId, url).catch(() => platform().opener.openUrl(url))
-      } else void platform().opener.openUrl(url).catch((error) => toast.error(commandMessage(error)))
+      openInConversationBrowser(files?.sessionId, url, () => platform().opener.openUrl(url).catch((error) => toast.error(commandMessage(error))))
     } else if (target) files?.open(target, turnId)
   }
   const context: TileContext = { file, href, near, files, turnId, open, setDetail }

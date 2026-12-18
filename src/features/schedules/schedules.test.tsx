@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { EngineEventMsg, ScheduledRun, ScheduledTask } from '../../services/engine'
+import { chooseOption, optionNames } from '../../test/select'
 
 let emit: (event: EngineEventMsg) => void = () => {}
 vi.mock('../../services/engine', () => ({
@@ -138,7 +139,7 @@ it('creates a weekly task with its grants', async () => {
   act(() => useScheduleForm.getState().openNew())
   fireEvent.change(await screen.findByLabelText('Nombre'), { target: { value: 'Backup' } })
   fireEvent.change(screen.getByLabelText('Qué debe hacer Rinari'), { target: { value: 'Haz el backup' } })
-  fireEvent.change(screen.getByLabelText('Cuándo'), { target: { value: 'weekly' } })
+  await chooseOption(screen.getByLabelText('Cuándo'), 'Algunos días de la semana')
   fireEvent.click(screen.getByRole('button', { name: 'Vie' }))
   fireEvent.change(screen.getByLabelText('Añadir'), { target: { value: 'shell.exec' } })
   fireEvent.click(screen.getByRole('button', { name: 'Añadir' }))
@@ -159,15 +160,15 @@ it('a task runs in the project permissions unless it has its own; full access as
   act(() => useScheduleForm.getState().openNew())
   fireEvent.change(await screen.findByLabelText('Nombre'), { target: { value: 'Limpieza' } })
   fireEvent.change(screen.getByLabelText('Qué debe hacer Rinari'), { target: { value: 'Borra temporales' } })
-  const select = screen.getByTestId('schedule-permission') as HTMLSelectElement
-  expect(select.value).toBe('')
-  expect(within(select).getByRole('option', { name: 'Los del proyecto (Proyecto)' })).toBeTruthy()
-  fireEvent.change(screen.getByLabelText('Proyecto'), { target: { value: 'prj_1' } })
-  expect(within(select).getByRole('option', { name: 'Los del proyecto (Solo lectura)' })).toBeTruthy()
-  fireEvent.change(select, { target: { value: 'full-access' } })
-  expect(select.value).toBe('')
+  const select = screen.getByTestId('schedule-permission')
+  expect(select.dataset.value).toBe('')
+  expect(await optionNames(select)).toContain('Los del proyecto (Proyecto)')
+  await chooseOption(screen.getByLabelText('Proyecto'), 'Rinari CLI')
+  expect(select.textContent).toBe('Los del proyecto (Solo lectura)')
+  await chooseOption(select, 'Acceso completo')
+  expect(select.dataset.value).toBe('')
   fireEvent.click(await screen.findByRole('button', { name: 'Activar acceso completo' }))
-  await waitFor(() => expect(select.value).toBe('full-access'))
+  await waitFor(() => expect(select.dataset.value).toBe('full-access'))
   fireEvent.click(screen.getByRole('button', { name: 'Crear tarea' }))
   await waitFor(() => expect(engineApi.scheduleCreate).toHaveBeenCalled())
   expect(vi.mocked(engineApi.scheduleCreate).mock.calls[0][0]).toMatchObject({ project_id: 'prj_1', permission_profile: 'full-access' })
@@ -316,7 +317,7 @@ it('a command task runs a command with a cron schedule, and its runs show the ou
   expect(screen.queryByLabelText('Qué debe hacer Rinari')).toBeNull()
   fireEvent.change(screen.getByLabelText('Comando'), { target: { value: 'npm run backup' } })
   fireEvent.change(screen.getByLabelText('Carpeta'), { target: { value: 'C:/proyectos/app' } })
-  fireEvent.change(screen.getByLabelText('Cuándo'), { target: { value: 'cron' } })
+  await chooseOption(screen.getByLabelText('Cuándo'), 'Expresión cron')
   fireEvent.change(screen.getByLabelText('Expresión cron'), { target: { value: '0 2 * * *' } })
   fireEvent.click(screen.getByRole('button', { name: 'Crear tarea' }))
   await waitFor(() => expect(engineApi.scheduleCreate).toHaveBeenCalled())
@@ -461,13 +462,13 @@ it('H-21: an existing «tell me if it fails» command saves notices to match', a
 it('H-21: switching minutes and seconds keeps the number; the next run shows seconds under a minute', async () => {
   wrap(<ScheduleForm />)
   act(() => useScheduleForm.getState().openNew())
-  fireEvent.change(await screen.findByLabelText('Cuándo'), { target: { value: 'interval' } })
+  await chooseOption(await screen.findByLabelText('Cuándo'), 'Cada cierto tiempo')
   const every = screen.getByLabelText('Cada') as HTMLInputElement
   expect(every.value).toBe('60')
-  fireEvent.change(screen.getByLabelText('Unidad'), { target: { value: 'seconds' } })
+  await chooseOption(screen.getByLabelText('Unidad'), 'segundos')
   expect((screen.getByLabelText('Cada') as HTMLInputElement).value).toBe('60')
   fireEvent.change(screen.getByLabelText('Cada'), { target: { value: '20' } })
-  fireEvent.change(screen.getByLabelText('Unidad'), { target: { value: 'minutes' } })
+  await chooseOption(screen.getByLabelText('Unidad'), 'minutos')
   expect((screen.getByLabelText('Cada') as HTMLInputElement).value).toBe('20')
 
   const { formatWhen } = await import('./scheduleModel')

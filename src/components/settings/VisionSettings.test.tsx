@@ -32,12 +32,15 @@ it('choosing the auxiliary model saves at once and leaves the execution policy a
   vi.mocked(engineApi.visionSettingsSet).mockImplementation(async (c) => ({ ...c, execution: { max_concurrency: 8, providers: {}, models: {} } }))
   render(<I18nProvider lang="es"><VisionSettings providers={providers} models={models} /></I18nProvider>)
   const select = await screen.findByLabelText('Modelo visual auxiliar')
+  await userEvent.click(select)
   // What the catalog says cannot see is not offered; unknown is marked.
-  expect(screen.queryByRole('option', { name: /Ciego/ })).toBeNull()
-  expect(screen.getByRole('option', { name: 'Quizás · sin confirmar' })).toBeTruthy()
+  expect(screen.queryByRole('menuitem', { name: /Ciego/ })).toBeNull()
+  expect(await screen.findByRole('menuitem', { name: 'Quizás · sin confirmar' })).toBeTruthy()
+  // Grouped by provider, as the native optgroups were.
+  expect(screen.getByRole('group', { name: 'Proveedor' })).toBeTruthy()
   // No per-model capability list any more: the catalog knows.
   expect(screen.queryByText(/Capacidad visual por modelo/)).toBeNull()
-  await userEvent.selectOptions(select, 'sees')
+  await userEvent.click(screen.getByRole('menuitem', { name: /^Ve/ }))
   await waitFor(() => expect(engineApi.visionSettingsSet).toHaveBeenCalledTimes(1))
   const sent = vi.mocked(engineApi.visionSettingsSet).mock.calls[0][0]
   expect(sent).toMatchObject({ mode: 'dedicated', model_id: 'sees' })

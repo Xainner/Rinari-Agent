@@ -3646,6 +3646,8 @@ export const es = {
   'plan.implement': 'Implementar plan',
   'models.noneFound': 'No se encontraron modelos.',
   'common.close': 'Cerrar',
+  'select.search': 'Buscar…',
+  'select.noMatches': 'Sin coincidencias',
   'settings.shortcuts.recording': 'Pulsa una combinación…',
   'settings.shortcuts.howTo': 'Usa Ctrl, Alt o Shift junto a otra tecla. Esc cancela.',
   'settings.shortcuts.reset': 'Restaurar',

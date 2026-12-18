@@ -4,6 +4,7 @@ import { useUIStore } from '../../stores/ui'
 import { useBoardStore } from '../../stores/board'
 import { inputClass, Row, Section } from './parts'
 import { Switch } from '../ui/switch'
+import { Select } from '../ui/select'
 import BackgroundSettings from './BackgroundSettings'
 
 /** Settings > General (§19): idioma + comportamiento. Guardado inmediato. */
@@ -30,15 +31,17 @@ export default function GeneralSettings({
     <div className="space-y-6">
       <Section title={t('settings.language')}>
         <div className="max-w-xs">
-          <select
-            aria-label={t('settings.language')}
+          <Select<Language>
+            label={t('settings.language')}
             value={language}
-            onChange={(e) => onLanguageChange(e.target.value as Language)}
-            className={inputClass}
-          >
-            <option value="es">Español</option>
-            <option value="en">English</option>
-          </select>
+            onChange={onLanguageChange}
+            testId="settings-language"
+            // Cada idioma con su propio nombre: se reconoce aunque no se lea el actual.
+            options={[
+              { value: 'es', label: 'Español' },
+              { value: 'en', label: 'English' },
+            ]}
+          />
         </div>
       </Section>
 

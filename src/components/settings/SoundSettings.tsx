@@ -3,7 +3,8 @@ import { useI18n, type I18nKey } from '../../i18n'
 import { previewSound } from '../../services/notificationSounds'
 import { SOUND_CATEGORIES, SOUND_PACKS, useSoundPrefs, type SoundCategory } from '../../stores/soundPrefs'
 import { Switch } from '../ui/switch'
-import { inputClass, Row, Section } from './parts'
+import { Select } from '../ui/select'
+import { Row, Section } from './parts'
 
 const CATEGORY_KEYS: Record<SoundCategory, { title: I18nKey; hint: I18nKey }> = {
   attention: { title: 'settings.sounds.attention', hint: 'settings.sounds.attentionHint' },
@@ -31,15 +32,14 @@ export default function SoundSettings() {
         title={t('settings.sounds.pack')}
         desc={t('settings.sounds.packHint')}
         control={
-          <select
+          <Select<typeof prefs.pack>
+            className="w-44"
             value={prefs.pack}
             disabled={!prefs.enabled}
-            onChange={(event) => prefs.update({ pack: event.target.value as typeof prefs.pack })}
-            aria-label={t('settings.sounds.pack')}
-            className={inputClass}
-          >
-            {SOUND_PACKS.map((pack) => <option key={pack} value={pack}>{t(`settings.sounds.pack.${pack}` as I18nKey)}</option>)}
-          </select>
+            onChange={(pack) => prefs.update({ pack })}
+            label={t('settings.sounds.pack')}
+            options={SOUND_PACKS.map((pack) => ({ value: pack, label: t(`settings.sounds.pack.${pack}` as I18nKey) }))}
+          />
         }
       />
       <Row

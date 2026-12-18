@@ -13,6 +13,7 @@ import { useFileWorkspace } from '../files/FileWorkspace'
 import ChangesPanel from './ChangesPanel'
 import DiffView from './DiffView'
 import { SegTabPill } from '../../components/ui/SegTabPill'
+import { Select } from '../../components/ui/select'
 
 type TurnWithChanges = { turnId: string; startedAt: number; files: TurnChangedFile[]; item?: ChangeSetTimelineItem; active?: boolean }
 
@@ -103,13 +104,17 @@ function Body({ sessionId, path, turns }: { sessionId: string; path: string | nu
           </div>
         )}
         {scope === 'turn' && turns.length > 1 && current && (
-          <select className="changes-turn-select" aria-label={t('changes.view.pickTurn')} value={current.turnId} onChange={(event) => { setTurnId(event.target.value); setSelected(null) }}>
-            {turns.map((turn, index) => (
-              <option key={turn.turnId} value={turn.turnId}>
-                {index === 0 ? t('changes.view.lastTurn', { time: clock(turn.startedAt) }) : t('changes.view.turnAt', { time: clock(turn.startedAt) })}
-              </option>
-            ))}
-          </select>
+          <Select
+            compact
+            className="changes-turn-select"
+            label={t('changes.view.pickTurn')}
+            value={current.turnId}
+            onChange={(turnId) => { setTurnId(turnId); setSelected(null) }}
+            options={turns.map((turn, index) => ({
+              value: turn.turnId,
+              label: index === 0 ? t('changes.view.lastTurn', { time: clock(turn.startedAt) }) : t('changes.view.turnAt', { time: clock(turn.startedAt) }),
+            }))}
+          />
         )}
         {undoable && current?.item && (
           <button type="button" className="btn btn-ghost btn-xs changes-view-undo" disabled={undo.working || !canUndoTurn(current.item, current.active === true)} onClick={undo.prepare}>

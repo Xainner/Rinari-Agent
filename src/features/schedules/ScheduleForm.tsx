@@ -147,12 +147,17 @@ export default function ScheduleForm() {
                 </label>
                 <label className="block">
                   <span className={labelClass}>{t('schedules.form.shell')}</span>
-                  <select value={command.shell ?? 'default'} onChange={(event) => setCommand({ shell: event.target.value as typeof command.shell })} className={inputClass}>
-                    <option value="default">{t('schedules.shell.default')}</option>
-                    <option value="powershell">PowerShell</option>
-                    <option value="cmd">cmd</option>
-                    <option value="bash">bash</option>
-                  </select>
+                  <Select<NonNullable<typeof command.shell>>
+                    label={t('schedules.form.shell')}
+                    value={command.shell ?? 'default'}
+                    onChange={(shell) => setCommand({ shell })}
+                    options={[
+                      { value: 'default', label: t('schedules.shell.default') },
+                      { value: 'powershell', label: 'PowerShell' },
+                      { value: 'cmd', label: 'cmd' },
+                      { value: 'bash', label: 'bash' },
+                    ]}
+                  />
                 </label>
                 <label className="block">
                   <span className={labelClass}>{t('schedules.form.timeout')}</span>
@@ -224,47 +229,53 @@ export default function ScheduleForm() {
               <div className="grid gap-3 sm:grid-cols-3">
                 <label className="block sm:col-span-3">
                   <span className={labelClass}>{t('schedules.form.project')}</span>
-                  <select value={draft.project_id ?? ''} onChange={(event) => update({ project_id: event.target.value || null })} className={inputClass}>
-                    <option value="">{t('schedules.form.noProject')}</option>
-                    {data.projects.map((project) => (
-                      <option key={project.id} value={project.id}>{project.name}</option>
-                    ))}
-                  </select>
+                  <Select
+                    label={t('schedules.form.project')}
+                    value={draft.project_id ?? ''}
+                    onChange={(id) => update({ project_id: id || null })}
+                    options={[{ value: '', label: t('schedules.form.noProject') }, ...data.projects.map((project) => ({ value: project.id, label: project.name }))]}
+                  />
                 </label>
                 <label className="block">
                   <span className={labelClass}>{t('schedules.form.mode')}</span>
-                  <select value={draft.mode ?? 'build'} onChange={(event) => update({ mode: event.target.value as ScheduledTaskInput['mode'] })} className={inputClass}>
-                    <option value="plan">PLAN</option>
-                    <option value="build">BUILD</option>
-                    <option value="review">REVIEW</option>
-                  </select>
+                  <Select<NonNullable<ScheduledTaskInput['mode']>>
+                    label={t('schedules.form.mode')}
+                    value={draft.mode ?? 'build'}
+                    onChange={(mode) => update({ mode })}
+                    options={[
+                      { value: 'plan', label: 'PLAN' },
+                      { value: 'build', label: 'BUILD' },
+                      { value: 'review', label: 'REVIEW' },
+                    ]}
+                  />
                 </label>
                 <label className="block sm:col-span-2 schedule-permission" data-mode={draft.permission_profile ?? 'project'}>
                   <span className={labelClass}>{t('schedules.form.permission')}</span>
-                  <select
+                  <Select<NonNullable<ScheduledTaskInput['permission_profile']> | ''>
+                    label={t('schedules.form.permission')}
                     value={draft.permission_profile ?? ''}
-                    data-testid="schedule-permission"
-                    onChange={(event) => {
-                      const value = event.target.value as NonNullable<ScheduledTaskInput['permission_profile']> | ''
+                    testId="schedule-permission"
+                    onChange={(value) => {
                       if (value === 'full-access') setConfirmFull(true)
                       else update({ permission_profile: value || null })
                     }}
-                    className={inputClass}
-                  >
-                    <option value="">{t('schedules.form.permissionDefault', { mode: t(PERMISSION_LABEL[data.projects.find((project) => project.id === draft.project_id)?.permission_profile ?? 'workspace']) })}</option>
-                    <option value="read-only">{t('perm.readOnly')}</option>
-                    <option value="workspace">{t('perm.workspace')}</option>
-                    <option value="full-access">{t('perm.fullAccess')}</option>
-                  </select>
+                    options={[
+                      { value: '', label: t('schedules.form.permissionDefault', { mode: t(PERMISSION_LABEL[data.projects.find((project) => project.id === draft.project_id)?.permission_profile ?? 'workspace']) }) },
+                      { value: 'read-only', label: t('perm.readOnly') },
+                      { value: 'workspace', label: t('perm.workspace') },
+                      { value: 'full-access', label: t('perm.fullAccess') },
+                    ]}
+                  />
                 </label>
                 <label className="block sm:col-span-2">
                   <span className={labelClass}>{t('schedules.form.model')}</span>
-                  <select value={draft.model ?? ''} onChange={(event) => update({ model: event.target.value || null })} className={inputClass}>
-                    <option value="">{t('schedules.form.defaultModel')}</option>
-                    {data.models.filter((model) => model.saved !== false).map((model) => (
-                      <option key={model.id} value={model.alias}>{model.alias}</option>
-                    ))}
-                  </select>
+                  <Select
+                    label={t('schedules.form.model')}
+                    value={draft.model ?? ''}
+                    onChange={(alias) => update({ model: alias || null })}
+                    // La tarea guarda el alias: dos modelos con el mismo alias son una sola opción.
+                    options={[{ value: '', label: t('schedules.form.defaultModel') }, ...[...new Set(data.models.filter((model) => model.saved !== false).map((model) => model.alias))].map((alias) => ({ value: alias, label: alias }))]}
+                  />
                 </label>
               </div>
 

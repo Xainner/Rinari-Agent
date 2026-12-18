@@ -50,7 +50,7 @@ Antes de escribir estilos, usa lo que ya existe:
 
 - Botones: clases `.btn` + `btn-primary | btn-secondary | btn-ghost | btn-quiet | btn-danger` y tamaños `btn-sm | btn-xs | btn-lg | btn-icon` (también vía `<Button>`).
 - Campos: `.field-input`, `.field-label`, `.field-hint`.
-- Selectores: `<Select>` de `src/components/ui/select.tsx` (disparador con icono, nombre y chevron; lista `.r-pop` con iconos, check e insignia; `compact` para barras). Nada de `<select>` nativo en lo nuevo: su lista es el menú del sistema.
+- Selectores: `<Select>` de `src/components/ui/select.tsx` (disparador con icono, nombre y chevron; lista `.r-pop` en un portal con iconos, check, insignia, grupos y opciones deshabilitadas; `compact` para barras). Se abre hacia arriba si abajo no cabe, la lista larga se desplaza por dentro y desde 10 opciones trae un campo que filtra al escribir. Nada de `<select>` nativo: su lista es el menú del sistema, y un test falla si aparece uno. Los códigos de idioma se muestran por su nombre (`languageName` de `src/lib/languageNames.ts`).
 - Progreso: `<ProgressBar>` de `src/components/ui/progress-bar.tsx` (indeterminada sin `value`). Un test falla si aparece un `<progress>` nativo.
 - Casillas: `<input type="checkbox" className="r-checkbox">` (dibuja su check al marcarse y una raya con `indeterminate`); nada de `accent-color` sobre la casilla del sistema.
 - Chips de estado: `.r-chip` con `data-tone` (`accent`, `success`, `warning`, `danger`; sin tono, neutro). Una superficie solo ajusta tamaño (`.skill-status`, `.goal-chip`), no colores.

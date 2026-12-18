@@ -1,7 +1,8 @@
 import { Globe } from 'lucide-react'
 import { useI18n } from '../../i18n'
 import { SEARCH_ENGINES, useBrowserPrefs, type SearchEngine } from '../../stores/browserPrefs'
-import { inputClass, Row, Section } from './parts'
+import { Select } from '../ui/select'
+import { Row, Section } from './parts'
 
 /**
  * Ajustes → Navegador (plan 0.4.0 #46): con qué buscador se busca lo que
@@ -26,17 +27,14 @@ export default function BrowserSettings() {
           title={t('settings.browser.engine')}
           desc={t('settings.browser.engineHint')}
           control={
-            <select
-              className={inputClass}
-              aria-label={t('settings.browser.engine')}
-              data-testid="browser-search-engine"
+            <Select<SearchEngine>
+              className="w-44"
+              label={t('settings.browser.engine')}
+              testId="browser-search-engine"
               value={engine}
-              onChange={(event) => setEngine(event.target.value as SearchEngine)}
-            >
-              {(Object.keys(SEARCH_ENGINES) as SearchEngine[]).map((id) => (
-                <option key={id} value={id}>{SEARCH_ENGINES[id].label}</option>
-              ))}
-            </select>
+              onChange={setEngine}
+              options={(Object.keys(SEARCH_ENGINES) as SearchEngine[]).map((id) => ({ value: id, label: SEARCH_ENGINES[id].label }))}
+            />
           }
         />
       </Section>

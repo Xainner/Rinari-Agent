@@ -2,6 +2,7 @@
 // Plan 0.4.0 #55: los planes de la conversación y su vista en el panel lateral.
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { chooseOption } from '../../test/select'
 import { afterEach, expect, it, vi } from 'vitest'
 import { I18nProvider } from '../../i18n'
 import type { TurnTimeline } from '../activity/types'
@@ -68,7 +69,7 @@ it('la vista enseña el último plan con sus pasos y deja elegir los anteriores'
   expect(within(view).getByRole('heading', { name: 'Tarjetas regalo: venta en caja' })).toBeTruthy()
   expect(within(view).getByRole('region', { name: '3 pasos' })).toBeTruthy()
   expect(within(view).getByRole('button', { name: 'Implementar plan' })).toBeTruthy()
-  await userEvent.selectOptions(within(view).getByRole('combobox', { name: 'Plan' }), 't1')
+  await chooseOption(within(view).getByRole('button', { name: 'Plan' }), /^Plan de las/)
   expect(screen.getByTestId('plan-view').dataset.turnId).toBe('t1')
   // Un plan anterior no se implementa desde aquí: solo el último.
   expect(screen.queryByRole('button', { name: 'Implementar plan' })).toBeNull()

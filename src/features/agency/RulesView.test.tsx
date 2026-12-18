@@ -4,6 +4,7 @@
 // se editan, se prueban, se pausan y muestran su historial.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { chooseOption } from '../../test/select'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { I18nProvider } from '../../i18n'
 import type { ScheduledRun, ScheduledTask, ScheduledTaskInput } from '../../services/engine'
@@ -131,11 +132,10 @@ it('the owner writes a new rule and it is created at once, for this agent', asyn
   render(<I18nProvider lang="es"><RulesView sessionId="ses_1" /></I18nProvider>)
   await userEvent.click(screen.getByTestId('agency-rule-new'))
   fireEvent.change(await screen.findByTestId('agency-rule-name'), { target: { value: 'Avisos de CI' } })
-  const server = await screen.findByTestId('agency-rule-server')
-  await waitFor(() => expect(server.querySelectorAll('option').length).toBe(3))
-  fireEvent.change(server, { target: { value: 'gmail' } })
-  await waitFor(() => expect(screen.getByTestId('agency-rule-tool').tagName).toBe('SELECT'))
-  fireEvent.change(screen.getByTestId('agency-rule-tool'), { target: { value: 'search' } })
+  await chooseOption(await screen.findByTestId('agency-rule-server'), 'gmail')
+  // Con la lista del conector, la herramienta se elige (antes se escribe a mano).
+  await waitFor(() => expect(screen.getByTestId('agency-rule-tool').tagName).toBe('BUTTON'))
+  await chooseOption(screen.getByTestId('agency-rule-tool'), 'search')
   fireEvent.change(screen.getByTestId('agency-rule-args'), { target: { value: '{"query": "is:unread"}' } })
   await userEvent.click(screen.getByTestId('agency-rule-add'))
   await waitFor(() => expect(scheduleCreate).toHaveBeenCalledTimes(1))
@@ -204,11 +204,10 @@ it('a new rule respects the limits Rinari checks, and editing clears the error',
   render(<I18nProvider lang="es"><RulesView sessionId="ses_1" /></I18nProvider>)
   await userEvent.click(screen.getByTestId('agency-rule-new'))
   fireEvent.change(await screen.findByTestId('agency-rule-name'), { target: { value: 'Límites' } })
-  const server = await screen.findByTestId('agency-rule-server')
-  await waitFor(() => expect(server.querySelectorAll('option').length).toBe(3))
-  fireEvent.change(server, { target: { value: 'gmail' } })
-  await waitFor(() => expect(screen.getByTestId('agency-rule-tool').tagName).toBe('SELECT'))
-  fireEvent.change(screen.getByTestId('agency-rule-tool'), { target: { value: 'search' } })
+  await chooseOption(await screen.findByTestId('agency-rule-server'), 'gmail')
+  // Con la lista del conector, la herramienta se elige (antes se escribe a mano).
+  await waitFor(() => expect(screen.getByTestId('agency-rule-tool').tagName).toBe('BUTTON'))
+  await chooseOption(screen.getByTestId('agency-rule-tool'), 'search')
 
   // Una carpeta relativa no se puede vigilar.
   fireEvent.change(screen.getByLabelText('Solo si cambió esta carpeta (opcional)'), { target: { value: 'docs' } })
@@ -235,20 +234,19 @@ it('a connector rule that hands the result to the agent says what to ask; a deli
   render(<I18nProvider lang="es"><RulesView sessionId="ses_1" /></I18nProvider>)
   await userEvent.click(screen.getByTestId('agency-rule-new'))
   fireEvent.change(await screen.findByTestId('agency-rule-name'), { target: { value: 'Resumen' } })
-  const server = await screen.findByTestId('agency-rule-server')
-  await waitFor(() => expect(server.querySelectorAll('option').length).toBe(3))
-  fireEvent.change(server, { target: { value: 'gmail' } })
-  await waitFor(() => expect(screen.getByTestId('agency-rule-tool').tagName).toBe('SELECT'))
-  fireEvent.change(screen.getByTestId('agency-rule-tool'), { target: { value: 'search' } })
+  await chooseOption(await screen.findByTestId('agency-rule-server'), 'gmail')
+  // Con la lista del conector, la herramienta se elige (antes se escribe a mano).
+  await waitFor(() => expect(screen.getByTestId('agency-rule-tool').tagName).toBe('BUTTON'))
+  await chooseOption(screen.getByTestId('agency-rule-tool'), 'search')
 
-  fireEvent.change(screen.getByTestId('agency-rule-on-result'), { target: { value: 'deliver' } })
+  await chooseOption(screen.getByTestId('agency-rule-on-result'), 'A otro conector')
   const delivery = screen.getByRole('group', { name: 'A dónde lo manda' })
   expect(delivery.querySelector('textarea')?.value).toBe('{}')
   expect(screen.queryByTestId('agency-rule-result-prompt')).toBeNull()
   // Handed to another connector: no «where the result goes» choice.
   expect(screen.queryByTestId('agency-rule-deliver-to')).toBeNull()
 
-  fireEvent.change(screen.getByTestId('agency-rule-on-result'), { target: { value: 'agent' } })
+  await chooseOption(screen.getByTestId('agency-rule-on-result'), 'Se lo pasa al agente')
   expect(screen.getByTestId('agency-rule-deliver-to')).toBeTruthy()
   fireEvent.change(screen.getByTestId('agency-rule-result-prompt'), { target: { value: 'Resúmelos en una línea.' } })
   await userEvent.click(screen.getByTestId('agency-rule-add'))

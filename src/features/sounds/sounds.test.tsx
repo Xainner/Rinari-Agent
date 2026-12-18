@@ -119,3 +119,14 @@ it('a new approval during a live turn asks for attention once', () => {
   settle()
   expect(played).toEqual(['soft/attention.mp3'])
 })
+
+it('what Rinari on a server used here stays quiet: her own conversation answers (RC-17)', () => {
+  const { dispatch } = mountCoordinator()
+  const origin = { kind: 'environment', direct: { run_id: 'direct_1', tool: 'browser.click', arguments: {} } }
+  dispatch('turn.started', { turn_id: 't1', session_id: 'ses_a', origin })
+  dispatch('turn.completed', { turn_id: 't1', session_id: 'ses_a' })
+  dispatch('turn.started', { turn_id: 't2', session_id: 'ses_a', origin })
+  dispatch('turn.failed', { turn_id: 't2', session_id: 'ses_a', error: 'boom' })
+  settle()
+  expect(played).toEqual([])
+})

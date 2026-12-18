@@ -2892,6 +2892,7 @@ export const es = {
   'browser.openNative': 'Abrir navegador',
   'browser.controlUncertain': 'No se pudo tomar el control: hay una operación en curso',
   'browser.fallbackNote': 'Vista previa con capturas de la página de Rinari. Para interactuar tú, ábrela fuera.',
+  'browser.keptForPresence': 'Navegador de esta PC. Rinari vive en otro entorno, y sus bandejas se abren y se vigilan aquí.',
   'board.pane.menu': 'Opciones del panel',
   'board.pane.openSingle': 'Abrir en vista única',
   'board.pane.toggleWorkspace': 'Mostrar u ocultar panel lateral',

@@ -8,7 +8,7 @@
  * su «Session not found»: es una consulta sin efectos, y ese error salía
  * encima del panel de la conversación de Presencia en un servidor (RC-17).
  */
-import type { BrowserContextView } from '../../shared/contracts'
+import type { BrowserContextView, BrowserTargetView } from '../../shared/contracts'
 
 /** Sin navegador nativo en este equipo para esa conversación. */
 export function noNativeBrowser(sessionId: string): BrowserContextView {
@@ -21,6 +21,32 @@ export function noNativeBrowser(sessionId: string): BrowserContextView {
     backend: null,
     targets: [],
     active_target_id: null,
+  }
+}
+
+/**
+ * El navegador que este equipo guarda para una conversación de otro entorno
+ * (las bandejas de Presencia cuando vive en un servidor, plan 0.4.6 §11.2).
+ * Lo describe el host, no un Engine: está listo en cuanto existe, y manda el
+ * usuario porque aquí no hay agente que lo use.
+ */
+export function hostContextView(
+  sessionId: string,
+  targets: BrowserTargetView[],
+  activeTargetId: string | null,
+): BrowserContextView {
+  return {
+    session_id: sessionId,
+    supported: true,
+    host_registered: true,
+    context_state: 'ready',
+    available: true,
+    backend: 'electron-native',
+    control: 'user',
+    control_state: 'user',
+    control_revision: 0,
+    active_target_id: activeTargetId,
+    targets,
   }
 }
 

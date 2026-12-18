@@ -2876,6 +2876,7 @@ export const en: Record<I18nKey, string> = {
   'browser.openNative': 'Open browser',
   'browser.controlUncertain': 'Control could not be taken: an operation is still running',
   'browser.fallbackNote': 'Screenshot preview of Rinari\'s page. To interact yourself, open it outside.',
+  'browser.keptForPresence': 'This computer\'s browser. Rinari lives in another environment, and her inboxes open and are watched here.',
   'board.pane.menu': 'Pane options',
   'board.pane.openSingle': 'Open in single view',
   'board.pane.toggleWorkspace': 'Show or hide side panel',

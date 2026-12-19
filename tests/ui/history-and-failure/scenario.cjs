@@ -5,7 +5,7 @@
 //    interrupción» plegada; abierta, una lista con etiquetas, y «Copiar
 //    diagnóstico» dice «Copiado» en el botón.
 const assert = require('node:assert/strict')
-const { click, clickText, command, delay, evaluate, input, reload, report, scenario, screenshot, settleAnimations, until, useLocalModel, wait, wheel } = require('../harness.cjs')
+const { FAILED_TURN_MS, click, clickText, command, delay, evaluate, input, reload, report, scenario, screenshot, settleAnimations, until, useLocalModel, wait, wheel } = require('../harness.cjs')
 
 const TURNS = 31
 const historyTotal = async (id) => (await command('session_history', { reference: id, limit: 1 })).total
@@ -69,7 +69,7 @@ scenario(async () => {
   await wait('Boolean(document.querySelector(".composer-surface"))')
   await input('.composer-surface textarea', 'Hola')
   await click('.composer-surface button[aria-label="Enviar mensaje"]')
-  await wait(`Boolean(document.querySelector('[data-testid="failure-diagnostics"]'))`, 90_000)
+  await wait(`Boolean(document.querySelector('[data-testid="failure-diagnostics"]'))`, FAILED_TURN_MS)
   assert.equal(await evaluate(`document.querySelector('[data-testid="failure-diagnostics"]').open`), false, 'it starts folded')
   await click('[data-testid="failure-diagnostics"] summary')
   await wait(`document.querySelectorAll('[data-testid="failure-diagnostics"] dt').length >= 2`)

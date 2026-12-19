@@ -93,7 +93,9 @@ scenario(async()=>{
   await size(1400,900)
   await moving(group)
   await until(async()=>await pending()>0,'command completed',45000)
-  assert.equal(await evaluate(`document.querySelectorAll('[data-operation-group] .activity-text-shimmer').length`),0,'finished operations stop while model thinks')
+  // The next model request can reach the fake model a frame before the renderer
+  // gets the command's end: wait a moment for it instead of reading at once.
+  await until(async()=>await evaluate(`document.querySelectorAll('[data-operation-group] .activity-text-shimmer').length`)===0,'finished operations stop while model thinks',5000)
   await release()
   await wait(`document.body.innerText.includes('ACTIVIDAD TERMINADA')`)
   await wait(`!document.querySelector('.activity-text-shimmer')`)

@@ -1289,6 +1289,7 @@ export const es = {
   'presence.replies.to': 'A {who} · {inbox}',
   'presence.replies.incoming': 'Te escribió: «{text}»',
   'presence.replies.send': 'Enviar',
+  'presence.replies.sendTo': 'Enviar a {who}',
   'presence.replies.change': 'Cambiar',
   'presence.replies.discard': 'Descartar',
   'presence.replies.sending': 'Rinari la está enviando…',

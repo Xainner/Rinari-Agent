@@ -12,7 +12,7 @@ import * as notifications from '../../services/notifications'
 import * as engine from '../../services/engine'
 import { engineApi, type PresenceAction, type PresenceAutonomy as Autonomy, type PresenceMessages, type PresenceReply } from '../../services/engine'
 import { usePresenceStore } from '../../stores/presence'
-import { attentionText, isOpenProposal, isSentReply, proposalOf, replyMeta, replyNote, triggerText } from './autonomy'
+import { attentionText, isOpenProposal, isSentReply, proposalOf, replyMeta, replyNote, sendLabel, triggerText } from './autonomy'
 import AutonomyNotifier from './AutonomyNotifier'
 import MessagesSettings from './MessagesSettings'
 import PresenceAutonomy from './PresenceAutonomy'
@@ -147,8 +147,17 @@ describe('a reply that came back, or whose send is not known (presence_reply_che
     expect(screen.getByTestId('presence-proposal-status').textContent).toBe('Volvió sin enviarse: la conversación abierta es con «Luis», no con «Ana».')
     expect(screen.queryByText(/the conversation changed/)).toBeNull()
     expect(screen.getByTestId('presence-proposal-change')).toBeTruthy()
+    // Approving it again sends it to the conversation that is open: the button says to whom.
+    expect(screen.getByTestId('presence-proposal-send').textContent).toBe('Enviar a Luis')
     await userEvent.click(screen.getByTestId('presence-proposal-send'))
     expect(resolve).toHaveBeenCalledWith('rep_1', 'send', undefined, 'local')
+  })
+
+  it('a reply that came back without another person, or a fresh one, still says only «Enviar»', () => {
+    expect(sendLabel(reply({ error: 'x', reason: 'conversation_changed' }), t)).toBe('Enviar')
+    expect(sendLabel(reply({ error: 'x', reason: 'conversation_changed', seen_who: 'Ana' }), t)).toBe('Enviar')
+    expect(sendLabel(reply({ seen_who: 'Luis' }), t)).toBe('Enviar')
+    expect(sendLabel(reply({ error: 'x', reason: 'conversation_changed', seen_who: 'Luis' }), (key, vars) => translate('en', key, vars))).toBe('Send to Luis')
   })
 
   it('one not confirmed waits for the owner: check it, it went, again or discard', async () => {
@@ -253,7 +262,8 @@ describe('a reply that came back, or whose send is not known (presence_reply_che
   it('its notice carries no «Enviar»: sending without looking would duplicate it', async () => {
     let emit: ((event: { event: string; engine?: string; payload: Record<string, unknown> }) => void) | null = null
     vi.spyOn(engine, 'onEngineEvent').mockImplementation(async (callback) => { emit = callback as never; return () => {} })
-    vi.spyOn(notifications, 'onNotificationActivated').mockResolvedValue(() => {})
+    let activate: ((target: { sessionId?: string; proposalId?: string; action?: string }) => void) | null = null
+    vi.spyOn(notifications, 'onNotificationActivated').mockImplementation(async (callback) => { activate = callback as never; return () => {} })
     vi.spyOn(notifications, 'onNotificationReplied').mockResolvedValue(() => {})
     const send = vi.spyOn(notifications, 'sendSystemNotification').mockResolvedValue(true)
     vi.spyOn(engineApi, 'presenceGet').mockResolvedValue({ presence: { enabled: true, session: null, autonomy: AUTONOMY, messages: MESSAGES } } as never)
@@ -261,7 +271,9 @@ describe('a reply that came back, or whose send is not known (presence_reply_che
     vi.spyOn(engineApi, 'presenceActions').mockResolvedValue({ actions: [], spent_today_usd: 0 })
     vi.spyOn(engineApi, 'presenceInbox').mockResolvedValue({ items: [] })
     vi.spyOn(engineApi, 'presenceMessages').mockResolvedValue({ messages: MESSAGES, replies: [] })
-    wrap(<AutonomyNotifier />)
+    const onOpenReplies = vi.fn()
+    const onOpenSession = vi.fn()
+    wrap(<AutonomyNotifier onOpenReplies={onOpenReplies} onOpenSession={onOpenSession} />)
     await waitFor(() => expect(emit).not.toBeNull())
     act(() => emit!({ event: 'presence.attention', payload: { kind: 'proposal', proposal: unconfirmed() } }))
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
@@ -271,14 +283,27 @@ describe('a reply that came back, or whose send is not known (presence_reply_che
     expect(notice.actions).toBeUndefined()
     expect(notice.reply).toBeUndefined()
     expect(notice.target?.proposalId).toBeUndefined()
-    // One that came back says why, and one tap still sends it.
+    // Its click opens the replies that wait, to check it.
+    await waitFor(() => expect(activate).not.toBeNull())
+    act(() => activate!({ sessionId: 'p' }))
+    expect(onOpenReplies).toHaveBeenCalledTimes(1)
+    // One that came back says why, and one tap still sends it, saying to whom.
     act(() => emit!({ event: 'presence.attention', payload: { kind: 'proposal', proposal: reply({ error: 'x', reason: 'conversation_changed', seen_who: 'Luis' }) } }))
     await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
     expect(send.mock.calls[1][0]).toMatchObject({
       title: 'Volvió la respuesta para Ana · Mi mensajería',
       body: 'Volvió sin enviarse: la conversación abierta es con «Luis», no con «Ana». «Sí, a las 7 estoy.»',
-      actions: [{ id: 'send-reply', label: 'Enviar' }],
+      actions: [{ id: 'send-reply', label: 'Enviar a Luis' }],
     })
+    // Something she could not wait to say about another chat: its click opens that chat.
+    act(() => emit!({ event: 'presence.attention', payload: { kind: 'event', item: { id: 'it_1', event: 'presence.note', title: 'El deploy terminó', detail: '', session_id: 'ses_deploy' } } }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(3))
+    act(() => activate!({ sessionId: 'ses_deploy' }))
+    expect(onOpenSession).toHaveBeenCalledWith('ses_deploy')
+    // A conversation it never told about is not its to open.
+    act(() => activate!({ sessionId: 'ses_other' }))
+    expect(onOpenSession).toHaveBeenCalledTimes(1)
+    expect(onOpenReplies).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -395,7 +420,8 @@ describe('the notice of a proposal', () => {
     vi.spyOn(engineApi, 'presenceInbox').mockResolvedValue({ items: [] })
     vi.spyOn(engineApi, 'presenceMessages').mockResolvedValue({ messages: MESSAGES, replies: [reply()] })
     const resolve = vi.spyOn(engineApi, 'presenceProposalResolve').mockResolvedValue({ proposal: reply({ status: 'approved' }) })
-    wrap(<AutonomyNotifier />)
+    const onOpenReplies = vi.fn()
+    wrap(<AutonomyNotifier onOpenReplies={onOpenReplies} onOpenSession={vi.fn()} />)
     await waitFor(() => expect(emit).not.toBeNull())
     act(() => emit!({ event: 'presence.attention', payload: { kind: 'proposal', proposal: reply() } }))
     await waitFor(() => expect(send).toHaveBeenCalled())
@@ -411,8 +437,9 @@ describe('the notice of a proposal', () => {
     await waitFor(() => expect(resolve).toHaveBeenCalledWith('rep_1', 'send', undefined, 'local'))
     act(() => replied!({ target: { proposalId: 'rep_1' }, text: '  Llego 7:15 ' }))
     await waitFor(() => expect(resolve).toHaveBeenLastCalledWith('rep_1', 'send', 'Llego 7:15', 'local'))
-    // A plain click opens; it sends nothing.
+    // A plain click opens it (a long one arrives without «Enviar»); it sends nothing.
     act(() => activate!({ proposalId: 'rep_1' }))
     expect(resolve).toHaveBeenCalledTimes(2)
+    expect(onOpenReplies).toHaveBeenCalledTimes(1)
   })
 })

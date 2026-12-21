@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { useI18n } from '../../i18n'
 import { commandMessage, type PresenceReply, type PresenceReplyAction } from '../../services/engine'
 import { usePresenceStore } from '../../stores/presence'
-import { replyMeta, replyNote, replyTitle } from './autonomy'
+import { replyMeta, replyNote, replyTitle, sendLabel } from './autonomy'
 import { openReplyPage, replyPage, thisEnvironment } from './replyPage'
 
 /** Lo que se dice al decidir una respuesta. */
@@ -115,7 +115,7 @@ export function ProposalCard({ proposal }: { proposal: PresenceReply }) {
         <div className="presence-proposal-actions">
           <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => void act('send', editing ? draft : undefined)} data-testid="presence-proposal-send">
             <Send size={12} aria-hidden="true" />
-            {t('presence.replies.send')}
+            {sendLabel(proposal, t)}
           </button>
           {editing ? (
             <button type="button" className="btn btn-quiet btn-sm" disabled={busy} onClick={() => { setEditing(false); setDraft(proposal.text) }}>

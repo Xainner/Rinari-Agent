@@ -6,7 +6,7 @@ import { onNotificationActivated, onNotificationReplied, sendSystemNotification 
 import { toast } from 'sonner'
 import { useNotificationCenter } from '../../stores/notificationCenter'
 import { usePresenceStore } from '../../stores/presence'
-import { attentionText, proposalOf } from './autonomy'
+import { attentionText, proposalOf, sendLabel } from './autonomy'
 
 /** Varios cambios seguidos se leen una vez. */
 const REFRESH_MS = 400
@@ -23,18 +23,30 @@ const REFRESH_MS = 400
  * - una respuesta que propuso (plan 0.4.6 §11.2) llega con su texto entero,
  *   «Enviar» y la caja para cambiarla: lo que sale es lo que leíste. Una que
  *   no se sabe si salió llega sin ellos: enviarla sin mirar la duplicaría.
+ *   Pulsar el aviso abre las respuestas que esperan, en «Su día».
  *
  * Solo escucha el entorno donde vive Presencia.
  */
-export default function AutonomyNotifier() {
+export default function AutonomyNotifier({ onOpenSession, onOpenReplies }: {
+  /** Abre una conversación (la suya, o el chat del que habla el aviso). */
+  onOpenSession: (sessionId: string) => void
+  /** Abre sus respuestas que esperan: su conversación con «Su día». */
+  onOpenReplies: () => void
+}) {
   const { t } = useI18n()
   const latest = useRef(t)
   latest.current = t
+  const open = useRef({ onOpenSession, onOpenReplies })
+  open.current = { onOpenSession, onOpenReplies }
 
   useEffect(() => {
     let stop: (() => void) | undefined
     let disposed = false
     let timer: ReturnType<typeof setTimeout> | null = null
+    // Lo que avisó por el sistema sin respuesta propia en el destino: al
+    // pulsarlo, las respuestas que esperan o la conversación de la que habla.
+    const replyNotices = new Set<string>()
+    const sessionNotices = new Set<string>()
     void onEngineEvent((event) => {
       if (event.event !== 'presence.autonomy.changed' && event.event !== 'presence.attention') return
       const presence = usePresenceStore.getState()
@@ -54,16 +66,18 @@ export default function AutonomyNotifier() {
       const key = proposal ? `proposal:${proposal.id}` : event.payload.kind === 'action' ? event.payload.action?.id : event.payload.item?.id
       if (proposal) {
         void usePresenceStore.getState().refreshAutonomy().catch(() => {})
+        if (proposal.status === 'unconfirmed' && sessionId) replyNotices.add(sessionId)
         void sendSystemNotification({
           title: told.title,
           body: told.body,
           ...(proposal.status === 'unconfirmed' ? { target: sessionId ? { sessionId } : undefined } : {
             target: { ...(sessionId ? { sessionId } : {}), proposalId: proposal.id },
-            actions: [{ id: 'send-reply', label: latest.current('presence.replies.send') }],
+            actions: [{ id: 'send-reply', label: sendLabel(proposal, latest.current) }],
             reply: { placeholder: latest.current('presence.replies.notifyChange') },
           }),
         })
       } else {
+        if (sessionId) sessionNotices.add(sessionId)
         void sendSystemNotification({ title: told.title, body: told.body, target: sessionId ? { sessionId } : undefined })
       }
       useNotificationCenter.getState().push({
@@ -87,7 +101,16 @@ export default function AutonomyNotifier() {
     const stops: Array<() => void> = []
     const keep = (unlisten: () => void) => { if (disposed) unlisten(); else stops.push(unlisten) }
     void onNotificationActivated((target) => {
-      if (target.proposalId && target.action === 'send-reply') resolve(target.proposalId)
+      if (target.proposalId) {
+        // «Enviar» la manda; un clic (también en una larga, que llega sin
+        // «Enviar») abre la respuesta para leerla entera.
+        if (target.action === 'send-reply') resolve(target.proposalId)
+        else open.current.onOpenReplies()
+        return
+      }
+      if (!target.sessionId || target.turnId) return
+      if (replyNotices.has(target.sessionId)) open.current.onOpenReplies()
+      else if (sessionNotices.has(target.sessionId)) open.current.onOpenSession(target.sessionId)
     }).then(keep).catch(() => undefined)
     void onNotificationReplied(({ target, text }) => {
       if (target.proposalId && text.trim()) resolve(target.proposalId, text.trim())

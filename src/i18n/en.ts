@@ -1272,6 +1272,7 @@ export const en: Record<I18nKey, string> = {
   'presence.replies.to': 'To {who} · {inbox}',
   'presence.replies.incoming': 'They wrote: «{text}»',
   'presence.replies.send': 'Send',
+  'presence.replies.sendTo': 'Send to {who}',
   'presence.replies.change': 'Change',
   'presence.replies.discard': 'Discard',
   'presence.replies.sending': 'Rinari is sending it…',

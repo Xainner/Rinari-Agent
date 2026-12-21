@@ -1049,7 +1049,15 @@ function App() {
       <SkillLearnedNotifier />
       {schedulesEnabled && <ScheduleNotifier onOpenSession={chooseSession} />}
       {session.status?.capabilities.mcp_background_connect_v1 === true && <ReconnectNotifier />}
-      {presenceSupported && <AutonomyNotifier />}
+      {presenceSupported && (
+        <AutonomyNotifier
+          onOpenSession={(sessionId) => openNotificationTarget({ kind: 'session', sessionId })}
+          onOpenReplies={() => {
+            openPresence()
+            usePresenceStore.getState().setFull(true)
+          }}
+        />
+      )}
       {presenceSupported && <PresenceMoveOffer />}
       {presenceSupported && <PresenceOutboxSender />}
       {presenceSupported && <PresenceCopyKeeper />}

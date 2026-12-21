@@ -141,6 +141,16 @@ export function replyTitle(reply: Pick<PresenceReply, 'who' | 'inbox_name' | 'st
 /** Aprobada, pero la conversación ya no era la misma: volvió sin salir (`presence_reply_check_v1`). */
 export const cameBack = (reply: Pick<PresenceReply, 'status' | 'error'>) => reply.status === 'pending' && Boolean(reply.error)
 
+/**
+ * «Enviar», o «Enviar a Luis» cuando volvió porque la conversación abierta es
+ * con otra persona: aprobarla otra vez la manda a esa conversación (el Engine
+ * acepta la que se le dijo al dueño), así que el botón dice a quién va.
+ */
+export function sendLabel(reply: Pick<PresenceReply, 'status' | 'error' | 'who' | 'seen_who'>, t: Translate): string {
+  const other = cameBack(reply) && reply.seen_who && reply.seen_who !== reply.who ? reply.seen_who : null
+  return other ? t('presence.replies.sendTo', { who: other }) : t('presence.replies.send')
+}
+
 /** Por qué no se sabe si salió, según el código del Engine; uno que no conocemos, sin motivo. */
 const UNCONFIRMED: Record<string, I18nKey> = {
   not_recorded: 'presence.replies.unconfirmed.not_recorded',

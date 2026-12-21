@@ -38,8 +38,13 @@ import { loadPage } from './loadPage'
 
 export type { HostRequest }
 
-/** Capabilities que este host anuncia al registrarse (§5.2). */
-export const HOST_CAPABILITIES = ['browser_native_view_v1'] as const
+/**
+ * Capabilities que este host anuncia al registrarse (§5.2).
+ *
+ * `browser_element_ids_v1`: sabe correr una función sobre el nodo que nombró
+ * una captura (`page.evaluateOnNode`). Sin ella el Engine lo busca por su caja.
+ */
+export const HOST_CAPABILITIES = ['browser_native_view_v1', 'browser_element_ids_v1'] as const
 const MAX_REPLY_BYTES = 8 * 1024 * 1024
 const REPLY_ENVELOPE_BYTES = 1_024
 
@@ -769,6 +774,45 @@ export class NativeBrowserHost {
             kind,
             Number.isInteger(limit) && limit > 0 ? Math.min(limit, 1_000) : 100,
           ),
+        }
+      }
+
+      case 'page.evaluateOnNode': {
+        // Lo que se pide sobre un elemento de la captura corre en **ese** nodo
+        // y no en uno que se le parezca. Viaja su `backendNodeId`; el
+        // `objectId`, un handle a la página, se resuelve y se suelta aquí.
+        const { backendNodeId, functionDeclaration } = request.params
+        if (!Number.isInteger(backendNodeId) || typeof functionDeclaration !== 'string') {
+          throw new OperationError('INVALID_ARGUMENT', 'a function on a node needs both')
+        }
+        const entry = registry.target(context.contextId, request.target_id)
+        if (!entry || entry.view.webContents.isDestroyed()) {
+          throw missingTarget(context, request.target_id)
+        }
+        await registry.attach(entry)
+        const debug = entry.view.webContents.debugger
+        await debug.sendCommand('DOM.enable', {})
+        const found = (await debug
+          .sendCommand('DOM.resolveNode', { backendNodeId })
+          .catch((error: unknown) => {
+            if (debug.isAttached()) return null // esa página ya no lo tiene
+            throw new OperationError('BROWSER_DISCONNECTED', messageOf(error))
+          })) as { object?: { objectId?: string } } | null
+        const objectId = found?.object?.objectId
+        if (typeof objectId !== 'string') {
+          throw new OperationError(
+            'TARGET_NOT_FOUND',
+            'the element is no longer on the page: take a fresh snapshot',
+          )
+        }
+        try {
+          return (await debug.sendCommand('Runtime.callFunctionOn', {
+            objectId,
+            functionDeclaration,
+            returnByValue: true,
+          })) as Record<string, unknown>
+        } finally {
+          void debug.sendCommand('Runtime.releaseObject', { objectId }).catch(() => {})
         }
       }
 

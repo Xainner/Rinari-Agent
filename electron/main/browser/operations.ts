@@ -44,6 +44,9 @@ export const PAGE_OPERATIONS: Readonly<Record<string, string>> = Object.freeze(
  */
 export const CONTEXT_OPERATIONS = new Set([
   'page.screenshot',
+  // Una función sobre un nodo de la captura. Lo que entra es su
+  // `backendNodeId`; el handle a la página no sale del host.
+  'page.evaluateOnNode',
   // Poner un fichero del disco en un input. Semántica y no
   // `DOM.setFileInputFiles` suelto: lo que entra es un selector y una ruta, y
   // el host resuelve el elemento él mismo. Exponer el comando crudo habría

@@ -70,7 +70,11 @@ const DESKTOP_COVERS: Record<string, I18nKey> = {
   delete: 'approval.covers.delete',
 }
 
-/** Los controles como los nombra el Engine (`Control.label`), en palabras. */
+/**
+ * Los controles como los nombra el Engine (`Control.label`: su `_ROLE_WORDS`,
+ * o el tipo de UI Automation tal cual), en palabras. Uno que no está aquí (un
+ * Engine más nuevo) se dice «control».
+ */
 const DESKTOP_ROLE: Record<string, I18nKey> = {
   button: 'approval.control.button',
   field: 'approval.control.field',
@@ -86,18 +90,79 @@ const DESKTOP_ROLE: Record<string, I18nKey> = {
   row: 'approval.control.row',
   image: 'approval.control.image',
   text: 'approval.control.text',
+  calendar: 'approval.control.calendar',
+  list: 'approval.control.list',
+  menu: 'approval.control.menu',
+  menubar: 'approval.control.menuBar',
+  progressbar: 'approval.control.progressBar',
+  slider: 'approval.control.slider',
+  spinner: 'approval.control.spinner',
+  statusbar: 'approval.control.statusBar',
+  toolbar: 'approval.control.toolbar',
+  tree: 'approval.control.tree',
+  group: 'approval.control.group',
+  datagrid: 'approval.control.dataGrid',
+  window: 'approval.control.window',
+  pane: 'approval.control.pane',
+  header: 'approval.control.header',
+  headeritem: 'approval.control.headerItem',
+  table: 'approval.control.table',
+  titlebar: 'approval.control.titleBar',
+  appbar: 'approval.control.appBar',
+  scrollbar: 'approval.control.scrollBar',
+  tooltip: 'approval.control.tooltip',
+  separator: 'approval.control.separator',
 }
 
-/** «Enviar» (button), «point 10,20» o «cell C4», en palabras; lo que no conocemos, tal cual. */
-function desktopObject(what: string, t: Translate): string {
+/** «Enviar» (button), «point 10,20» o «cell C4», en palabras; `null` si no tiene esa forma. */
+function desktopObject(what: string, t: Translate): string | null {
   const control = /^«(.*)» \(([^()]*)\)$/s.exec(what)
   if (control) {
-    const role = DESKTOP_ROLE[control[2]]
-    return role ? `«${control[1]}» (${t(role)})` : what
+    const name = control[1] === '(no name)' ? t('approval.control.noName') : control[1]
+    return `«${name}» (${t(DESKTOP_ROLE[control[2]] ?? 'approval.control.other')})`
   }
-  const place = /^(point|cell) (\S+)$/.exec(what)
+  const place = /^(point|cell) (.+)$/s.exec(what)
   if (place) return t(place[1] === 'point' ? 'approval.act.point' : 'approval.act.cell', { at: place[2] })
-  return what
+  return null
+}
+
+/** Lo que hace, sin la app, en palabras; `null` si no tiene una forma conocida. */
+function actionText(action: string, t: Translate): string | null {
+  const pointer = /^(click|drag)(?: (.+))?$/s.exec(action)
+  if (pointer) {
+    const verb = pointer[1] === 'click' ? 'click' : 'drag'
+    if (!pointer[2]) return t(`approval.act.${verb}Plain`)
+    const object = desktopObject(pointer[2], t)
+    return object === null ? null : t(`approval.act.${verb}`, { what: object })
+  }
+  // Escribir en un control (« into …»; sin él, el control ya no estaba en la
+  // última mirada), en una celda o en un punto.
+  const typed = /^type "(.*)"( and press Enter)?(?: into(?: (.+))?| ((?:point|cell) .+))?$/s.exec(action)
+  if (typed) {
+    const target = typed[3] ?? typed[4]
+    const object = target ? desktopObject(target, t) : null
+    if (target && object === null) return null
+    const written = object ? t('approval.act.typeInto', { text: typed[1], what: object }) : t('approval.act.type', { text: typed[1] })
+    return typed[2] ? t('approval.act.thenEnter', { did: written }) : written
+  }
+  const pressed = /^press ((?:(?! — ).)+)$/s.exec(action)
+  if (pressed) return t('approval.act.press', { keys: pressed[1] })
+  return null
+}
+
+/**
+ * La acción y la app de lo que escribe el Engine («click «Enviar» (button) —
+ * Outlook»). Lo escrito, el nombre de un control y el título de una ventana
+ * pueden llevar « — »: la app empieza en el último que deja delante una
+ * acción que se entiende. `null` si ninguna forma se entiende.
+ */
+export function desktopParts(what: string): { action: string; app: string } | null {
+  const plain: Translate = (key) => key
+  for (let at = what.lastIndexOf(' — '); at >= 0; at = at > 0 ? what.lastIndexOf(' — ', at - 1) : -1) {
+    const action = what.slice(0, at)
+    if (actionText(action, plain) !== null) return { action, app: what.slice(at + 3) }
+  }
+  return actionText(what, plain) !== null ? { action: what, app: '' } : null
 }
 
 /**
@@ -106,24 +171,10 @@ function desktopObject(what: string, t: Translate): string {
  * (un Engine más nuevo) queda como vino.
  */
 export function desktopActionText(what: string, t: Translate): string {
-  const dash = what.lastIndexOf(' — ')
-  const action = dash >= 0 ? what.slice(0, dash) : what
-  const app = dash >= 0 ? what.slice(dash) : ''
-  const pointer = /^(click|drag)(?: (.+))?$/s.exec(action)
-  if (pointer) {
-    const verb = pointer[1] === 'click' ? 'click' : 'drag'
-    return (pointer[2] ? t(`approval.act.${verb}`, { what: desktopObject(pointer[2], t) }) : t(`approval.act.${verb}Plain`)) + app
-  }
-  const typed = /^type "(.*)"( and press Enter)?(?: into (.+))?$/s.exec(action)
-  if (typed) {
-    const written = typed[3]
-      ? t('approval.act.typeInto', { text: typed[1], what: desktopObject(typed[3], t) })
-      : t('approval.act.type', { text: typed[1] })
-    return (typed[2] ? t('approval.act.thenEnter', { did: written }) : written) + app
-  }
-  const pressed = /^press (.+)$/s.exec(action)
-  if (pressed) return t('approval.act.press', { keys: pressed[1] }) + app
-  return what
+  const parts = desktopParts(what)
+  const words = parts ? actionText(parts.action, t) : null
+  if (!parts || words === null) return what
+  return parts.app ? `${words} — ${parts.app}` : words
 }
 
 /**
@@ -140,8 +191,9 @@ export function approvalCovers(item: ApprovalTimelineItem, t: Translate): string
     const app = bound.slice(bar + 1)
     if (!key || !app) return null
     // Con el nombre que muestra la tarjeta («Outlook»), no el de comparar («outlook»).
-    const shown = item.target?.split(' — ').pop() ?? ''
-    return t('approval.covers', { what: t(key, { app: shown.toLowerCase() === app.toLowerCase() ? shown : app }) })
+    const target = item.target ?? ''
+    const shown = desktopParts(target.slice(target.indexOf('|') + 1))?.app ?? ''
+    return t('approval.covers', { what: t(key, { app: shown && shown.toLowerCase() === app.toLowerCase() ? shown : app }) })
   }
   if (item.ruleId === 'write_outside_root') return t('approval.covers', { what: t('approval.covers.folder', { folder: bound }) })
   return null

@@ -482,6 +482,7 @@ export const es = {
   'chat.emptySubtitle': 'Pregunta, crea, analiza o adjunta algo.',
   'chat.connecting': 'Conectando con Rinari…',
   'chat.noSession': 'Sin sesión activa. Crea un chat primero.',
+  'chat.modelNotSetNotSent': 'Tu mensaje no se envió: no se pudo poner el modelo que elegiste. Sigue escrito para que lo intentes de nuevo.',
   'turn.continue': 'Continuar',
   'turn.reviewActivity': 'Ver actividad',
   'turn.continueDraft': 'Continúa con la tarea pendiente',

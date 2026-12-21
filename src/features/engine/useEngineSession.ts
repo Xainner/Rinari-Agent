@@ -82,8 +82,29 @@ export function useEngineSession() {
   const attachmentJobsRef = useRef(new Map<string, string>())
   /** Admisión de envío por sesión: dos clics antes del siguiente render no crean dos turnos. */
   const sendLocks = useRef(new Set<string>())
-  /** Cambios de modelo serializados por sesión: no aplicar respuestas en orden inverso. */
-  const modelChangeChain = useRef(new Map<string, Promise<void>>())
+  /**
+   * Cambios de modelo serializados por sesión (no aplicar respuestas en orden
+   * inverso). Cada entrada dice si el último pedido quedó puesto; la lee, y la
+   * gasta, el siguiente envío de esa sesión (`modelSettled`).
+   */
+  const modelChangeChain = useRef(new Map<string, Promise<boolean>>())
+
+  /**
+   * Espera los cambios de modelo pedidos para una sesión desde su último envío
+   * y dice si el último quedó puesto. Si no, el mensaje no sale con el modelo
+   * anterior, que puede ser de otro proveedor: el dueño eligió otro. Después
+   * de decirlo, el siguiente envío ya sale con el modelo que se ve.
+   */
+  const modelSettled = useCallback(async (sessionId: string): Promise<boolean> => {
+    let ok = true
+    let seen: Promise<boolean> | undefined
+    for (let pending = modelChangeChain.current.get(sessionId); pending && pending !== seen; pending = modelChangeChain.current.get(sessionId)) {
+      seen = pending
+      ok = await pending
+    }
+    if (seen && modelChangeChain.current.get(sessionId) === seen) modelChangeChain.current.delete(sessionId)
+    return ok
+  }, [])
 
   useEffect(() => {
     sessionsChangedRef.current = sessions.refreshSessions
@@ -196,9 +217,13 @@ export function useEngineSession() {
           return false
         }
       }
-      // Un modelo recién elegido aún puede estar guardándose: el turno debe
-      // salir con él, no con el anterior.
-      await modelChangeChain.current.get(sessionId)
+      // Un modelo recién elegido aún puede estar guardándose: el turno sale con
+      // él o no sale (el anterior puede ser de otro proveedor). Lo escrito se
+      // queda en la caja.
+      if (!(await modelSettled(sessionId))) {
+        toast.error(t('chat.modelNotSetNotSent'))
+        return false
+      }
       // Re-check after the await: another caller may have started a turn.
       if (runtime.store.getState().busySessions.has(sessionId)) return false
       const optimisticId = `local-${Date.now()}-${Math.random().toString(36).slice(2)}`
@@ -242,13 +267,19 @@ export function useEngineSession() {
     } finally {
       sendLocks.current.delete(sessionId)
     }
-  }, [runtime, t])
+  }, [modelSettled, runtime, t])
 
   /** Envía a la sesión Normal; sin sesión, el borrador se convierte en una al enviar. */
   async function send(text: string, attachments: AttachmentRef[] = [], options: SendOptions = {}): Promise<boolean> {
     let sessionId = sessions.activeSession
     if (sessionId === '') {
       if (text.trim() === '' && attachments.length === 0) return false
+      // Un borrador nace con el modelo por defecto: si el que se acaba de
+      // elegir no quedó puesto, no se crea la conversación con el anterior.
+      if (!(await modelSettled(''))) {
+        toast.error(t('chat.modelNotSetNotSent'))
+        return false
+      }
       const drafts = useConversationDraftStore.getState()
       const draft = drafts.normal ?? drafts.openNormal(null)
       const created = await materializeDraft(draft, { activate: false })
@@ -314,7 +345,7 @@ export function useEngineSession() {
    * cambia el default del Engine para sesiones nuevas. Serializado por sesión.
    */
   const useModelFor = useCallback((sessionId: string, model: ModelSummary, options: UseModelOptions = {}): Promise<boolean> => {
-    const previous = modelChangeChain.current.get(sessionId) ?? Promise.resolve()
+    const previous = modelChangeChain.current.get(sessionId) ?? Promise.resolve(true)
     const job = previous.then(async () => {
       try {
         let selected = model
@@ -340,11 +371,8 @@ export function useEngineSession() {
         return false
       }
     })
-    const chained = job.then(() => undefined, () => undefined)
-    modelChangeChain.current.set(sessionId, chained)
-    void chained.finally(() => {
-      if (modelChangeChain.current.get(sessionId) === chained) modelChangeChain.current.delete(sessionId)
-    })
+    // Queda hasta el siguiente envío de la sesión, que lo lee (`modelSettled`).
+    modelChangeChain.current.set(sessionId, job)
     return job
   }, [catalog, sessions.refreshSessions, sessions.rememberRows])
 
@@ -375,6 +403,7 @@ export function useEngineSession() {
    * razonamiento elegida antes de existir.
    */
   const materializeDraft = useCallback(async (draft: ConversationDraft, options: { activate: boolean }): Promise<string | null> => {
+    let modelAsked = false
     const id = await sessionForDraft(draft, async (current) => {
       const created = await sessions.createSession(current.projectId ?? undefined, {
         activate: false,
@@ -384,9 +413,16 @@ export function useEngineSession() {
       if (!created) return null
       const ui = useSessionUiStore.getState()
       ui.setReasoningFor(created, ui.reasoningFor(current.key))
-      if (current.model) await useModelFor(created, current.model, { setGlobalDefault: false })
+      // Lo dice el primer envío: si no quedó puesto, no sale nada (`sendTo`).
+      if (current.model) {
+        modelAsked = true
+        await useModelFor(created, current.model, { setGlobalDefault: false })
+      }
       return created
     })
+    // El reintento de un primer envío que no salió (la sesión ya existía):
+    // su modelo se vuelve a pedir, para no enviar con el que trae la sesión.
+    if (id && draft.sessionId && draft.model && !modelAsked) await useModelFor(id, draft.model, { setGlobalDefault: false })
     if (id && options.activate) sessions.setActiveSession(id)
     return id
   }, [sessions, useModelFor])

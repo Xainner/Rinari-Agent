@@ -479,6 +479,7 @@ export const en: Record<I18nKey, string> = {
   'chat.emptySubtitle': 'Ask, create, analyze or attach something.',
   'chat.connecting': 'Connecting to Rinari…',
   'chat.noSession': 'No active session. Start a chat first.',
+  'chat.modelNotSetNotSent': 'Your message was not sent: the model you picked could not be set. It is still there so you can try again.',
   'turn.continue': 'Continue',
   'turn.reviewActivity': 'Review activity',
   'turn.continueDraft': 'Continue with the pending task',

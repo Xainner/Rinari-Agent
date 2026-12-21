@@ -12,7 +12,8 @@ import type { EngineState, ModelSummary, SessionSummary } from '../../services/e
 import { useComposerStore } from '../../stores/composer'
 import { useSessionUiStore } from '../../stores/sessionUi'
 import { useEngineSession } from './useEngineSession'
-import { resetConversationDraftsForTests, useConversationDraftStore } from '../../stores/conversationDraft'
+import { resetConversationDraftsForTests, useConversationDraftStore, type ConversationDraft } from '../../stores/conversationDraft'
+import { toast } from 'sonner'
 
 const session = (id: string, extra: Partial<SessionSummary> = {}): SessionSummary => ({
   id,
@@ -104,6 +105,22 @@ async function mount(sessions: SessionSummary[]) {
 
 const commandsNamed = (name: string) => calls.filter(([command]) => command === name)
 
+/** The next `times` calls of `command` fail, like a provider that went away. */
+function failNext(command: string, times = 1) {
+  const base = vi.mocked(invoke).getMockImplementation() as (command: string, args?: unknown) => Promise<unknown>
+  let left = times
+  vi.mocked(invoke).mockImplementation(async (name: string, args?: unknown) => {
+    if (name === command && left > 0) {
+      left -= 1
+      calls.push([name, args as Record<string, unknown>])
+      throw new Error('provider gone')
+    }
+    return base(name, args)
+  })
+}
+
+const NOT_SENT = 'Tu mensaje no se envió: no se pudo poner el modelo que elegiste. Sigue escrito para que lo intentes de nuevo.'
+
 // Each test unmounts its hook: a hook left mounted keeps listening to the
 // bridge's status pushes and would answer the next test's.
 afterEach(() => cleanup())
@@ -162,6 +179,24 @@ describe('useEngineSession per-session primitives', () => {
     const sets = commandsNamed('session_model_set')
     expect(sets).toHaveLength(1)
     expect(sets[0][1]).toMatchObject({ reference: 's2', model: 'm-local', provider: 'ollama' })
+  })
+
+  it('a message is not sent with the old model when the one just picked could not be set; the next one goes', async () => {
+    const hook = await mount([session('s1')])
+    failNext('session_model_set')
+    vi.mocked(toast.error).mockClear()
+    let ok = true
+    await act(async () => {
+      void hook.result.current.useModelFor('s1', models[1])
+      ok = await hook.result.current.sendTo('s1', 'hola')
+    })
+    expect(ok).toBe(false)
+    expect(commandsNamed('turn_start')).toHaveLength(0)
+    expect(vi.mocked(toast.error)).toHaveBeenCalledWith(NOT_SENT)
+    // Said once: the next send goes with the model the session has.
+    await act(async () => { ok = await hook.result.current.sendTo('s1', 'hola') })
+    expect(ok).toBe(true)
+    expect(commandsNamed('turn_start')).toHaveLength(1)
   })
 
   it('useModel (Normal) keeps the legacy behaviour: global default plus active session', async () => {
@@ -319,6 +354,51 @@ describe('new conversations are drafts until their first message', () => {
     expect(ok).toBe(true)
     expect(commandsNamed('session_create')).toHaveLength(1)
     expect(hook.result.current.activeSession).toBe('ses_new')
+  })
+
+  it('a Boards draft whose model could not be set sends nothing; the retry sets it again and sends', async () => {
+    const hook = await mount([session('s1')])
+    failNext('session_model_set')
+    const draft: ConversationDraft = { key: 'draft:pane:p1', projectId: null, mode: 'build', permissionProfile: 'workspace', model: models[1] }
+    let id: string | null = null
+    let ok = true
+    await act(async () => {
+      id = await hook.result.current.materializeDraft(draft, { activate: false })
+      ok = await hook.result.current.sendTo(id!, 'hola')
+    })
+    expect(id).toBe('ses_new')
+    expect(ok).toBe(false)
+    expect(commandsNamed('turn_start')).toHaveLength(0)
+    await act(async () => {
+      id = await hook.result.current.materializeDraft({ ...draft, sessionId: 'ses_new' }, { activate: false })
+      ok = await hook.result.current.sendTo(id!, 'hola')
+    })
+    expect(ok).toBe(true)
+    expect(commandsNamed('session_create')).toHaveLength(1)
+    expect(commandsNamed('session_model_set').map(([, args]) => args)).toEqual([
+      expect.objectContaining({ reference: 'ses_new', model: 'm-local' }),
+      expect.objectContaining({ reference: 'ses_new', model: 'm-local' }),
+    ])
+    expect(commandsNamed('turn_start')[0][1]).toMatchObject({ session_id: 'ses_new', message: 'hola' })
+  })
+
+  it('a Normal draft whose new default model could not be set creates nothing and sends nothing', async () => {
+    const hook = await mount([session('s1')])
+    act(() => hook.result.current.openDraft('proj_a'))
+    failNext('model_use')
+    vi.mocked(toast.error).mockClear()
+    let ok = true
+    await act(async () => {
+      void hook.result.current.useModel(models[1])
+      ok = await hook.result.current.send('Hola')
+    })
+    expect(ok).toBe(false)
+    expect(commandsNamed('session_create')).toHaveLength(0)
+    expect(commandsNamed('turn_start')).toHaveLength(0)
+    expect(vi.mocked(toast.error)).toHaveBeenCalledWith(NOT_SENT)
+    await act(async () => { ok = await hook.result.current.send('Hola') })
+    expect(ok).toBe(true)
+    expect(commandsNamed('session_create')).toHaveLength(1)
   })
 
   it('a turn whose start answered late is kept, not handed back as a draft (audit 2026-11 A8)', async () => {

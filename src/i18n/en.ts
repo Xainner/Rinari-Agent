@@ -3097,6 +3097,8 @@ export const en: Record<I18nKey, string> = {
   'notify.grouped': '{n} conversations finished.',
   'notify.groupedTitle': 'Rinari finished several things',
   'notifications.module.conversations': 'Conversations',
+  'notifications.showMore': 'Show more · {n}',
+  'notifications.showLess': 'Show less',
   'notifications.conversation.needsYou': 'Needs you',
   'notifications.conversation.failed': 'Failed',
   'notifications.conversation.unread': 'Unread',

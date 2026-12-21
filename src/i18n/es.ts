@@ -3113,6 +3113,8 @@ export const es = {
   'notify.grouped': '{n} conversaciones terminaron.',
   'notify.groupedTitle': 'Rinari terminó varias cosas',
   'notifications.module.conversations': 'Conversaciones',
+  'notifications.showMore': 'Ver más · {n}',
+  'notifications.showLess': 'Ver menos',
   'notifications.conversation.needsYou': 'Te necesita',
   'notifications.conversation.failed': 'Falló',
   'notifications.conversation.unread': 'Sin leer',

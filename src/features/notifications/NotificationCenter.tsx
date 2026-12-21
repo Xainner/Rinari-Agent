@@ -74,11 +74,21 @@ export default function NotificationCenter({ labelFor, projectFor, goBoard, onOp
   // «te necesita» no suma dos veces.
   const counted = items.filter((item) => !item.read && !(item.needsYou && item.target?.kind === 'session' && pendingSessions[item.target.sessionId])).length
   const total = conversationsTotal + counted
-  // Lo que la campana enseña de cada módulo: los más recientes.
+  // Lo que la campana enseña de cada módulo: los más recientes, y el resto con
+  // «Ver más» (como los fijados de la barra lateral).
+  const [expanded, setExpanded] = useState<ReadonlySet<NotificationModule>>(() => new Set())
   const groups = useMemo(
-    () => NOTIFICATION_MODULES.map((module) => ({ module, entries: items.filter((item) => item.module === module).slice(0, PER_MODULE) })),
-    [items],
+    () => NOTIFICATION_MODULES.map((module) => {
+      const all = items.filter((item) => item.module === module)
+      return { module, entries: expanded.has(module) ? all : all.slice(0, PER_MODULE), hidden: Math.max(all.length - PER_MODULE, 0) }
+    }),
+    [items, expanded],
   )
+  const toggleModule = (module: NotificationModule) => setExpanded((current) => {
+    const next = new Set(current)
+    if (!next.delete(module)) next.add(module)
+    return next
+  })
 
   // Abrir la campana es ver lo que enseña: al cerrarla, por la vía que sea,
   // eso queda leído. Lo que no cupo sigue sin leer, y lo que espera al dueño
@@ -90,6 +100,7 @@ export default function NotificationCenter({ labelFor, projectFor, goBoard, onOp
   }, [open, groups])
   const close = () => {
     setOpen(false)
+    setExpanded(new Set())
     const ids = shown.current
     shown.current = new Set()
     if (ids.size > 0) useNotificationCenter.getState().markShownRead(ids)
@@ -141,7 +152,7 @@ export default function NotificationCenter({ labelFor, projectFor, goBoard, onOp
             onOpen={(sessionId, turnId) => { close(); onOpenTarget({ kind: 'session', sessionId, turnId }) }}
           />
           <BoardAttentionSection labelFor={labelFor} goBoard={goBoard} onNavigate={close} />
-          {groups.map(({ module, entries }) => {
+          {groups.map(({ module, entries, hidden }) => {
             if (entries.length === 0) return null
             const Icon = MODULE_ICON[module]
             return (
@@ -171,6 +182,17 @@ export default function NotificationCenter({ labelFor, projectFor, goBoard, onOp
                     </li>
                   ))}
                 </ul>
+                {hidden > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => toggleModule(module)}
+                    aria-expanded={expanded.has(module)}
+                    className="mt-0.5 px-2 text-[11px] text-[var(--text-subtle)] transition-colors hover:text-[var(--text-muted)]"
+                    data-testid={`notifications-more-${module}`}
+                  >
+                    {expanded.has(module) ? t('notifications.showLess') : t('notifications.showMore', { n: hidden })}
+                  </button>
+                )}
               </section>
             )
           })}

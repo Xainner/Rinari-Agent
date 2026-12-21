@@ -89,6 +89,26 @@ it('closing the bell marks read only what it showed: what did not fit stays unre
   expect(unread.sort()).toEqual(['n1', 'n2'])
 })
 
+it('what did not fit is one «Ver más» away, and once seen the bell reaches zero', async () => {
+  const push = useNotificationCenter.getState().push
+  for (let i = 1; i <= 12; i += 1) push({ id: `n${i}`, module: 'schedules', title: `Aviso ${i}`, at: i * 1000 })
+  center()
+  const trigger = screen.getByTestId('notification-center-trigger')
+  await userEvent.click(trigger)
+  const region = () => screen.getByRole('region', { name: 'Tareas programadas' })
+  expect(within(region()).getAllByRole('listitem')).toHaveLength(8)
+  await userEvent.click(within(region()).getByRole('button', { name: 'Ver más · 4' }))
+  expect(within(region()).getAllByRole('listitem')).toHaveLength(12)
+  expect(within(region()).getByText('Aviso 1')).toBeTruthy()
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(trigger.textContent).toBe(''))
+  expect(useNotificationCenter.getState().items.every((item) => item.read)).toBe(true)
+  // Opened again it starts with the newest eight, and the rest is still offered.
+  await userEvent.click(trigger)
+  expect(within(region()).getAllByRole('listitem')).toHaveLength(8)
+  expect(within(region()).getByRole('button', { name: 'Ver más · 4' })).toBeTruthy()
+})
+
 it('closing the bell does not settle what waits for the owner, and it is counted once', async () => {
   const { useSessionPendingStore } = await import('./attentionIndicators')
   useSessionPendingStore.setState({ bySession: { ses_run: { needsYou: true, working: false, unread: [], profileId: null } as never } })

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { addressToUrl, CHAT_KEY, useBrowserPrefs } from './browserPrefs'
 
 beforeEach(() => {
@@ -45,5 +45,38 @@ describe('recent and pinned places, per project', () => {
     expect(useBrowserPrefs.getState().isPinned('p2', 'https://a.example/')).toBe(false)
     togglePin('p1', { url: 'https://a.example/' })
     expect(useBrowserPrefs.getState().isPinned('p1', 'https://a.example/')).toBe(false)
+  })
+})
+
+describe('what the recents keep of a page', () => {
+  it('only the site and the path: a sign-in code, a token or a search in the address is not kept', () => {
+    useBrowserPrefs.getState().recordVisit('p1', { url: 'https://login.example.com/callback?code=SECRETO&state=x#access_token=abc', title: 'Entrar' })
+    useBrowserPrefs.getState().recordVisit('p1', { url: 'https://login.example.com/callback?code=OTRO', title: 'Entrar' })
+    expect(useBrowserPrefs.getState().recent.p1.map((place) => place.url)).toEqual(['https://login.example.com/callback'])
+    const stored = window.localStorage.getItem('rinari.browser.v1') ?? ''
+    expect(stored).not.toMatch(/SECRETO|OTRO|access_token|code=/)
+  })
+
+  it('cleans what an older version saved whole, on load, and writes it back clean', async () => {
+    window.localStorage.setItem('rinari.browser.v1', JSON.stringify({
+      engine: 'google',
+      recent: {
+        p1: [
+          { url: 'https://auth.example.com/cb?code=VIEJO', title: 'Auth', at: 3 },
+          { url: 'https://auth.example.com/cb?code=OTRO', title: 'Auth', at: 2 },
+          { url: 'https://docs.example.com/guia#parte-2', title: 'Guía', at: 1 },
+          { url: 'about:blank', title: '', at: 0 },
+        ],
+      },
+      pinned: { p1: [{ url: 'https://docs.example.com/guia?v=2', title: 'Guía', at: 1 }] },
+    }))
+    vi.resetModules()
+    const { useBrowserPrefs: fresh } = await import('./browserPrefs')
+    expect(fresh.getState().engine).toBe('google')
+    expect(fresh.getState().recent.p1.map((place) => place.url)).toEqual(['https://auth.example.com/cb', 'https://docs.example.com/guia'])
+    // Pinned places are the owner's choice: kept as pinned.
+    expect(fresh.getState().pinned.p1[0].url).toBe('https://docs.example.com/guia?v=2')
+    const stored = window.localStorage.getItem('rinari.browser.v1') ?? ''
+    expect(stored).not.toMatch(/VIEJO|OTRO|parte-2/)
   })
 })

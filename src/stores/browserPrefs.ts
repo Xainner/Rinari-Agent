@@ -35,17 +35,54 @@ interface Stored {
   pinned: Record<string, BrowserPlace[]>
 }
 
+/**
+ * Lo que se guarda de una visita: el sitio y la ruta. La consulta y el
+ * fragmento pueden llevar un código de inicio de sesión (OAuth), un token o
+ * una búsqueda; nada de eso se queda en los recientes. `null` si no es una
+ * página web.
+ */
+export function recentUrl(url: string): string | null {
+  if (!rememberable(url)) return null
+  try {
+    const parsed = new URL(url)
+    return `${parsed.origin}${parsed.pathname}`
+  } catch {
+    return null
+  }
+}
+
+/** Los recientes guardados por una versión anterior, sin consulta ni fragmento y sin repetidos. */
+function cleanRecent(value: unknown): Record<string, BrowserPlace[]> {
+  if (!value || typeof value !== 'object') return {}
+  const out: Record<string, BrowserPlace[]> = {}
+  for (const [projectKey, list] of Object.entries(value as Record<string, unknown>)) {
+    if (!Array.isArray(list)) continue
+    const places: BrowserPlace[] = []
+    for (const item of list) {
+      const place = item as Partial<BrowserPlace> | null
+      const url = typeof place?.url === 'string' ? recentUrl(place.url) : null
+      if (!url || places.some((kept) => kept.url === url)) continue
+      places.push({ url, title: typeof place?.title === 'string' ? place.title : '', at: typeof place?.at === 'number' ? place.at : 0 })
+    }
+    if (places.length > 0) out[projectKey] = places.slice(0, MAX_RECENT)
+  }
+  return out
+}
+
 function load(): Stored {
   const empty: Stored = { engine: 'duckduckgo', recent: {}, pinned: {} }
   try {
     const raw = window.localStorage.getItem(KEY)
     if (!raw) return empty
     const parsed = JSON.parse(raw) as Partial<Stored>
-    return {
+    const loaded: Stored = {
       engine: parsed.engine && parsed.engine in SEARCH_ENGINES ? parsed.engine : 'duckduckgo',
-      recent: parsed.recent && typeof parsed.recent === 'object' ? parsed.recent : {},
+      recent: cleanRecent(parsed.recent),
       pinned: parsed.pinned && typeof parsed.pinned === 'object' ? parsed.pinned : {},
     }
+    // Lo que una versión anterior guardó entero no se queda en el disco.
+    if (JSON.stringify(loaded.recent) !== JSON.stringify(parsed.recent ?? {})) save(loaded)
+    return loaded
   } catch {
     return empty
   }
@@ -78,12 +115,13 @@ export const useBrowserPrefs = create<BrowserPrefsState>((set, get) => ({
     save(get())
   },
   recordVisit: (projectKey, place) => {
-    if (!rememberable(place.url)) return
+    const url = recentUrl(place.url)
+    if (!url) return
     const list = get().recent[projectKey] ?? []
-    const previous = list.find((item) => item.url === place.url)
-    const entry: BrowserPlace = { url: place.url, title: place.title || previous?.title || '', at: Date.now() }
-    if (previous && previous.title === entry.title && list[0]?.url === place.url) return
-    const next = [entry, ...list.filter((item) => item.url !== place.url)].slice(0, MAX_RECENT)
+    const previous = list.find((item) => item.url === url)
+    const entry: BrowserPlace = { url, title: place.title || previous?.title || '', at: Date.now() }
+    if (previous && previous.title === entry.title && list[0]?.url === url) return
+    const next = [entry, ...list.filter((item) => item.url !== url)].slice(0, MAX_RECENT)
     set({ recent: { ...get().recent, [projectKey]: next } })
     save(get())
   },

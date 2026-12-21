@@ -53,6 +53,12 @@ export interface CenterNotification {
    * (`resolveNeedsYou`) o el dueño lo marca a mano.
    */
   needsYou?: boolean
+  /**
+   * Los permisos por los que espera (`needsYou`) y el entorno que los pidió:
+   * al volver a leer lo pendiente (`settleWaiting`), si ninguno sigue
+   * esperando, el aviso se va.
+   */
+  waitingFor?: { engine: string; approvals: string[] }
 }
 
 /** Si un aviso se ve con este perfil activo: el suyo, o uno de toda la app. */
@@ -74,7 +80,7 @@ function load(): CenterNotification[] {
         // «Te necesita» vale mientras esta ventana sigue lo que espera: tras
         // reabrir, lo pendiente de verdad lo dice el Engine (la sección
         // Conversaciones), y un aviso viejo no se queda esperando para siempre.
-        .map((item: CenterNotification) => (item.needsYou ? { ...item, needsYou: undefined } : item))
+        .map((item: CenterNotification) => (item.needsYou || item.waitingFor ? { ...item, needsYou: undefined, waitingFor: undefined } : item))
       : []
   } catch {
     return []
@@ -106,6 +112,13 @@ interface NotificationCenterState {
   markShownRead: (ids: Iterable<string>) => void
   /** Lo que esperaba al dueño ya se resolvió: el aviso se va, si sigue esperando. */
   resolveNeedsYou: (id: string) => void
+  /**
+   * Lo que el entorno `engine` dice que espera ahora (`approval.list`, al
+   * conectar o reconectar): un «te necesita» suyo, anterior a la pregunta
+   * (`askedAt`), cuyos permisos ya no esperan (el Engine se reinició, o se
+   * respondieron sin que esta ventana lo oyera), se va.
+   */
+  settleWaiting: (engine: string, pending: Iterable<string>, askedAt: number) => void
   /** Los avisos de una conversación, cuando se lee en cualquier ventana (E5, D15). */
   markSessionRead: (sessionId: string) => void
   dismiss: (id: string) => void
@@ -145,6 +158,18 @@ export const useNotificationCenter = create<NotificationCenterState>((set) => ({
     set((state) => {
       if (!state.items.some((item) => item.id === id && item.needsYou)) return state
       const items = state.items.filter((item) => !(item.id === id && item.needsYou))
+      save(items)
+      return { items }
+    }),
+  settleWaiting: (engine, pending, askedAt) =>
+    set((state) => {
+      const still = new Set(pending)
+      const gone = (item: CenterNotification) => Boolean(
+        item.needsYou && item.waitingFor && item.waitingFor.engine === engine && item.at < askedAt
+        && !item.waitingFor.approvals.some((id) => still.has(id)),
+      )
+      if (!state.items.some(gone)) return state
+      const items = state.items.filter((item) => !gone(item))
       save(items)
       return { items }
     }),

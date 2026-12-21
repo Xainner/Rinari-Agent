@@ -10,6 +10,7 @@ import { useNotificationCenter, type CenterNotification } from '../../stores/not
 import { useUIStore } from '../../stores/ui'
 import { RUN_STATUS_KEYS, SCHEDULES_CHANGED_EVENT, SKIP_REASON_KEYS, describeSchedule, formatWhen, useScheduleForm } from './scheduleModel'
 import { scheduleProfileOf, type ScheduleOwnerHint } from './scheduleProfile'
+import { LOCAL_ENGINE } from '../../platform/environments'
 import { runNotifies } from './NotifyField'
 
 /** El nombre de un agente para un aviso: el que la app ya sabe, o el que diga el Engine. */
@@ -72,14 +73,31 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
         .catch(() => null)
         .then((profileId) => useNotificationCenter.getState().push({ module: 'schedules', ...item, profileId }))
     }
-    // «Te necesita» de cada permiso que espera: cuando se responde (o caduca),
-    // o la vuelta termina sin aviso propio, ya no espera a nadie. Por el mismo
+    // «Te necesita» de cada permiso que espera, y cómo mostrarlo: una vuelta
+    // puede pedir dos. Su aviso se va cuando ya no espera ninguno (se
+    // responden, caducan, o la vuelta termina sin aviso propio). Por el mismo
     // carril, para no adelantarse a su propia entrada.
-    const waiting = new Map<string, string>()
+    const waiting = new Map<string, { entryId: string; show: () => void }>()
+    /** El permiso cuyo pedido muestra cada aviso. */
+    const shownFor = new Map<string, string>()
     const settle = (entryId: string) => {
-      for (const [approvalId, waitingId] of waiting) if (waitingId === entryId) waiting.delete(approvalId)
+      for (const [approvalId, item] of waiting) if (item.entryId === entryId) waiting.delete(approvalId)
+      shownFor.delete(entryId)
       lane = lane.then(() => useNotificationCenter.getState().resolveNeedsYou(entryId))
     }
+    const answered = (approvalId: string) => {
+      const item = waiting.get(approvalId)
+      if (!item) return
+      waiting.delete(approvalId)
+      const next = [...waiting].find(([, other]) => other.entryId === item.entryId)
+      if (!next) return settle(item.entryId)
+      // Otro permiso de la misma vuelta sigue esperando: el aviso se queda, con lo que pide ese.
+      if (shownFor.get(item.entryId) === approvalId) {
+        shownFor.set(item.entryId, next[0])
+        next[1].show()
+      }
+    }
+    const approvalsOf = (entryId: string) => [...waiting].filter(([, item]) => item.entryId === entryId).map(([approvalId]) => approvalId)
 
     const notify = (title: string, body: string, sessionId?: string) => {
       if (sessionId) notified.current.add(sessionId)
@@ -166,8 +184,7 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
         return
       }
       if (event.event === 'approval.resolved' || event.event === 'approval.expired') {
-        const entryId = typeof payload.approval_id === 'string' ? waiting.get(payload.approval_id) : undefined
-        if (entryId) settle(entryId)
+        if (typeof payload.approval_id === 'string') answered(payload.approval_id)
         return
       }
       if (event.event === 'schedule.run.needs_you') {
@@ -178,8 +195,20 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
           notify(tr('schedules.needsYouToast', { name }), wanted, sessionId)
         }
         const entryId = `run:${payload.run_id}`
-        if (typeof payload.approval_id === 'string' && payload.approval_id) waiting.set(payload.approval_id, entryId)
-        record(runHint, { id: entryId, title: tr('schedules.needsYouToast', { name }), body: wanted, tone: 'warning', target: runTarget, needsYou: true })
+        const approvalId = typeof payload.approval_id === 'string' && payload.approval_id ? payload.approval_id : null
+        const engine = event.engine ?? LOCAL_ENGINE
+        const show = () => {
+          const approvals = approvalsOf(entryId)
+          record(runHint, {
+            id: entryId, title: tr('schedules.needsYouToast', { name }), body: wanted, tone: 'warning', target: runTarget, needsYou: true,
+            ...(approvals.length > 0 ? { waitingFor: { engine, approvals } } : {}),
+          })
+        }
+        if (approvalId) {
+          waiting.set(approvalId, { entryId, show })
+          shownFor.set(entryId, approvalId)
+        }
+        show()
         return
       }
       if (event.event !== 'schedule.run.completed') return
@@ -214,7 +243,8 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
         return settle(runEntry)
       }
       // Mismo id que su «te necesita»: el aviso se actualiza, no se duplica.
-      for (const [approvalId, waitingId] of waiting) if (waitingId === runEntry) waiting.delete(approvalId)
+      for (const [approvalId, item] of waiting) if (item.entryId === runEntry) waiting.delete(approvalId)
+      shownFor.delete(runEntry)
       record(runHint, { id: runEntry, title, body: detail, tone: TONE[status] ?? 'info', target: runTarget })
     }).then(keep)
 

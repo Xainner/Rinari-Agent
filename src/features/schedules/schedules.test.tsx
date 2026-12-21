@@ -501,6 +501,53 @@ it('a run that needs you stops waiting in the bell once its permission is answer
   await waitFor(() => expect(useNotificationCenter.getState().items).toHaveLength(0))
 })
 
+it('a run with two permissions waiting keeps its «te necesita» until neither waits, saying what still waits', async () => {
+  wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+  await waitFor(() => expect(emit).toBeTypeOf('function'))
+  const needs = (run: string, approval: string, reason: string) => act(() => emit({ type: 'event', event: 'schedule.run.needs_you', payload: { name: 'Backup', run_id: run, approval_id: approval, session_id: 'ses_run', reason } }))
+  const entries = () => useNotificationCenter.getState().items.map((item) => [item.id, item.body, item.needsYou])
+  needs('run_1', 'apr_1', 'shell.exec: a')
+  needs('run_1', 'apr_2', 'shell.exec: b')
+  await waitFor(() => expect(entries()).toEqual([['run:run_1', 'shell.exec: b', true]]))
+  // The other one is answered: it stays as it was.
+  act(() => emit({ type: 'event', event: 'approval.resolved', payload: { approval_id: 'apr_1', session_id: 'ses_run' } }))
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  expect(entries()).toEqual([['run:run_1', 'shell.exec: b', true]])
+  act(() => emit({ type: 'event', event: 'approval.resolved', payload: { approval_id: 'apr_2', session_id: 'ses_run' } }))
+  await waitFor(() => expect(useNotificationCenter.getState().items).toHaveLength(0))
+
+  // The one it shows is answered first: it stays, with what the other one asks.
+  needs('run_2', 'apr_3', 'shell.exec: c')
+  needs('run_2', 'apr_4', 'shell.exec: d')
+  await waitFor(() => expect(entries()).toEqual([['run:run_2', 'shell.exec: d', true]]))
+  act(() => emit({ type: 'event', event: 'approval.expired', payload: { approval_id: 'apr_4', session_id: 'ses_run' } }))
+  await waitFor(() => expect(entries()).toEqual([['run:run_2', 'shell.exec: c', true]]))
+  act(() => emit({ type: 'event', event: 'approval.resolved', payload: { approval_id: 'apr_3', session_id: 'ses_run' } }))
+  await waitFor(() => expect(useNotificationCenter.getState().items).toHaveLength(0))
+})
+
+it('a «te necesita» whose permissions no longer wait when its Engine is read again goes away', async () => {
+  wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+  await waitFor(() => expect(emit).toBeTypeOf('function'))
+  act(() => emit({ type: 'event', event: 'schedule.run.needs_you', payload: { name: 'Backup', run_id: 'run_1', approval_id: 'apr_1', session_id: 'ses_run', reason: 'shell.exec' } }))
+  act(() => emit({ type: 'event', engine: 'srv', event: 'schedule.run.needs_you', payload: { name: 'Remoto', run_id: 'run_2', approval_id: 'apr_2', session_id: 'ses_srv', reason: 'shell.exec' } }))
+  await waitFor(() => expect(useNotificationCenter.getState().items).toHaveLength(2))
+  expect(useNotificationCenter.getState().items.find((item) => item.id === 'run:run_2')?.waitingFor).toEqual({ engine: 'srv', approvals: ['apr_2'] })
+  const ids = () => useNotificationCenter.getState().items.map((item) => item.id)
+  const asked = Date.now() + 1
+  // This computer's Engine came back and nothing waits there: its notice goes; the server's is not its own.
+  useNotificationCenter.getState().settleWaiting('local', [], asked)
+  expect(ids()).toEqual(['run:run_2'])
+  // The server still waits for it.
+  useNotificationCenter.getState().settleWaiting('srv', ['apr_2'], asked)
+  expect(ids()).toEqual(['run:run_2'])
+  // An answer asked before the notice arrived settles nothing.
+  useNotificationCenter.getState().settleWaiting('srv', [], 0)
+  expect(ids()).toEqual(['run:run_2'])
+  useNotificationCenter.getState().settleWaiting('srv', [], asked)
+  expect(ids()).toEqual([])
+})
+
 it('a run that needed you and then ends without a notice of its own does not stay waiting', async () => {
   wrap(<ScheduleNotifier onOpenSession={() => {}} />)
   await waitFor(() => expect(emit).toBeTypeOf('function'))

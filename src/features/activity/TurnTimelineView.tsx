@@ -600,7 +600,10 @@ function CommandPresentation({ presentation: shown, argumentsText, toolCallId }:
     if (displayCommand) void copyText(argv ? JSON.stringify(argv) : displayCommand)
   }
   const exitCode = presentation.exit_code
-  const failed = presentation.status === 'failed' || (typeof exitCode === 'number' && exitCode !== 0)
+  // El Engine interpreta la salida: un rojo pedido a propósito (`expect_exit`)
+  // o un proceso que se paró a petición llegan con `status: success`. Sin su
+  // veredicto, un código distinto de 0 es un fallo.
+  const failed = presentation.status === 'failed' || (presentation.status !== 'success' && typeof exitCode === 'number' && exitCode !== 0)
   return <div className="term-card mt-1.5">
     <div className="term-card-head">
       <SquareTerminal size={12} aria-hidden="true" className="text-[var(--accent-2)]" />

@@ -195,7 +195,9 @@ function presentation(value: unknown): ToolPresentation | undefined {
           width: Number(image.width) || 0, height: Number(image.height) || 0 }
       : undefined,
     tool: text(raw.tool) || undefined,
-    status: raw.status === 'failed' || raw.status === 'running' ? raw.status : 'success',
+    // Solo lo que dijo el Engine: sin su veredicto no se da por bueno (un
+    // código distinto de 0 sigue siendo un fallo, ver `CommandPresentation`).
+    status: raw.status === 'failed' || raw.status === 'running' || raw.status === 'success' ? raw.status : undefined,
     stderr_warning: raw.stderr_warning === true,
     command: typeof raw.command === 'string' || Array.isArray(raw.command)
       ? raw.command as string | string[]

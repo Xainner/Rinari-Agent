@@ -75,3 +75,35 @@ it('a tool result whose data the history cut can be shown whole (#91)', async ()
   await waitFor(() => expect(container.textContent).toContain('TODO EL CONTENIDO'))
   expect(screen.queryByTestId('tool-output-whole')).toBeNull()
 })
+
+it('a non-zero exit the Engine read as expected is not painted as a failure', () => {
+  // `expect_exit`: a red the model ran on purpose comes with status success.
+  const { container } = show({ kind: 'command', command: 'pytest tests/test_login.py', status: 'success', exit_code: 1, stdout: '1 failed' })
+  expect(exitBadge(container, 'salida 1').className).toContain('var(--success)')
+})
+
+it('without the Engine verdict, a non-zero exit is still a failure', async () => {
+  const failed = show({ kind: 'command', command: 'npm test', status: 'failed', exit_code: 1 })
+  expect(exitBadge(failed.container, 'salida 1').className).toContain('var(--danger)')
+  cleanup()
+  useActivityDisclosure.getState().reset()
+  // What the reducer keeps from a presentation that says nothing about it.
+  const { createInitialTimelineState, engineEventAction, turnTimelineReducer } = await import('./turnTimelineReducer')
+  const state = turnTimelineReducer(createInitialTimelineState(), engineEventAction({
+    type: 'event', event: 'tool.completed',
+    payload: { session_id: 's', turn_id: 't', tool_call_id: 'c', tool: 'shell.exec', activity_seq: 1, presentation: { kind: 'command', exit_code: 2 } },
+  }, 1000)!)
+  const item = state.timelines.t.items[0]
+  if (item.type !== 'tool' || !item.presentation) throw new Error('Missing tool presentation')
+  expect(item.presentation.status).toBeUndefined()
+  const silent = show(item.presentation)
+  expect(exitBadge(silent.container, 'salida 2').className).toContain('var(--danger)')
+})
+
+/** The exit code in the command card's head (the row may repeat it in amber). */
+function exitBadge(container: HTMLElement, text: string): HTMLElement {
+  const head = container.querySelector('.term-card-head')
+  const badge = [...(head?.querySelectorAll('span') ?? [])].find((node) => node.textContent === text)
+  if (!badge) throw new Error(`No «${text}» in the command card`)
+  return badge as HTMLElement
+}

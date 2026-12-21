@@ -44,4 +44,12 @@ describe('a new conversation starts in its project permissions (permisos v4 P-5)
     useConversationDraftStore.getState().moveNormal(null)
     expect(useConversationDraftStore.getState().normal?.permissionProfile).toBe('full-access')
   })
+
+  it('a project that left the list (its environment went away) never widens its draft', () => {
+    setProjectPermissionDefaults([{ id: 'prj_a', permission_profile: 'read-only' }])
+    useConversationDraftStore.getState().openNormal('prj_a')
+    setProjectPermissionDefaults([])
+    expect(useConversationDraftStore.getState().normal?.permissionProfile).toBe('read-only')
+    expect(useConversationDraftStore.getState().openNormal('prj_a').permissionProfile).toBe('read-only')
+  })
 })

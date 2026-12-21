@@ -81,7 +81,9 @@ it('draft panes survive a reload of the layout and never collide with session de
     ],
   })
   expect(board.panes.map((pane) => pane.paneId)).toEqual(['p1', 'p2', 'p3'])
-  expect(board.panes[0].draft).toEqual({ projectId: 'proj_a', mode: 'plan', permissionProfile: 'read-only' })
+  // Saved before panes followed their project, when every pane started in «workspace»:
+  // read-only was picked by hand, so the project no longer changes it.
+  expect(board.panes[0].draft).toEqual({ projectId: 'proj_a', mode: 'plan', permissionProfile: 'read-only', permissionPicked: true })
   expect(board.panes[1].draft).toEqual({ projectId: null, mode: 'build', permissionProfile: 'workspace' })
 })
 

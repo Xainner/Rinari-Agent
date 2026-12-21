@@ -23,7 +23,10 @@ export function moveNormalDraft(projectId: string | null): boolean {
   return true
 }
 
-/** Lo mismo en un panel de Boards: su borrador no depende del proyecto, solo cambia el destino. */
+/**
+ * Lo mismo en un panel de Boards: lo escrito no depende del proyecto, solo
+ * cambia el destino, y con él los permisos si nadie los eligió.
+ */
 export function movePaneDraft(paneId: string, projectId: string | null): boolean {
   const pane = useBoardStore.getState().panes.find((item) => item.paneId === paneId)
   if (!pane?.draft || pane.draft.sessionId) return false

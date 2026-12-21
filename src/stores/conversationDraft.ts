@@ -39,27 +39,63 @@ export function draftKeyFor(projectId: string | null): string {
  * valor, Proyecto.
  */
 const projectPermissions = new Map<string, DraftPermission>()
+/**
+ * Los proyectos de la última lista. Uno que no está (su entorno se
+ * desconectó) no cambia lo que ya tiene un borrador: sin su valor, nunca se
+ * ensancha a Proyecto.
+ */
+const knownProjects = new Set<string>()
+/** Quien más sigue el valor de los proyectos (los borradores de Boards). */
+const permissionListeners = new Set<() => void>()
+
+const PERMISSION_WIDTH: Record<DraftPermission, number> = { 'read-only': 0, workspace: 1, 'full-access': 2 }
+
+/** La más estrecha de las dos. */
+export function narrowerPermission(a: DraftPermission, b: DraftPermission): DraftPermission {
+  return PERMISSION_WIDTH[a] <= PERMISSION_WIDTH[b] ? a : b
+}
 
 export function setProjectPermissionDefaults(projects: { id: string; permission_profile?: string | null }[]): void {
   projectPermissions.clear()
+  knownProjects.clear()
   for (const project of projects) {
+    knownProjects.add(project.id)
     const value = project.permission_profile
     if (value === 'read-only' || value === 'workspace' || value === 'full-access') projectPermissions.set(project.id, value)
   }
   // Los borradores abiertos siguen el valor nuevo mientras nadie los cambió.
   const follow = (draft: ConversationDraft): ConversationDraft => {
     if (draft.permissionPicked || draft.sessionId || !draft.projectId) return draft
-    const permissionProfile = projectPermissionDefault(draft.projectId)
+    const permissionProfile = followProjectPermission(draft.permissionProfile, draft.projectId)
     return draft.permissionProfile === permissionProfile ? draft : { ...draft, permissionProfile }
   }
   useConversationDraftStore.setState((state) => {
     const byKey = Object.fromEntries(Object.entries(state.byKey).map(([key, draft]) => [key, follow(draft)]))
     return { normal: state.normal ? follow(state.normal) : null, byKey }
   })
+  for (const listener of permissionListeners) listener()
+}
+
+/** Para seguir el valor de los proyectos cada vez que llega (Boards no puede importarse aquí). */
+export function onProjectPermissionDefaults(listener: () => void): () => void {
+  permissionListeners.add(listener)
+  return () => permissionListeners.delete(listener)
 }
 
 export function projectPermissionDefault(projectId: string | null): DraftPermission {
   return (projectId && projectPermissions.get(projectId)) || 'workspace'
+}
+
+/**
+ * Los permisos de un borrador que nadie eligió a mano, con el valor de su
+ * proyecto que se sabe ahora. Un proyecto que no está en la última lista no
+ * cambia nada. Con `narrowOnly`, solo se estrecha (un borrador guardado sin
+ * saber si sus permisos se eligieron a mano).
+ */
+export function followProjectPermission(current: DraftPermission, projectId: string | null, narrowOnly = false): DraftPermission {
+  if (!projectId || !knownProjects.has(projectId)) return current
+  const fromProject = projectPermissionDefault(projectId)
+  return narrowOnly ? narrowerPermission(current, fromProject) : fromProject
 }
 
 export function newDraft(projectId: string | null, key = draftKeyFor(projectId)): ConversationDraft {
@@ -92,7 +128,7 @@ export const useConversationDraftStore = create<ConversationDraftState>((set, ge
     const kept = get().byKey[key]
     // Un borrador guardado sigue el valor del proyecto mientras nadie lo cambió.
     const draft = kept
-      ? (kept.permissionPicked ? kept : { ...kept, permissionProfile: projectPermissionDefault(projectId) })
+      ? (kept.permissionPicked || kept.sessionId ? kept : { ...kept, permissionProfile: followProjectPermission(kept.permissionProfile, projectId) })
       : newDraft(projectId, key)
     set((state) => ({ normal: draft, byKey: { ...state.byKey, [key]: draft } }))
     return draft

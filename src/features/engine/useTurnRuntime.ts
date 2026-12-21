@@ -148,6 +148,8 @@ export function useTurnRuntime(options: { onSessionsChanged: () => void }) {
     }
     try {
       const asked = Date.now()
+      // El entorno al que se le pregunta, antes de esperar: el de contexto puede cambiar mientras tanto.
+      const target = engine ?? contextEngine()
       const result = await engineApi.approvalList(engine)
       const approvals = Array.isArray(result.approvals) ? result.approvals : []
       flush()
@@ -155,7 +157,7 @@ export function useTurnRuntime(options: { onSessionsChanged: () => void }) {
       // Un «te necesita» de la campana cuyo permiso ya no espera (el Engine se
       // reinició mientras tanto) deja de contar.
       const pending = approvals.map((item) => item.approval_id).filter((id): id is string => typeof id === 'string')
-      useNotificationCenter.getState().settleWaiting(engine ?? contextEngine(), pending, asked)
+      useNotificationCenter.getState().settleWaiting(target, pending, asked)
     } catch {
       // An Engine without approval.list still shows them when the turn is opened.
     }

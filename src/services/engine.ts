@@ -18,6 +18,8 @@ import type { Checklist, ContinuedLink, DesktopState, FollowupSuggestion, Goal, 
 
 /** `full-access`: los de Presencia (por defecto); `project`: los que recibe un chat nuevo en ese proyecto. */
 export type PresenceChatPermissions = NonNullable<PresenceState['chat_permissions']>
+/** Lo que el dueño decide de una respuesta; `mark_sent`, solo de una sin confirmar (`presence_reply_check_v1`). */
+export type PresenceReplyAction = 'send' | 'discard' | 'mark_sent'
 export type { PresenceAction, PresenceAutonomy, PresenceInboxItem, PresenceMessageInbox, PresenceMessageRule, PresenceMessages, PresenceOrder, PresenceReply }
 /** Una bandeja o regla tal como se manda: sin `id`, el Engine le pone uno. */
 export type PresenceInboxDraft = Omit<PresenceMessageInbox, 'id'> & { id?: string }
@@ -1955,7 +1957,7 @@ export const engineApi = {
     engine?: string,
   ) => platform().command<{ messages: PresenceMessages }>("presence_messages_set", change, engine ? { engine } : undefined),
   /** Enviar (tal cual o con `text` cambiado) o descartar una respuesta que propuso. */
-  presenceProposalResolve: (proposalId: string, action: 'send' | 'discard', text?: string, engine?: string) =>
+  presenceProposalResolve: (proposalId: string, action: PresenceReplyAction, text?: string, engine?: string) =>
     platform().command<{ proposal: PresenceReply }>(
       "presence_proposal_resolve",
       { proposal_id: proposalId, action, ...(text !== undefined ? { text } : {}) },
@@ -2321,12 +2323,14 @@ export const engineApi = {
   scheduleRunNow: (taskId: string) =>
     platform().command<{ run: ScheduledRun }>('schedule_run_now', { task_id: taskId }),
   /** «Permitir para esta tarea»: por tarea o por la sesión de la ejecución. */
-  scheduleGrant: (input: { capability: string; target?: string | null; taskId?: string; sessionId?: string }) =>
+  scheduleGrant: (input: { capability: string; target?: string | null; taskId?: string; sessionId?: string; approvalId?: string }) =>
     platform().command<{ task: ScheduledTask }>('schedule_grant', {
       capability: input.capability,
       target: input.target ?? null,
       task_id: input.taskId ?? null,
       session_id: input.sessionId ?? null,
+      // La tarjeta que espera (`grant_binding_v1`): la tarea guarda justo lo que ella cubre.
+      approval_id: input.approvalId ?? null,
     }),
   toolList: () => platform().command<{ tools: NativeTool[] }>("tool_list"),
   /** «Siempre en este proyecto» (o en los chats) guardado por el Engine. */

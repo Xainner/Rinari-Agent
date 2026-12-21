@@ -66,7 +66,7 @@ import { copyText } from '../../lib/clipboard'
 import { useOptionalEngineCommands, useOptionalEngineData } from '../engine/EngineContext'
 import { ImageActivity, ImageThumb } from './ImageActivity'
 import type { ApprovalTimelineItem, ContextTimelineItem, TimelineItem, TurnTimeline, VisionTimelineItem } from './types'
-import { approvalCopy } from './approvalCopy'
+import { approvalCopy, approvalCovers } from './approvalCopy'
 import { activityBlocks, activityState, isChecklistCall, operationIsActive, projectActivity, turnDuration, turnIsActive } from './activityPresentation'
 import { ActivityMotion, ActivityText } from './ActivityText'
 import { ActivityDisclosure, InspectionDetails, InspectionItem, InspectionScope, childInspectionKey } from './ActivityDisclosure'
@@ -374,8 +374,11 @@ function ActivityRow({ item, onResolveApproval }: { item: Exclude<TimelineItem, 
     const copy = approvalCopy(item, t)
     const pending = item.status === 'pending'
     const resolving = item.status === 'resolving'
-    const status = item.status === 'allowed' ? (lang === 'es' ? 'Concedido' : 'Allowed') : item.status === 'denied' ? (lang === 'es' ? 'Denegado' : 'Denied') : item.status === 'expired' ? (lang === 'es' ? 'Expirado' : 'Expired') : ''
+    // Bajaste los permisos mientras esperaba: el Engine la retiró, nadie la denegó.
+    const withdrawn = item.status === 'denied' && item.reason === 'permission_changed'
+    const status = withdrawn ? t('approval.withdrawn') : item.status === 'allowed' ? (lang === 'es' ? 'Concedido' : 'Allowed') : item.status === 'denied' ? (lang === 'es' ? 'Denegado' : 'Denied') : item.status === 'expired' ? (lang === 'es' ? 'Expirado' : 'Expired') : ''
     const open = pending || resolving
+    const covers = open && (!item.choices || item.choices.includes('allow_session')) ? approvalCovers(item, t) : null
     return (
       <div className="approval-card my-2 text-[13px]" data-state={open ? 'open' : 'settled'}>
         <div className="flex flex-wrap items-center gap-3 text-[var(--text)]">
@@ -391,6 +394,8 @@ function ActivityRow({ item, onResolveApproval }: { item: Exclude<TimelineItem, 
           <span>{t('approval.riskLabel')} <b className="font-semibold text-[var(--warning)]">{copy.risk}</b></span>
           {copy.target && <span className="min-w-0 break-all font-mono">{copy.target}</span>}
         </div>
+        {covers && <div className="mt-1.5 text-[12px] text-[var(--text-muted)]" data-testid="approval-covers">{covers}</div>}
+        {withdrawn && <div className="mt-1.5 text-[12px] text-[var(--text-muted)]" data-testid="approval-withdrawn">{t('approval.withdrawnHint')}</div>}
         {open && (
           <div className="mt-3.5 flex flex-wrap gap-2">
             <ApprovalActions item={item} disabled={resolving} onResolve={onResolveApproval} />
@@ -882,7 +887,7 @@ function ApprovalActions({ item, disabled, onResolve }: { item: Extract<Timeline
     if (!runSession) return
     setGranting(true)
     try {
-      await engineApi.scheduleGrant({ sessionId: runSession, capability: item.capability, target: item.target ?? null })
+      await engineApi.scheduleGrant({ sessionId: runSession, capability: item.capability, target: item.target ?? null, approvalId: item.approvalId })
       onResolve(item.approvalId, 'allow_session')
     } catch (error) {
       toast.error(commandMessage(error))

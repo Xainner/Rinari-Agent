@@ -14,6 +14,7 @@ import {
   type PresenceReply,
   type PresenceRuleDraft,
   type SessionSummary,
+  type PresenceReplyAction,
 } from '../services/engine'
 
 export type PresenceMessagesChange = {
@@ -106,7 +107,7 @@ interface PresenceStore {
   /** Lo que propuso o envió, lo más nuevo primero. */
   replies: PresenceReply[]
   setMessages: (change: PresenceMessagesChange) => Promise<void>
-  resolveProposal: (id: string, action: 'send' | 'discard', text?: string) => Promise<PresenceReply>
+  resolveProposal: (id: string, action: PresenceReplyAction, text?: string) => Promise<PresenceReply>
 }
 
 type PresenceView = {

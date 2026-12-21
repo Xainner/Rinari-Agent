@@ -21,7 +21,8 @@ const REFRESH_MS = 400
  *   conversación, o el chat del que habla. Una tarea programada que te
  *   necesita ya la avisa la app: no se repite;
  * - una respuesta que propuso (plan 0.4.6 §11.2) llega con su texto entero,
- *   «Enviar» y la caja para cambiarla: lo que sale es lo que leíste.
+ *   «Enviar» y la caja para cambiarla: lo que sale es lo que leíste. Una que
+ *   no se sabe si salió llega sin ellos: enviarla sin mirar la duplicaría.
  *
  * Solo escucha el entorno donde vive Presencia.
  */
@@ -56,9 +57,11 @@ export default function AutonomyNotifier() {
         void sendSystemNotification({
           title: told.title,
           body: told.body,
-          target: { ...(sessionId ? { sessionId } : {}), proposalId: proposal.id },
-          actions: [{ id: 'send-reply', label: latest.current('presence.replies.send') }],
-          reply: { placeholder: latest.current('presence.replies.notifyChange') },
+          ...(proposal.status === 'unconfirmed' ? { target: sessionId ? { sessionId } : undefined } : {
+            target: { ...(sessionId ? { sessionId } : {}), proposalId: proposal.id },
+            actions: [{ id: 'send-reply', label: latest.current('presence.replies.send') }],
+            reply: { placeholder: latest.current('presence.replies.notifyChange') },
+          }),
         })
       } else {
         void sendSystemNotification({ title: told.title, body: told.body, target: sessionId ? { sessionId } : undefined })

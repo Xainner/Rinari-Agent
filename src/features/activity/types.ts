@@ -131,6 +131,10 @@ export interface ApprovalTimelineItem extends TimelineItemBase {
    * su servidor, en cualquier conversación.
    */
   grantScope?: 'project' | 'chats' | 'mcp_tool'
+  /** Lo que cubre dejarlo permitido, si es menos que la regla (`grant_binding_v1`): `send|outlook`, o la carpeta. */
+  grantTarget?: string
+  /** Por qué se cerró sin tu respuesta: `permission_changed` (los permisos nuevos no lo dejan, `permission_live_v1`). */
+  reason?: string
   /** Cuándo caduca, en ms (auditoría 2026-11 A7): la tarjeta cuenta hacia atrás. */
   expiresAt?: number
 }

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { es } from '../../i18n/es'
-import { approvalCopy } from './approvalCopy'
+import { approvalCopy, approvalCovers, desktopActionText } from './approvalCopy'
 import type { ApprovalTimelineItem } from './types'
 
 const t = (key: string, vars: Record<string, string | number> = {}) =>
@@ -26,8 +26,40 @@ it('an unknown rule keeps the Engine text', () => {
 it('what cannot be undone in the owner’s apps says the effect and what it does, without the effect mark', () => {
   const copy = approvalCopy(item({ ruleId: 'desktop_commit', capability: 'desktop.commit', target: 'send|click «Enviar» (button) — OUTLOOK' }), t)
   expect(copy.title).toBe('Enviar algo desde una app de tu PC')
-  expect(copy.target).toBe('click «Enviar» (button) — OUTLOOK')
+  expect(copy.target).toBe('Clic en «Enviar» (botón) — OUTLOOK')
   expect(copy.note).toMatch(/Ajustes → Permisos/)
   expect(approvalCopy(item({ ruleId: 'desktop_commit', target: 'delete|press delete — Explorer' }), t).title).toBe('Borrar algo en una app de tu PC')
   expect(approvalCopy(item({ ruleId: 'desktop_commit', target: 'weird|x' }), t).title).toBe('Algo sin vuelta atrás en una app de tu PC')
+})
+
+it('says what the hands will do in the owner’s language, and leaves an unknown form as it came', () => {
+  expect(desktopActionText('type "Nos vemos a las 7" and press Enter into «Mensaje» (field) — Slack', t)).toBe('Escribir «Nos vemos a las 7» en «Mensaje» (campo) y pulsar Enter — Slack')
+  expect(desktopActionText('type "hola" — Slack', t)).toBe('Escribir «hola» — Slack')
+  expect(desktopActionText('press ctrl+enter', t)).toBe('Pulsar ctrl+enter')
+  expect(desktopActionText('click point 120,48 — Paint', t)).toBe('Clic en el punto 120,48 — Paint')
+  expect(desktopActionText('drag cell C4 — Explorer', t)).toBe('Arrastrar la celda C4 — Explorer')
+  expect(desktopActionText('click', t)).toBe('Clic')
+  // A control named with a dash or parentheses, and a role without words of its own.
+  expect(desktopActionText('click «Borrador (2) — Ana» (list item) — Outlook', t)).toBe('Clic en «Borrador (2) — Ana» (elemento de la lista) — Outlook')
+  expect(desktopActionText('click «Panel» (spinner) — App', t)).toBe('Clic en «Panel» (spinner) — App')
+  expect(desktopActionText('swipe left — App', t)).toBe('swipe left — App')
+})
+
+it('closing a window and the confirmed connector tools have their own words', () => {
+  expect(approvalCopy(item({ ruleId: 'desktop_close', target: 'Notas' }), t).title).toBe('Cerrar una ventana (se puede perder lo que no esté guardado)')
+  expect(approvalCopy(item({ ruleId: 'mcp_tool_ask' }), t).title).toBe('Usar una herramienta de un conector que pediste confirmar')
+  expect(approvalCopy(item({ ruleId: 'mcp_destructive' }), t).title).toBe('Usar una herramienta de un conector que puede borrar o sobrescribir')
+})
+
+it('says how far keeping it allowed goes, when that is less than the whole rule (grant_binding_v1)', () => {
+  const send = item({ ruleId: 'desktop_commit', target: 'send|click «Enviar» (button) — Outlook', grantTarget: 'send|outlook' })
+  // The app as the card names it, not as it is compared.
+  expect(approvalCovers(send, t)).toBe('Si lo dejas permitido, vale solo para enviar desde Outlook.')
+  expect(approvalCovers(item({ ruleId: 'desktop_commit', target: 'delete|press delete', grantTarget: 'delete|explorer' }), t)).toBe('Si lo dejas permitido, vale solo para borrar en explorer.')
+  // No app known: the grant is exactly what the card shows.
+  expect(approvalCovers(item({ ruleId: 'desktop_commit', target: 'send|press enter', grantTarget: 'send|press enter' }), t)).toBe('Si lo dejas permitido, vale solo para esta misma acción.')
+  expect(approvalCovers(item({ ruleId: 'write_outside_root', target: 'D:/fotos/a.txt', grantTarget: 'D:/fotos' }), t)).toBe('Si lo dejas permitido, vale solo para escribir en D:/fotos.')
+  // An Engine without it, or a rule that covers itself whole: nothing to add.
+  expect(approvalCovers(item({ ruleId: 'desktop_commit', target: 'send|x' }), t)).toBeNull()
+  expect(approvalCovers(item({ ruleId: 'network_send', grantTarget: 'api.example.com' }), t)).toBeNull()
 })

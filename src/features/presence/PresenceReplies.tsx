@@ -1,26 +1,42 @@
-import { Pencil, Send, X } from 'lucide-react'
+import { Check, Pencil, RotateCcw, SearchCheck, Send, X } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { useI18n } from '../../i18n'
-import { commandMessage, type PresenceReply } from '../../services/engine'
+import { commandMessage, type PresenceReply, type PresenceReplyAction } from '../../services/engine'
 import { usePresenceStore } from '../../stores/presence'
-import { replyMeta, replyTitle } from './autonomy'
+import { replyMeta, replyNote, replyTitle } from './autonomy'
+import { openReplyPage, replyPage, thisEnvironment } from './replyPage'
+
+/** Lo que se dice al decidir una respuesta. */
+const DONE = {
+  send: 'presence.replies.approved',
+  discard: 'presence.replies.discarded',
+  mark_sent: 'presence.replies.marked',
+} as const
 
 /**
  * Una respuesta que Rinari propuso (plan 0.4.6 §11.2), en «Te espera»: a quién
  * y qué le escribieron, su respuesta tal cual saldrá, y Enviar, Cambiar o
  * Descartar. Aprobada, espera en cola hasta que ella empieza a enviarla, y
  * solo entonces dice que la está enviando.
+ *
+ * Una que volvió dice por qué, con los mismos botones. Una que no se sabe si
+ * salió no se reenvía sola: se comprueba en su conversación y el dueño dice si
+ * salió, la manda de nuevo o la descarta.
  */
 export function ProposalCard({ proposal }: { proposal: PresenceReply }) {
   const { t } = useI18n()
   const resolve = usePresenceStore((state) => state.resolveProposal)
+  const engine = usePresenceStore((state) => state.engine)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(proposal.text)
   const [busy, setBusy] = useState(false)
   const pending = proposal.status === 'pending'
+  const unconfirmed = proposal.status === 'unconfirmed'
+  const note = replyNote(proposal, t)
+  const page = unconfirmed ? replyPage(proposal, engine, thisEnvironment()) : null
 
-  const act = async (action: 'send' | 'discard', text?: string) => {
+  const act = async (action: PresenceReplyAction, text?: string) => {
     if (action === 'send' && text !== undefined && !text.trim()) {
       toast.error(t('presence.replies.empty'))
       return
@@ -28,7 +44,7 @@ export function ProposalCard({ proposal }: { proposal: PresenceReply }) {
     setBusy(true)
     try {
       await resolve(proposal.id, action, text !== undefined && text !== proposal.text ? text.trim() : undefined)
-      toast.success(t(action === 'send' ? 'presence.replies.approved' : 'presence.replies.discarded'))
+      toast.success(t(DONE[action]))
       setEditing(false)
     } catch (err) {
       toast.error(commandMessage(err))
@@ -38,7 +54,7 @@ export function ProposalCard({ proposal }: { proposal: PresenceReply }) {
   }
 
   return (
-    <div className="presence-card presence-proposal" data-static="true" data-tone={pending ? 'warning' : 'live'} data-testid="presence-proposal">
+    <div className="presence-card presence-proposal" data-static="true" data-tone={pending || unconfirmed ? 'warning' : 'live'} data-status={proposal.status} data-testid="presence-proposal">
       <span className="presence-card-dot" aria-hidden="true" />
       <span className="presence-card-text">
         <b title={replyTitle(proposal, t, 'proposal')}>{replyTitle(proposal, t, 'proposal')}</b>
@@ -62,8 +78,39 @@ export function ProposalCard({ proposal }: { proposal: PresenceReply }) {
         ) : (
           <q className="presence-proposal-text" data-testid="presence-proposal-text">{proposal.text}</q>
         )}
-        {!pending && <span data-testid="presence-proposal-status">{t(proposal.status === 'sending' ? 'presence.replies.sending' : 'presence.replies.queued')}</span>}
+        {note
+          ? <span className="presence-proposal-note" data-testid="presence-proposal-status">{note}</span>
+          : !pending && <span data-testid="presence-proposal-status">{t(proposal.status === 'sending' ? 'presence.replies.sending' : 'presence.replies.queued')}</span>}
       </span>
+      {unconfirmed && (
+        <div className="presence-proposal-actions">
+          {page && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={busy}
+              title={t('presence.replies.checkHint')}
+              onClick={() => void openReplyPage(page).catch((err) => toast.error(commandMessage(err)))}
+              data-testid="presence-proposal-check"
+            >
+              <SearchCheck size={12} aria-hidden="true" />
+              {t('presence.replies.check')}
+            </button>
+          )}
+          <button type="button" className="btn btn-quiet btn-sm" disabled={busy} onClick={() => void act('mark_sent')} data-testid="presence-proposal-mark-sent">
+            <Check size={12} aria-hidden="true" />
+            {t('presence.replies.markSent')}
+          </button>
+          <button type="button" className="btn btn-quiet btn-sm" disabled={busy} onClick={() => void act('send')} data-testid="presence-proposal-send-again">
+            <RotateCcw size={12} aria-hidden="true" />
+            {t('presence.replies.sendAgain')}
+          </button>
+          <button type="button" className="btn btn-quiet btn-sm" disabled={busy} onClick={() => void act('discard')} data-testid="presence-proposal-discard">
+            <X size={12} aria-hidden="true" />
+            {t('presence.replies.discard')}
+          </button>
+        </div>
+      )}
       {pending && (
         <div className="presence-proposal-actions">
           <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => void act('send', editing ? draft : undefined)} data-testid="presence-proposal-send">

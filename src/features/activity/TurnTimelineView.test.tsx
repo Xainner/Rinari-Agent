@@ -102,6 +102,33 @@ describe('TurnTimelineView', () => {
     expect(resolve).toHaveBeenCalledWith('p2', 'allow_project')
   })
 
+  it('says how far «in this chat» goes when it is bound to one app (grant_binding_v1)', () => {
+    const approval = { id: 'approval:p3', type: 'approval' as const, activitySeq: 1, occurredAt: 1_100, approvalId: 'p3', status: 'pending' as const, capability: 'desktop.commit', target: 'send|click «Enviar» (button) — Outlook', grantTarget: 'send|outlook', ruleId: 'desktop_commit', risk: 'high', description: 'it cannot be undone beyond this PC', choices: ['deny', 'allow_once', 'allow_session'] }
+    const open = view({ ...base, status: 'approval', items: [approval] }, 1_200)
+    expect(screen.getByText('Clic en «Enviar» (botón) — Outlook')).toBeTruthy()
+    expect(screen.getByTestId('approval-covers').textContent).toBe('Si lo dejas permitido, vale solo para enviar desde Outlook.')
+    open.unmount()
+    // Nothing to keep allowed, or already answered: no such line.
+    const once = view({ ...base, status: 'approval', items: [{ ...approval, choices: ['deny', 'allow_once'] }] }, 1_200)
+    expect(screen.queryByTestId('approval-covers')).toBeNull()
+    once.unmount()
+    view({ ...base, status: 'running', items: [{ ...approval, status: 'allowed' as const }] }, 1_200)
+    expect(screen.queryByTestId('approval-covers')).toBeNull()
+  })
+
+  it('a card the new permissions refuse is withdrawn, not denied by the owner (permission_live_v1)', () => {
+    const approval = { id: 'approval:p4', type: 'approval' as const, activitySeq: 1, occurredAt: 1_100, approvalId: 'p4', status: 'denied' as const, decision: 'deny', capability: 'fs.write', target: 'a.txt', risk: 'medium', description: 'Escribir' }
+    const withdrawn = view({ ...base, status: 'running', items: [{ ...approval, reason: 'permission_changed' }] }, 1_200)
+    expect(screen.getByText('Retirada')).toBeTruthy()
+    expect(screen.queryByText('Denegado')).toBeNull()
+    expect(screen.getByTestId('approval-withdrawn').textContent).toBe('Cambiaste los permisos y ya no dejan este paso: Rinari siguió sin él.')
+    expect(screen.queryByRole('button', { name: 'Permitir una vez' })).toBeNull()
+    withdrawn.unmount()
+    view({ ...base, status: 'running', items: [approval] }, 1_200)
+    expect(screen.getByText('Denegado')).toBeTruthy()
+    expect(screen.queryByTestId('approval-withdrawn')).toBeNull()
+  })
+
   it('says why in the owner language, not the Engine text (#56)', () => {
     view({ ...base, status: 'approval', items: [{ id: 'approval:p1', type: 'approval', activitySeq: 1, occurredAt: 1_100, approvalId: 'p1', status: 'pending', capability: 'shell.exec', target: 'npm test', risk: 'medium', description: 'shell.exec: read-only mode: a command could change files, so each one is asked', ruleId: 'read_only_command' }] }, 1_200)
     expect(screen.getByText('Correr un comando en modo solo lectura (podría cambiar archivos)')).toBeTruthy()
@@ -131,7 +158,8 @@ describe('TurnTimelineView', () => {
     rendered.unmount()
     view({ ...base, status: 'approval', origin: { kind: 'schedule' }, items: [approval] }, 1_200, resolve)
     await userEvent.click(screen.getByRole('button', { name: 'Permitir para esta tarea' }))
-    expect(grant).toHaveBeenCalledWith({ sessionId: 's1', capability: 'shell.exec', target: 'backup.ps1' })
+    // The card too: the task keeps what this one covers, not the whole rule.
+    expect(grant).toHaveBeenCalledWith({ sessionId: 's1', capability: 'shell.exec', target: 'backup.ps1', approvalId: 'p1' })
     expect(resolve).toHaveBeenCalledWith('p1', 'allow_session')
     grant.mockRestore()
   })

@@ -568,6 +568,8 @@ function mergeEventItem(
       ruleId: text(payload.rule_id) || prior?.ruleId,
       reusable: typeof payload.reusable === 'boolean' ? payload.reusable : prior?.reusable,
       grantScope: payload.grant_scope === 'project' || payload.grant_scope === 'chats' || payload.grant_scope === 'mcp_tool' ? payload.grant_scope : prior?.grantScope,
+      grantTarget: text(payload.grant_target) || prior?.grantTarget,
+      reason: text(payload.reason) || prior?.reason,
       expiresAt: expiryOf(payload.expires_at) ?? prior?.expiresAt,
     }
   }

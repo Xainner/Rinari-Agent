@@ -31,6 +31,9 @@ const RULE_TITLE: Record<string, I18nKey> = {
   private_change_snapshot: 'approval.rule.privateSnapshot',
   // Crear o editar una imagen con un servicio (plan 0.4.0 #28): el destino trae servicio, modelo y costo.
   media_generate: 'approval.rule.media',
+  desktop_close: 'approval.rule.desktopClose',
+  mcp_tool_ask: 'approval.rule.mcpAsk',
+  mcp_destructive: 'approval.rule.mcpDestructive',
 }
 
 /** En un chat sin proyecto, «fuera del proyecto» es fuera de la carpeta del chat (#56). */
@@ -59,6 +62,91 @@ const DESKTOP_EFFECT: Record<string, I18nKey> = {
   delete: 'approval.desktop.delete',
 }
 
+/** Lo que cubre dejar permitido cada efecto, con la app donde pasa. */
+const DESKTOP_COVERS: Record<string, I18nKey> = {
+  send: 'approval.covers.send',
+  buy: 'approval.covers.buy',
+  publish: 'approval.covers.publish',
+  delete: 'approval.covers.delete',
+}
+
+/** Los controles como los nombra el Engine (`Control.label`), en palabras. */
+const DESKTOP_ROLE: Record<string, I18nKey> = {
+  button: 'approval.control.button',
+  field: 'approval.control.field',
+  document: 'approval.control.document',
+  dropdown: 'approval.control.dropdown',
+  'list item': 'approval.control.listItem',
+  'menu item': 'approval.control.menuItem',
+  tab: 'approval.control.tab',
+  'tree item': 'approval.control.treeItem',
+  link: 'approval.control.link',
+  checkbox: 'approval.control.checkbox',
+  option: 'approval.control.option',
+  row: 'approval.control.row',
+  image: 'approval.control.image',
+  text: 'approval.control.text',
+}
+
+/** «Enviar» (button), «point 10,20» o «cell C4», en palabras; lo que no conocemos, tal cual. */
+function desktopObject(what: string, t: Translate): string {
+  const control = /^«(.*)» \(([^()]*)\)$/s.exec(what)
+  if (control) {
+    const role = DESKTOP_ROLE[control[2]]
+    return role ? `«${control[1]}» (${t(role)})` : what
+  }
+  const place = /^(point|cell) (\S+)$/.exec(what)
+  if (place) return t(place[1] === 'point' ? 'approval.act.point' : 'approval.act.cell', { at: place[2] })
+  return what
+}
+
+/**
+ * Lo que va a hacer en la app, en palabras: el Engine lo escribe para el
+ * modelo («click «Enviar» (button) — Outlook»). Una forma que no conocemos
+ * (un Engine más nuevo) queda como vino.
+ */
+export function desktopActionText(what: string, t: Translate): string {
+  const dash = what.lastIndexOf(' — ')
+  const action = dash >= 0 ? what.slice(0, dash) : what
+  const app = dash >= 0 ? what.slice(dash) : ''
+  const pointer = /^(click|drag)(?: (.+))?$/s.exec(action)
+  if (pointer) {
+    const verb = pointer[1] === 'click' ? 'click' : 'drag'
+    return (pointer[2] ? t(`approval.act.${verb}`, { what: desktopObject(pointer[2], t) }) : t(`approval.act.${verb}Plain`)) + app
+  }
+  const typed = /^type "(.*)"( and press Enter)?(?: into (.+))?$/s.exec(action)
+  if (typed) {
+    const written = typed[3]
+      ? t('approval.act.typeInto', { text: typed[1], what: desktopObject(typed[3], t) })
+      : t('approval.act.type', { text: typed[1] })
+    return (typed[2] ? t('approval.act.thenEnter', { did: written }) : written) + app
+  }
+  const pressed = /^press (.+)$/s.exec(action)
+  if (pressed) return t('approval.act.press', { keys: pressed[1] }) + app
+  return what
+}
+
+/**
+ * Lo que cubre dejarlo permitido («En este chat», «Permitir para esta tarea»)
+ * cuando es menos que la regla entera (`grant_binding_v1`); `null`: la regla.
+ */
+export function approvalCovers(item: ApprovalTimelineItem, t: Translate): string | null {
+  const bound = item.grantTarget
+  if (!bound) return null
+  if (item.ruleId === 'desktop_commit') {
+    if (bound === item.target) return t('approval.covers', { what: t('approval.covers.same') })
+    const bar = bound.indexOf('|')
+    const key = DESKTOP_COVERS[bound.slice(0, Math.max(bar, 0))]
+    const app = bound.slice(bar + 1)
+    if (!key || !app) return null
+    // Con el nombre que muestra la tarjeta («Outlook»), no el de comparar («outlook»).
+    const shown = item.target?.split(' — ').pop() ?? ''
+    return t('approval.covers', { what: t(key, { app: shown.toLowerCase() === app.toLowerCase() ? shown : app }) })
+  }
+  if (item.ruleId === 'write_outside_root') return t('approval.covers', { what: t('approval.covers.folder', { folder: bound }) })
+  return null
+}
+
 export interface ApprovalCopy {
   title: string
   /** El destino como se muestra (sin la marca de efecto de las manos). */
@@ -82,7 +170,7 @@ export function approvalCopy(item: ApprovalTimelineItem, t: Translate): Approval
     const what = bar > 0 ? raw.slice(bar + 1) : raw
     return {
       title: t(DESKTOP_EFFECT[effect] ?? 'approval.desktop.other'),
-      target: what || null,
+      target: what ? desktopActionText(what, t) : null,
       tool: null,
       note: t('approval.note.desktop'),
       risk: RISK[item.risk] ? t(RISK[item.risk]) : item.risk,

@@ -1173,9 +1173,11 @@ export class BrowserRegistry {
   }
 
   /**
-   * Borra el perfil del navegador: sesiones iniciadas, cookies,
-   * almacenamiento y caché de todas las conversaciones. Las pestañas abiertas
-   * siguen ahí; se recargan para que enseñen la página ya sin sesión.
+   * Borra el perfil del navegador de las conversaciones: sesiones iniciadas,
+   * cookies, almacenamiento y caché de todas. Sus pestañas abiertas siguen
+   * ahí; se recargan para que enseñen la página ya sin sesión. El perfil de
+   * Presencia (sus bandejas) es otro y no se toca: ni se borra ni se recargan
+   * sus pestañas.
    */
   async clearProfile(): Promise<void> {
     const profile = electronSession.fromPartition(BROWSER_PARTITION)
@@ -1183,6 +1185,7 @@ export class BrowserRegistry {
     await profile.clearCache()
     await profile.clearAuthCache()
     for (const context of this.contexts.values()) {
+      if (context.partition !== BROWSER_PARTITION) continue
       for (const entry of context.targets.values()) {
         const contents = entry.view.webContents
         if (contents.isDestroyed()) continue

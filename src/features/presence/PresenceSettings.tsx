@@ -33,6 +33,8 @@ export default function PresenceSettings() {
   // Con más de un entorno que la conoce, se dice cuál (E6b): se elige en Ajustes → Entornos.
   const several = environments.filter((item) => item.capabilities.presence_v1 === true).length > 1
   const home = environmentLabel(environments.find((item) => item.engine === engine), t('servers.thisComputer'))
+  // Lo que apagarla detiene depende del Engine donde vive: «no usa el modelo» solo si ese lo cumple.
+  const offStops = environments.find((item) => item.engine === engine)?.capabilities.presence_off_v1 === true
 
   if (!supported) {
     return (
@@ -75,7 +77,7 @@ export default function PresenceSettings() {
       <Section title={t('presence.settings.title')} desc={t('presence.settings.desc')}>
         <Row
           title={t('presence.settings.enable')}
-          desc={t('presence.settings.enableHint')}
+          desc={t(offStops ? 'presence.settings.enableHint' : 'presence.settings.enableHintOlder')}
           control={
             <Switch
               checked={enabled}

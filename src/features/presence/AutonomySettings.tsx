@@ -6,6 +6,7 @@ import { Select } from '../../components/ui/select'
 import { Switch } from '../../components/ui/switch'
 import { commandMessage, type PresenceAutonomy, type PresenceAutonomyChange } from '../../services/engine'
 import { usePresenceStore } from '../../stores/presence'
+import { useEnvironments } from '../../stores/environments'
 import { costText } from './autonomy'
 
 const PULSES: PresenceAutonomy['pulse_minutes'][] = [0, 15, 30, 60, 120, 240]
@@ -20,6 +21,9 @@ export default function AutonomySettings() {
   const { t, lang } = useI18n()
   const autonomy = usePresenceStore((state) => state.autonomy)
   const setAutonomy = usePresenceStore((state) => state.setAutonomy)
+  const engine = usePresenceStore((state) => state.engine)
+  // Apagada no usa el modelo solo en un Engine que lo cumple (presence_off_v1).
+  const offStops = useEnvironments((state) => state.environments.find((item) => item.engine === engine)?.capabilities.presence_off_v1 === true)
   const [saving, setSaving] = useState(false)
   if (!autonomy) return null
 
@@ -49,7 +53,7 @@ export default function AutonomySettings() {
       <div data-testid="presence-autonomy-settings" className="space-y-4">
         <Row
           title={t('presence.settings.autoPaused')}
-          desc={t('presence.settings.autoPausedHint')}
+          desc={offStops ? `${t('presence.settings.autoPausedHint')} ${t('presence.settings.autoPausedOff')}` : t('presence.settings.autoPausedHint')}
           control={
             <Switch
               checked={autonomy.paused}

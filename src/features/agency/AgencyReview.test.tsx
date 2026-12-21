@@ -8,7 +8,7 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { I18nProvider } from '../../i18n'
+import { I18nProvider, translate } from '../../i18n'
 import type { ScheduledTask } from '../../services/engine'
 import type { AgencyAgent, AgencyTeam, OfficeMessage } from './types'
 
@@ -160,6 +160,16 @@ it('with the Agency stopped the office says so, and each post says if it works o
   // Writing here resumes only this team; «Detener a todos» holds for the rest until «Reanudar».
   expect(screen.getByTestId('agency-office-halted').textContent).toContain('Si escribes aquí, se reanuda solo este equipo; los demás siguen detenidos hasta que pulses «Reanudar la Agency»')
   expect(screen.getByTestId('agency-office-face').getAttribute('aria-label')).toBe('Writer · Trabajando')
+})
+
+it('«Detener a todos» says what resuming brings back as the Engine does it, without promising nothing is lost', () => {
+  // The Engine cuts the turns, pauses the rules and blocks the open errands; «Reanudar la Agency»
+  // switches those rules on and puts the errands back, one that was halfway from the start.
+  const body = translate('es', 'agency.stopAll.body')
+  expect(body).toBe('Se cortan los turnos que estén corriendo, se pausan todas las reglas de los agentes y sus recados abiertos se detienen, para que nada vuelva a empezar solo. Si escribes en un equipo, se reanuda solo ese equipo; los demás siguen detenidos hasta que pulses «Reanudar la Agency». Al reanudar, esas reglas se vuelven a encender y los recados detenidos siguen; el que iba a medias empieza de nuevo. Tus conversaciones con Rinari no se tocan.')
+  expect(body).toContain(`«${translate('es', 'agency.sidebar.resume')}»`)
+  expect(translate('en', 'agency.stopAll.body')).toContain(`«${translate('en', 'agency.sidebar.resume')}»`)
+  for (const lang of ['es', 'en'] as const) expect(translate(lang, 'agency.stopAll.body')).not.toMatch(/No se pierde nada|Nothing is lost|lo que quedó en cola|what was queued/)
 })
 
 it('with the Agency stopped, a team the owner went back to work in says it works and the rest wait', () => {

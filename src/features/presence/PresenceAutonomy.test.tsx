@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { I18nProvider, translate } from '../../i18n'
 import { engineApi, type PresenceAction, type PresenceAutonomy as Autonomy, type PresenceInboxItem, type PresenceOrder } from '../../services/engine'
 import { usePresenceStore } from '../../stores/presence'
+import { useEnvironments } from '../../stores/environments'
 import { attentionText, costText, itemText, triggerText } from './autonomy'
 import AutonomySettings from './AutonomySettings'
 import { buildBriefing } from './briefing'
@@ -141,13 +142,18 @@ describe('«Su día» with autonomy', () => {
   })
 
   it('says what pausing and switching off really do', () => {
-    // Paused: nothing on her own, but she answers. Off: no model at all, things wait.
+    // Paused: nothing on her own, but she answers.
     expect(t('presence.settings.autoPausedHint')).not.toMatch(/Nada la despierta/)
     expect(t('presence.settings.autoPausedHint')).toContain('Si le hablas, te contesta')
     // Pause stops what wakes her on her own, never the reports of chats she watches.
     expect(t('presence.settings.autoPausedHint')).toContain('Los avisos de los chats que dejó trabajando sí le llegan')
-    expect(t('presence.settings.autoPausedHint')).toContain('lo que llegue te espera hasta que la enciendas')
-    expect(t('presence.settings.enableHint')).toBe('Apagada no usa el modelo: lo que llegue te espera hasta que la enciendas. Apagarla no borra nada.')
+    // Off (presence_off_v1): inboxes and channels are refused and her scheduled tasks end blocked;
+    // only the reports of the chats she left working wait. Nothing promises that all of it waits.
+    expect(t('presence.settings.enableHint')).toBe('Apagada no usa el modelo: no atiende tus bandejas ni tus canales, sus tareas programadas no corren solas y solo los avisos de los chats que dejó trabajando la esperan. Apagarla no borra nada.')
+    for (const key of ['presence.settings.enableHint', 'presence.settings.enableHintOlder', 'presence.settings.autoPausedHint', 'presence.settings.autoPausedOff'] as const) {
+      expect(t(key)).not.toMatch(/lo que llegue te espera|en absoluto/)
+      expect(translate('en', key)).not.toMatch(/whatever arrives waits|at all/)
+    }
   })
 
   it('undoes what she did', async () => {
@@ -188,6 +194,19 @@ describe('«Su día» with autonomy', () => {
 })
 
 describe('Ajustes → Presencia → Autonomía', () => {
+  it('says that off she does not use the model only when the Engine where she lives keeps it (presence_off_v1)', () => {
+    const here = { engine: 'local', name: 'PC', machineName: 'pc', kind: 'local' as const, state: 'ready' as const, environmentId: 'env_pc' }
+    usePresenceStore.setState({ engine: 'local' })
+    useEnvironments.setState({ environments: [{ ...here, capabilities: { presence_v1: true, presence_off_v1: true } }] })
+    const keeps = wrap(<AutonomySettings />)
+    expect(screen.getByText(`${t('presence.settings.autoPausedHint')} Apagada, en cambio, no usa el modelo.`)).toBeTruthy()
+    keeps.unmount()
+    useEnvironments.setState({ environments: [{ ...here, capabilities: { presence_v1: true } }] })
+    wrap(<AutonomySettings />)
+    expect(screen.getByText(t('presence.settings.autoPausedHint'))).toBeTruthy()
+    expect(screen.queryByText(/no usa el modelo/)).toBeNull()
+  })
+
   it('sets the brake, quiet hours, caps and the pulse', async () => {
     const set = vi.spyOn(engineApi, 'presenceSetAutonomy').mockImplementation(async (change) => ({
       presence: { enabled: true, session: null, autonomy: { ...usePresenceStore.getState().autonomy!, ...change } },

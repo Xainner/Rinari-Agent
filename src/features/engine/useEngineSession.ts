@@ -17,7 +17,7 @@ import { sessionPlans } from '../plan/planModel'
 import { useSessionUiStore } from '../../stores/sessionUi'
 import { isAgencySession } from '../../stores/agency'
 import { unreadTurnIds, useBoardAttentionStore } from '../../stores/boardAttention'
-import { sessionForDraft, useConversationDraftStore, type ConversationDraft } from '../../stores/conversationDraft'
+import { draftKeyFor, sessionForDraft, useConversationDraftStore, type ConversationDraft } from '../../stores/conversationDraft'
 import { useProjectExpansionStore } from '../../stores/projectExpansion'
 import { useUnknownProjectRefresh } from '../projects/useUnknownProjectRefresh'
 import { useContextEngine, useEnvironmentSync } from '../environments/useEnvironmentSync'
@@ -36,6 +36,22 @@ export interface SendOptions {
 export interface UseModelOptions {
   /** Solo la vista Normal fija además el default global del Engine. */
   setGlobalDefault?: boolean
+  /**
+   * Quién espera este cambio antes de enviar, cuando no es `sessionId`: un
+   * borrador de Normal, que aún no tiene sesión. Si no queda puesto, solo se
+   * detiene el primer envío de ese borrador, no el de otro.
+   */
+  heldFor?: string
+}
+
+export interface MaterializeDraftOptions {
+  activate: boolean
+  /**
+   * El modelo que trae el borrador no quedó puesto: el envío que sigue lo
+   * dice y el siguiente sale con el que tiene la conversación, así que el
+   * borrador lo suelta (un panel vuelve a mostrar el de la conversación).
+   */
+  onModelNotSet?: () => void
 }
 
 
@@ -88,6 +104,9 @@ export function useEngineSession() {
    * gasta, el siguiente envío de esa sesión (`modelSettled`).
    */
   const modelChangeChain = useRef(new Map<string, Promise<boolean>>())
+  /** La conversación Normal a la vista ahora, para lo que termina después de esperar. */
+  const activeSessionRef = useRef(sessions.activeSession)
+  activeSessionRef.current = sessions.activeSession
 
   /**
    * Espera los cambios de modelo pedidos para una sesión desde su último envío
@@ -271,32 +290,33 @@ export function useEngineSession() {
 
   /** Envía a la sesión Normal; sin sesión, el borrador se convierte en una al enviar. */
   async function send(text: string, attachments: AttachmentRef[] = [], options: SendOptions = {}): Promise<boolean> {
-    let sessionId = sessions.activeSession
-    if (sessionId === '') {
-      if (text.trim() === '' && attachments.length === 0) return false
-      // Un borrador nace con el modelo por defecto: si el que se acaba de
-      // elegir no quedó puesto, no se crea la conversación con el anterior.
-      if (!(await modelSettled(''))) {
-        toast.error(t('chat.modelNotSetNotSent'))
-        return false
-      }
-      const drafts = useConversationDraftStore.getState()
-      const draft = drafts.normal ?? drafts.openNormal(null)
-      const created = await materializeDraft(draft, { activate: false })
-      if (!created) return false
-      sessionId = created
-      const ok = await sendTo(sessionId, text, attachments, options)
-      if (ok) {
-        // La conversación existe y tiene su primer mensaje: Normal pasa a ella.
-        useConversationDraftStore.getState().consumeNormal(draft.key)
-        sessions.setActiveSession(sessionId)
-      } else if (useConversationDraftStore.getState().normal?.key === draft.key) {
-        // Sigue el borrador; el reintento usa la sesión ya creada.
-        useConversationDraftStore.getState().updateNormal({ sessionId })
-      }
-      return ok
+    if (sessions.activeSession !== '') return sendTo(sessions.activeSession, text, attachments, options)
+    if (text.trim() === '' && attachments.length === 0) return false
+    // El borrador entero (proyecto, modo, permisos) se toma ahora: mientras
+    // espera su modelo el dueño puede abrir otro, y el mensaje es de este.
+    const drafts = useConversationDraftStore.getState()
+    const draft = drafts.normal ?? drafts.openNormal(null)
+    // Un borrador nace con el modelo por defecto: si el que se acaba de
+    // elegir en él no quedó puesto, no se crea la conversación con el anterior.
+    if (!(await modelSettled(draft.key))) {
+      toast.error(t('chat.modelNotSetNotSent'))
+      return false
     }
-    return sendTo(sessionId, text, attachments, options)
+    const created = await materializeDraft(draft, { activate: false })
+    if (!created) return false
+    const ok = await sendTo(created, text, attachments, options)
+    const store = useConversationDraftStore.getState()
+    if (ok) {
+      // La conversación existe y tiene su primer mensaje. Normal pasa a ella
+      // solo si el dueño sigue en ese borrador.
+      const stillThere = activeSessionRef.current === '' && store.normal?.key === draft.key
+      store.consumeNormal(draft.key)
+      if (stillThere) sessions.setActiveSession(created)
+    } else {
+      // Sigue el borrador, esté o no a la vista: el reintento usa la sesión ya creada.
+      store.attachSession(draft.key, created)
+    }
+    return ok
   }
 
   const prepareAttachmentsFor = useCallback(async (sessionId: string, attachments: AttachmentRef[]): Promise<AttachmentRef[]> => {
@@ -373,6 +393,7 @@ export function useEngineSession() {
     })
     // Queda hasta el siguiente envío de la sesión, que lo lee (`modelSettled`).
     modelChangeChain.current.set(sessionId, job)
+    if (options.heldFor && options.heldFor !== sessionId) modelChangeChain.current.set(options.heldFor, job)
     return job
   }, [catalog, sessions.refreshSessions, sessions.rememberRows])
 
@@ -381,6 +402,17 @@ export function useEngineSession() {
    * de Rinari no es suyo. */
   async function useModel(model: ModelSummary): Promise<void> {
     const active = sessions.activeSession
+    if (active === '') {
+      const draft = useConversationDraftStore.getState().normal
+      // Un borrador cuyo primer envío no salió ya tiene su sesión: el modelo va a ella.
+      if (draft?.sessionId) {
+        await useModelFor(draft.sessionId, model, { setGlobalDefault: true })
+        return
+      }
+      // Aún sin sesión, el borrador nace con el default: lo espera solo este borrador.
+      await useModelFor('', model, { setGlobalDefault: true, heldFor: draft?.key ?? draftKeyFor(null) })
+      return
+    }
     const agency = Boolean(sessions.sessionsById[active]?.agent_id) || isAgencySession(active)
     await useModelFor(active, model, { setGlobalDefault: !agency })
   }
@@ -402,8 +434,7 @@ export function useEngineSession() {
    * proyecto, modo, permisos y modelo, y le pasa la preferencia de
    * razonamiento elegida antes de existir.
    */
-  const materializeDraft = useCallback(async (draft: ConversationDraft, options: { activate: boolean }): Promise<string | null> => {
-    let modelAsked = false
+  const materializeDraft = useCallback(async (draft: ConversationDraft, options: MaterializeDraftOptions): Promise<string | null> => {
     const id = await sessionForDraft(draft, async (current) => {
       const created = await sessions.createSession(current.projectId ?? undefined, {
         activate: false,
@@ -414,18 +445,27 @@ export function useEngineSession() {
       const ui = useSessionUiStore.getState()
       ui.setReasoningFor(created, ui.reasoningFor(current.key))
       // Lo dice el primer envío: si no quedó puesto, no sale nada (`sendTo`).
-      if (current.model) {
-        modelAsked = true
-        await useModelFor(created, current.model, { setGlobalDefault: false })
-      }
+      if (current.model && !(await useModelFor(created, current.model, { setGlobalDefault: false }))) options.onModelNotSet?.()
       return created
     })
-    // El reintento de un primer envío que no salió (la sesión ya existía):
-    // su modelo se vuelve a pedir, para no enviar con el que trae la sesión.
-    if (id && draft.sessionId && draft.model && !modelAsked) await useModelFor(id, draft.model, { setGlobalDefault: false })
-    if (id && options.activate) sessions.setActiveSession(id)
+    if (!id) return null
+    if (draft.sessionId) {
+      // El reintento de un primer envío que no salió: la sesión ya existía y
+      // lo que el dueño eligió después le llega antes del turno. Lo que no se
+      // pueda poner deja el mensaje sin enviar: no sale con otros permisos.
+      const row = sessions.sessionsById[id]
+      const settled = (row?.mode === draft.mode || await sessions.setModeFor(id, draft.mode))
+        && (row?.permission_profile === draft.permissionProfile || await sessions.setPermissionFor(id, draft.permissionProfile))
+      if (!settled) {
+        toast.error(t('chat.settingsNotSetNotSent'))
+        return null
+      }
+      // Un modelo elegido otra vez se pide de nuevo; si no queda puesto, lo dice el envío.
+      if (draft.model && !(await useModelFor(id, draft.model, { setGlobalDefault: false }))) options.onModelNotSet?.()
+    }
+    if (options.activate) sessions.setActiveSession(id)
     return id
-  }, [sessions, useModelFor])
+  }, [sessions, useModelFor, t])
 
 
 

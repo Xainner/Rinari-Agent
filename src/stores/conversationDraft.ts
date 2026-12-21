@@ -112,6 +112,11 @@ interface ConversationDraftState {
   /** El borrador se convirtió en sesión: se olvida su destino. */
   consumeNormal: (key: string) => void
   /**
+   * El primer envío del borrador `key` creó su sesión pero no salió: el
+   * reintento la reutiliza, también si el dueño ya abrió otro borrador.
+   */
+  attachSession: (key: string, sessionId: string) => void
+  /**
    * Cambia el proyecto del borrador de la vista Normal antes del primer envío
    * (#42). Modo, permisos y modelo viajan con él; el texto y los adjuntos los
    * mueve quien llama (viven en el composer). Devuelve la clave anterior y la
@@ -166,6 +171,12 @@ export const useConversationDraftStore = create<ConversationDraftState>((set, ge
     const byKey = { ...state.byKey }
     delete byKey[key]
     return { normal: state.normal?.key === key ? null : state.normal, byKey }
+  }),
+  attachSession: (key, sessionId) => set((state) => {
+    const kept = state.normal?.key === key ? state.normal : state.byKey[key]
+    if (!kept) return state
+    const next = { ...kept, sessionId }
+    return { normal: state.normal?.key === key ? next : state.normal, byKey: { ...state.byKey, [key]: next } }
   }),
 }))
 

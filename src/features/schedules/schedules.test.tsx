@@ -477,3 +477,44 @@ it('H-21: switching minutes and seconds keeps the number; the next run shows sec
   expect(formatWhen(at, 'en', { kind: 'interval', minutes: 5 })).not.toMatch(/:37/)
   expect(formatWhen(at, 'en')).not.toMatch(/:37/)
 })
+
+it('a run that needs you stops waiting in the bell once its permission is answered or expires', async () => {
+  wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+  await waitFor(() => expect(emit).toBeTypeOf('function'))
+  act(() => emit({ type: 'event', event: 'schedule.run.needs_you', payload: { name: 'Backup', run_id: 'run_9', approval_id: 'apr_9', session_id: 'ses_run', reason: 'shell.exec' } }))
+  act(() => emit({ type: 'event', event: 'schedule.run.needs_you', payload: { name: 'Limpieza', run_id: 'run_10', approval_id: 'apr_10', session_id: 'ses_two', reason: 'fs.write' } }))
+  await waitFor(() => expect(useNotificationCenter.getState().items.map((item) => [item.id, item.needsYou])).toEqual([['run:run_10', true], ['run:run_9', true]]))
+  // Another conversation's approval settles nothing here.
+  act(() => emit({ type: 'event', event: 'approval.resolved', payload: { approval_id: 'apr_other', session_id: 'ses_x' } }))
+  act(() => emit({ type: 'event', event: 'approval.resolved', payload: { approval_id: 'apr_9', session_id: 'ses_run' } }))
+  await waitFor(() => expect(useNotificationCenter.getState().items.map((item) => item.id)).toEqual(['run:run_10']))
+  act(() => emit({ type: 'event', event: 'approval.expired', payload: { approval_id: 'apr_10', session_id: 'ses_two' } }))
+  await waitFor(() => expect(useNotificationCenter.getState().items).toHaveLength(0))
+})
+
+it('a run that needed you and then ends without a notice of its own does not stay waiting', async () => {
+  wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+  await waitFor(() => expect(emit).toBeTypeOf('function'))
+  const needsYou = (run: string) => act(() => emit({ type: 'event', event: 'schedule.run.needs_you', payload: { name: 'Radar', run_id: run, session_id: 'ses_run', reason: 'shell.exec', notify: 'problems' } }))
+  needsYou('r1')
+  needsYou('r2')
+  needsYou('r3')
+  await waitFor(() => expect(useNotificationCenter.getState().items).toHaveLength(3))
+  // Muted and fine, quiet command, skipped: none of them writes its own entry.
+  act(() => emit({ type: 'event', event: 'schedule.run.completed', payload: { name: 'Radar', kind: 'agent', run_id: 'r1', status: 'completed', notify: 'problems', summary: 'Nada' } }))
+  act(() => emit({ type: 'event', event: 'schedule.run.completed', payload: { name: 'Radar', kind: 'command', run_id: 'r2', status: 'completed', quiet: true } }))
+  act(() => emit({ type: 'event', event: 'schedule.run.completed', payload: { name: 'Radar', kind: 'agent', run_id: 'r3', status: 'skipped', reason: 'missed' } }))
+  await waitFor(() => expect(useNotificationCenter.getState().items).toHaveLength(0))
+})
+
+it('a «needs you» saved by a previous window does not stay waiting forever', async () => {
+  const { NOTIFICATION_CENTER_KEY, reloadNotificationCenterForTests } = await import('../../stores/notificationCenter')
+  window.localStorage.setItem(NOTIFICATION_CENTER_KEY, JSON.stringify([
+    { id: 'run:old', module: 'schedules', title: 'Backup: te necesita', at: 1, read: false, needsYou: true, target: { kind: 'session', sessionId: 'ses_old' } },
+  ]))
+  reloadNotificationCenterForTests()
+  expect(useNotificationCenter.getState().items[0].needsYou).toBeUndefined()
+  useNotificationCenter.getState().markShownRead(['run:old'])
+  expect(useNotificationCenter.getState().items[0].read).toBe(true)
+  window.localStorage.removeItem(NOTIFICATION_CENTER_KEY)
+})

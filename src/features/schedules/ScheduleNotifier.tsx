@@ -72,6 +72,14 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
         .catch(() => null)
         .then((profileId) => useNotificationCenter.getState().push({ module: 'schedules', ...item, profileId }))
     }
+    // «Te necesita» de cada permiso que espera: cuando se responde (o caduca),
+    // o la vuelta termina sin aviso propio, ya no espera a nadie. Por el mismo
+    // carril, para no adelantarse a su propia entrada.
+    const waiting = new Map<string, string>()
+    const settle = (entryId: string) => {
+      for (const [approvalId, waitingId] of waiting) if (waitingId === entryId) waiting.delete(approvalId)
+      lane = lane.then(() => useNotificationCenter.getState().resolveNeedsYou(entryId))
+    }
 
     const notify = (title: string, body: string, sessionId?: string) => {
       if (sessionId) notified.current.add(sessionId)
@@ -157,6 +165,11 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
         record({ sessionId, task: proposal }, { title: tr('schedules.proposedToast', { name: proposal.name }), body: tr('schedules.proposedHint'), tone: 'info', target: { kind: 'schedules' } })
         return
       }
+      if (event.event === 'approval.resolved' || event.event === 'approval.expired') {
+        const entryId = typeof payload.approval_id === 'string' ? waiting.get(payload.approval_id) : undefined
+        if (entryId) settle(entryId)
+        return
+      }
       if (event.event === 'schedule.run.needs_you') {
         const wanted = String(payload.reason ?? payload.capability ?? '')
         if (runNotifies(notifyLevel, true)) {
@@ -164,14 +177,18 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
           requestSound('attention')
           notify(tr('schedules.needsYouToast', { name }), wanted, sessionId)
         }
-        record(runHint, { id: `run:${payload.run_id}`, title: tr('schedules.needsYouToast', { name }), body: wanted, tone: 'warning', target: runTarget })
+        const entryId = `run:${payload.run_id}`
+        if (typeof payload.approval_id === 'string' && payload.approval_id) waiting.set(payload.approval_id, entryId)
+        record(runHint, { id: entryId, title: tr('schedules.needsYouToast', { name }), body: wanted, tone: 'warning', target: runTarget, needsYou: true })
         return
       }
       if (event.event !== 'schedule.run.completed') return
+      const runEntry = `run:${payload.run_id}`
       // Un comando que salió bien y solo avisa si falla: queda en el historial (#50).
-      if (payload.quiet === true) return
+      // Si esa vuelta pidió algo antes, su «te necesita» ya no espera.
+      if (payload.quiet === true) return settle(runEntry)
       const status = String(payload.status ?? '') as ScheduledRunStatus
-      if (status === 'skipped') return
+      if (status === 'skipped') return settle(runEntry)
       if (payload.kind === 'reminder') {
         const text = plainExcerpt(String(payload.summary ?? ''), 600)
         if (runNotifies(notifyLevel, false)) {
@@ -180,7 +197,7 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
           requestSound('reminder')
           notify(name, text)
         }
-        record(runHint, { id: `run:${payload.run_id}`, title: tr('schedules.reminderToast', { name }), body: text, tone: 'info', target: { kind: 'schedules' } })
+        record(runHint, { id: runEntry, title: tr('schedules.reminderToast', { name }), body: text, tone: 'info', target: { kind: 'schedules' } })
         return
       }
       const reason = typeof payload.reason === 'string' ? payload.reason : ''
@@ -194,10 +211,11 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
         if (windowAway()) notify(title, detail, sessionId)
       } else if (!problem) {
         // Callada y bien: solo su historial, sin entrada en la campana.
-        return
+        return settle(runEntry)
       }
       // Mismo id que su «te necesita»: el aviso se actualiza, no se duplica.
-      record(runHint, { id: `run:${payload.run_id}`, title, body: detail, tone: TONE[status] ?? 'info', target: runTarget })
+      for (const [approvalId, waitingId] of waiting) if (waitingId === runEntry) waiting.delete(approvalId)
+      record(runHint, { id: runEntry, title, body: detail, tone: TONE[status] ?? 'info', target: runTarget })
     }).then(keep)
 
     void onNotificationActivated((target) => {

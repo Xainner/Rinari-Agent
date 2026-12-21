@@ -3610,6 +3610,8 @@ export const en: Record<I18nKey, string> = {
   'wake.jobDone': "The job «{name}» is done: Rinari carries on",
   'wake.jobTimeout': "«{name}» did not finish in time: Rinari checks it",
   'wake.jobFailed': "«{name}» could not be checked: Rinari looks into it",
+  'wake.jobConditionMet': "What it waited for showed up in «{name}»: Rinari carries on",
+  'wake.jobReportedFailure': "«{name}» says it failed: Rinari looks into it",
   'checklist.progress': "{done} of {total} steps done",
   'checklist.working': "Working through the list",
   'checklist.open': "{n} steps left",

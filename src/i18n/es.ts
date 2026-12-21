@@ -3627,6 +3627,8 @@ export const es = {
   'wake.jobDone': "Terminó el trabajo «{name}»: Rinari sigue",
   'wake.jobTimeout': "«{name}» no terminó a tiempo: Rinari lo revisa",
   'wake.jobFailed': "No se pudo consultar «{name}»: Rinari lo revisa",
+  'wake.jobConditionMet': "Apareció lo que esperaba en «{name}»: Rinari sigue",
+  'wake.jobReportedFailure': "«{name}» dice que falló: Rinari lo revisa",
   'checklist.progress': "{done} de {total} pasos hechos",
   'checklist.working': "Trabajando en la lista",
   'checklist.open': "Quedan {n} pasos",

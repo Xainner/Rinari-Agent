@@ -614,6 +614,10 @@ const WAKE_KEYS: Record<string, I18nKey> = {
   job_done: 'wake.jobDone',
   job_timeout: 'wake.jobTimeout',
   job_failed: 'wake.jobFailed',
+  // Engine 0.4.6: what the watch waited for showed up (not that the job ended),
+  // and the job itself said it failed (`until.failed`).
+  job_condition_met: 'wake.jobConditionMet',
+  job_reported_failure: 'wake.jobReportedFailure',
 }
 
 function wakeKey(source: string | null | undefined): I18nKey | null {

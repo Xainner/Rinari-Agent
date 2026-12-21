@@ -88,4 +88,9 @@ it('work that ended after its turn shows as a separator, not as words of the own
   expect(screen.queryByTestId('user-message-bubble')).toBeNull()
   rerender(<I18nProvider lang="es"><MessageBubble message={woke('job_timeout')} /></I18nProvider>)
   expect(screen.getByTestId('wake-separator').textContent).toBe('«render» no terminó a tiempo: Rinari lo revisa')
+  // Engine 0.4.6: a text that showed up is not «the job is done».
+  rerender(<I18nProvider lang="es"><MessageBubble message={woke('job_condition_met')} /></I18nProvider>)
+  expect(screen.getByTestId('wake-separator').textContent).toBe('Apareció lo que esperaba en «render»: Rinari sigue')
+  rerender(<I18nProvider lang="es"><MessageBubble message={woke('job_reported_failure')} /></I18nProvider>)
+  expect(screen.getByTestId('wake-separator').textContent).toBe('«render» dice que falló: Rinari lo revisa')
 })

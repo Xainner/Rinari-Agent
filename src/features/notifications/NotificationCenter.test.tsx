@@ -73,3 +73,39 @@ it('shows only the active profile and what belongs to the whole app; clearing le
   expect(useNotificationCenter.getState().items[0].read).toBe(false)
   useProfileStore.setState({ activeId: null })
 })
+
+it('closing the bell marks read only what it showed: what did not fit stays unread', async () => {
+  const push = useNotificationCenter.getState().push
+  for (let i = 1; i <= 10; i += 1) push({ id: `n${i}`, module: 'schedules', title: `Aviso ${i}`, at: i * 1000 })
+  center()
+  const trigger = screen.getByTestId('notification-center-trigger')
+  expect(trigger.textContent).toBe('10')
+  await userEvent.click(trigger)
+  // Eight per module, the newest first.
+  expect(within(screen.getByRole('region', { name: 'Tareas programadas' })).getAllByRole('listitem')).toHaveLength(8)
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(trigger.textContent).toBe('2'))
+  const unread = useNotificationCenter.getState().items.filter((item) => !item.read).map((item) => item.id)
+  expect(unread.sort()).toEqual(['n1', 'n2'])
+})
+
+it('closing the bell does not settle what waits for the owner, and it is counted once', async () => {
+  const { useSessionPendingStore } = await import('./attentionIndicators')
+  useSessionPendingStore.setState({ bySession: { ses_run: { needsYou: true, working: false, unread: [], profileId: null } as never } })
+  const push = useNotificationCenter.getState().push
+  push({ id: 'run:r1', module: 'schedules', title: 'Backup: te necesita', needsYou: true, target: { kind: 'session', sessionId: 'ses_run' } })
+  push({ id: 'n1', module: 'skills', title: 'Skill guardada: deploy' })
+  center()
+  const trigger = screen.getByTestId('notification-center-trigger')
+  // The conversation that needs you, plus the skill: the run is not counted twice.
+  expect(trigger.textContent).toBe('2')
+  await userEvent.click(trigger)
+  expect(screen.getByText('Backup: te necesita')).toBeTruthy()
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(useNotificationCenter.getState().items.find((item) => item.id === 'n1')?.read).toBe(true))
+  expect(useNotificationCenter.getState().items.find((item) => item.id === 'run:r1')?.read).toBe(false)
+  // Once it is resolved, it goes away.
+  useNotificationCenter.getState().resolveNeedsYou('run:r1')
+  expect(useNotificationCenter.getState().items.map((item) => item.id)).toEqual(['n1'])
+  useSessionPendingStore.setState({ bySession: {} })
+})

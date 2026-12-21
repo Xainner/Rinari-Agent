@@ -47,6 +47,12 @@ export interface CenterNotification {
    * conector) y se ve en cualquier perfil.
    */
   profileId?: string | null
+  /**
+   * Algo espera al dueño (una tarea programada que pide permiso). Cerrar la
+   * campana no lo da por visto: sigue sin leer hasta que se resuelve
+   * (`resolveNeedsYou`) o el dueño lo marca a mano.
+   */
+  needsYou?: boolean
 }
 
 /** Si un aviso se ve con este perfil activo: el suyo, o uno de toda la app. */
@@ -62,11 +68,22 @@ function load(): CenterNotification[] {
   try {
     const raw = JSON.parse(window.localStorage.getItem(NOTIFICATION_CENTER_KEY) ?? '[]')
     return Array.isArray(raw)
-      ? raw.filter((item) => item && typeof item.id === 'string' && NOTIFICATION_MODULES.includes(item.module)).slice(0, NOTIFICATION_LIMIT)
+      ? raw
+        .filter((item) => item && typeof item.id === 'string' && NOTIFICATION_MODULES.includes(item.module))
+        .slice(0, NOTIFICATION_LIMIT)
+        // «Te necesita» vale mientras esta ventana sigue lo que espera: tras
+        // reabrir, lo pendiente de verdad lo dice el Engine (la sección
+        // Conversaciones), y un aviso viejo no se queda esperando para siempre.
+        .map((item: CenterNotification) => (item.needsYou ? { ...item, needsYou: undefined } : item))
       : []
   } catch {
     return []
   }
+}
+
+/** Para las pruebas: vuelve a leer lo guardado, como al abrir la app. */
+export function reloadNotificationCenterForTests(): void {
+  useNotificationCenter.setState({ items: load() })
 }
 
 function save(items: CenterNotification[]) {
@@ -82,6 +99,13 @@ interface NotificationCenterState {
   push: (item: Omit<CenterNotification, 'id' | 'at' | 'read'> & { id?: string; at?: number }) => void
   /** Con `profileId`, solo los que se ven en ese perfil (los de otro siguen sin leer allí). */
   markRead: (module?: NotificationModule, profileId?: string | null) => void
+  /**
+   * Los que la campana enseñó, al cerrarla: verlos es leerlos. Lo que espera
+   * al dueño (`needsYou`) no: cerrar no lo resuelve.
+   */
+  markShownRead: (ids: Iterable<string>) => void
+  /** Lo que esperaba al dueño ya se resolvió: el aviso se va, si sigue esperando. */
+  resolveNeedsYou: (id: string) => void
   /** Los avisos de una conversación, cuando se lee en cualquier ventana (E5, D15). */
   markSessionRead: (sessionId: string) => void
   dismiss: (id: string) => void
@@ -106,6 +130,21 @@ export const useNotificationCenter = create<NotificationCenterState>((set) => ({
       const items = state.items.map((item) => (
         (!module || item.module === module) && (profileId === undefined || visibleIn(item, profileId)) ? { ...item, read: true } : item
       ))
+      save(items)
+      return { items }
+    }),
+  markShownRead: (ids) =>
+    set((state) => {
+      const shown = new Set(ids)
+      if (!state.items.some((item) => !item.read && !item.needsYou && shown.has(item.id))) return state
+      const items = state.items.map((item) => (!item.read && !item.needsYou && shown.has(item.id) ? { ...item, read: true } : item))
+      save(items)
+      return { items }
+    }),
+  resolveNeedsYou: (id) =>
+    set((state) => {
+      if (!state.items.some((item) => item.id === id && item.needsYou)) return state
+      const items = state.items.filter((item) => !(item.id === id && item.needsYou))
       save(items)
       return { items }
     }),

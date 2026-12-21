@@ -862,16 +862,19 @@ function ApprovalActions({ item, disabled, onResolve }: { item: Extract<Timeline
   // chat»; en una de proyecto «En esta sesión» y «Siempre en este proyecto».
   // Un chat suelto no tiene «siempre»: el Engine ya no lo ofrece.
   const project = item.grantScope === 'project'
+  // Una herramienta de un conector: «Siempre» la deja permitida con su
+  // servidor, también en un chat suelto (no sabemos si es de proyecto).
+  const tool = item.grantScope === 'mcp_tool'
   const choices: Array<[string, string]> = [
     ['deny', t('approval.choice.deny')],
     ['allow_once', t('approval.choice.once')],
     // In read-only, «this session» covers only this exact command.
-    ['allow_session', t(item.ruleId === 'read_only_command' ? 'approval.choice.sameCommand' : project ? 'approval.choice.session' : 'approval.choice.chat')],
-    ['allow_project', t('approval.choice.project')],
+    ['allow_session', t(item.ruleId === 'read_only_command' ? 'approval.choice.sameCommand' : tool ? 'approval.choice.conversation' : project ? 'approval.choice.session' : 'approval.choice.chat')],
+    ['allow_project', t(tool ? 'approval.choice.tool' : 'approval.choice.project')],
   ]
-  // «Siempre…» solo si el Engine lo ofrece, y nunca en un chat suelto.
+  // «Siempre…» solo si el Engine lo ofrece; en un chat suelto, solo el de una herramienta.
   const offered = choices.filter(([decision]) => decision === 'allow_project'
-    ? project && Boolean(item.choices?.includes(decision))
+    ? (project || tool) && Boolean(item.choices?.includes(decision))
     : item.choices ? item.choices.includes(decision) : true)
   const buttonClass = (decision: string) => decision === 'allow_once' ? 'btn btn-primary' : decision === 'deny' ? 'btn btn-ghost' : 'btn btn-secondary'
   // La tarea suma el permiso y la ejecución sigue: las próximas no preguntan.

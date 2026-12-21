@@ -119,6 +119,14 @@ describe('narrative activity timeline', () => {
     })
   })
 
+  it('keeps a connector tool approval scoped to the tool (mcp_tool_permissions_v1)', () => {
+    const state = turnTimelineReducer(createInitialTimelineState(), event('approval.requested', {
+      turn_id: 't1', session_id: 's1', approval_id: 'p1', activity_seq: 1,
+      capability: 'mcp.tool', choices: ['deny', 'allow_once', 'allow_session', 'allow_project'], grant_scope: 'mcp_tool',
+    }))
+    expect(state.timelines.t1.items[0]).toMatchObject({ type: 'approval', grantScope: 'mcp_tool' })
+  })
+
   it('deduplicates changeset lifecycle and retains its persisted files', () => {
     let state = createInitialTimelineState()
     state = turnTimelineReducer(state, event('turn.changes.completed', {

@@ -125,8 +125,12 @@ export interface ApprovalTimelineItem extends TimelineItemBase {
   choices?: string[]
   ruleId?: string
   reusable?: boolean
-  /** Dónde queda «Siempre…»: este proyecto o todos los chats sueltos. */
-  grantScope?: 'project' | 'chats'
+  /**
+   * Dónde queda «Siempre…»: este proyecto, todos los chats sueltos o (una
+   * herramienta de un conector, `mcp_tool_permissions_v1`) esa herramienta con
+   * su servidor, en cualquier conversación.
+   */
+  grantScope?: 'project' | 'chats' | 'mcp_tool'
   /** Cuándo caduca, en ms (auditoría 2026-11 A7): la tarjeta cuenta hacia atrás. */
   expiresAt?: number
 }

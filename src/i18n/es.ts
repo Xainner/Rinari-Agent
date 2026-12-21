@@ -1772,6 +1772,8 @@ export const es = {
   'approval.choice.session': "En esta sesión",
   'approval.choice.sameCommand': "Este comando, en esta sesión",
   'approval.choice.project': "Siempre en este proyecto",
+  'approval.choice.tool': "Siempre para esta herramienta",
+  'approval.choice.conversation': "En esta conversación",
   'approval.choice.task': "Permitir para esta tarea",
   'approval.rule.readOnlyCommand': "Correr un comando en modo solo lectura (podría cambiar archivos)",
   'approval.rule.media': "Crear o editar una imagen con un servicio (puede tener costo)",

@@ -93,6 +93,15 @@ describe('TurnTimelineView', () => {
     expect(screen.queryByRole('button', { name: /Siempre/ })).toBeNull()
   })
 
+  it('a connector tool offers «always for this tool», in a loose chat too (mcp_tool_permissions_v1)', async () => {
+    const resolve = vi.fn()
+    const approval = { id: 'approval:p2', type: 'approval' as const, activitySeq: 1, occurredAt: 1_100, approvalId: 'p2', status: 'pending' as const, capability: 'mcp.tool', target: 'notion.create_page', risk: 'medium', description: 'Crear una página', choices: ['deny', 'allow_once', 'allow_session', 'allow_project'], grantScope: 'mcp_tool' as const }
+    view({ ...base, status: 'approval', items: [approval] }, 1_200, resolve)
+    expect(screen.getByRole('button', { name: 'En esta conversación' })).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Siempre para esta herramienta' }))
+    expect(resolve).toHaveBeenCalledWith('p2', 'allow_project')
+  })
+
   it('says why in the owner language, not the Engine text (#56)', () => {
     view({ ...base, status: 'approval', items: [{ id: 'approval:p1', type: 'approval', activitySeq: 1, occurredAt: 1_100, approvalId: 'p1', status: 'pending', capability: 'shell.exec', target: 'npm test', risk: 'medium', description: 'shell.exec: read-only mode: a command could change files, so each one is asked', ruleId: 'read_only_command' }] }, 1_200)
     expect(screen.getByText('Correr un comando en modo solo lectura (podría cambiar archivos)')).toBeTruthy()

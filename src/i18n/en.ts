@@ -1178,7 +1178,7 @@ export const en: Record<I18nKey, string> = {
   'presence.settings.autoTitle': 'Autonomy',
   'presence.settings.autoDesc': 'Rinari acts on her own only with a standing order of yours: ask her for one when you talk (“when a chat fails, find out why”). Without an order she does nothing; she only tells you what matters.',
   'presence.settings.autoPaused': 'Pause autonomy',
-  'presence.settings.autoPausedHint': 'Paused, she does nothing on her own: no orders, no check-ins, no replies in your inboxes. If you talk to her, she answers, and what happens is kept for you. For her not to use the model at all, turn her off: whatever arrives waits until you turn her on.',
+  'presence.settings.autoPausedHint': 'Paused, she does nothing on her own: no orders, no check-ins, no replies in your inboxes. Reports from the chats she left working still reach her. If you talk to her, she answers, and what happens is kept for you. For her not to use the model at all, turn her off: whatever arrives waits until you turn her on.',
   'presence.settings.quiet': 'Quiet hours',
   'presence.settings.quietHint': 'During these hours she does not interrupt you: she keeps it for when you are back.',
   'presence.settings.quietFrom': 'From',

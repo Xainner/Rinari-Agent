@@ -1195,7 +1195,7 @@ export const es = {
   'presence.settings.autoTitle': 'Autonomía',
   'presence.settings.autoDesc': 'Rinari actúa sola solo con un encargo tuyo: pídeselo hablándole («cuando falle un chat, mira por qué»). Sin encargo no hace nada; solo te avisa de lo importante.',
   'presence.settings.autoPaused': 'Pausar la autonomía',
-  'presence.settings.autoPausedHint': 'En pausa no actúa por su cuenta: ni encargos, ni vistazos, ni respuestas en tus bandejas. Si le hablas, te contesta, y lo que pase queda guardado para ti. Para que no use el modelo en absoluto, apágala: lo que llegue te espera hasta que la enciendas.',
+  'presence.settings.autoPausedHint': 'En pausa no actúa por su cuenta: ni encargos, ni vistazos, ni respuestas en tus bandejas. Los avisos de los chats que dejó trabajando sí le llegan. Si le hablas, te contesta, y lo que pase queda guardado para ti. Para que no use el modelo en absoluto, apágala: lo que llegue te espera hasta que la enciendas.',
   'presence.settings.quiet': 'Horas de silencio',
   'presence.settings.quietHint': 'En ese horario no te interrumpe: lo guarda para cuando vuelvas.',
   'presence.settings.quietFrom': 'Desde',

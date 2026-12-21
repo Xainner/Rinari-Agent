@@ -144,6 +144,8 @@ describe('«Su día» with autonomy', () => {
     // Paused: nothing on her own, but she answers. Off: no model at all, things wait.
     expect(t('presence.settings.autoPausedHint')).not.toMatch(/Nada la despierta/)
     expect(t('presence.settings.autoPausedHint')).toContain('Si le hablas, te contesta')
+    // Pause stops what wakes her on her own, never the reports of chats she watches.
+    expect(t('presence.settings.autoPausedHint')).toContain('Los avisos de los chats que dejó trabajando sí le llegan')
     expect(t('presence.settings.autoPausedHint')).toContain('lo que llegue te espera hasta que la enciendas')
     expect(t('presence.settings.enableHint')).toBe('Apagada no usa el modelo: lo que llegue te espera hasta que la enciendas. Apagarla no borra nada.')
   })

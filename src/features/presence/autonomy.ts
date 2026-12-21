@@ -154,7 +154,11 @@ const UNCONFIRMED: Record<string, I18nKey> = {
 
 /** Por qué volvió, o por qué no se sabe si salió; `null` si no hay nada que explicar. */
 export function replyNote(reply: PresenceReply, t: Translate): string | null {
-  if (reply.status === 'unconfirmed') return t(UNCONFIRMED[reply.reason ?? ''] ?? 'presence.replies.unconfirmed')
+  if (reply.status === 'unconfirmed') {
+    // Puede haberle llegado a otra persona: se dice a quién.
+    if (reply.seen_who) return t('presence.replies.unconfirmedWho', { seen: reply.seen_who, who: reply.who })
+    return t(UNCONFIRMED[reply.reason ?? ''] ?? 'presence.replies.unconfirmed')
+  }
   if (!cameBack(reply)) return null
   return reply.seen_who
     ? t('presence.replies.returnedWho', { seen: reply.seen_who, who: reply.who })

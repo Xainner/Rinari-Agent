@@ -1281,6 +1281,7 @@ export const en: Record<I18nKey, string> = {
   'presence.replies.returned': 'It came back unsent: the conversation changed since you approved it.',
   'presence.replies.returnedWho': 'It came back unsent: the open conversation is with “{seen}”, not “{who}”.',
   'presence.replies.unconfirmed': 'Not confirmed: it is not known whether it went.',
+  'presence.replies.unconfirmedWho': 'Not confirmed: she says she sent it, but in the conversation with “{seen}”, not the one with “{who}”.',
   'presence.replies.unconfirmed.not_recorded': 'Not confirmed: Rinari finished without noting whether she sent it.',
   'presence.replies.unconfirmed.turn_failed': 'Not confirmed: something failed while she was sending it.',
   'presence.replies.unconfirmed.turn_stopped': 'Not confirmed: she was stopped while sending it.',

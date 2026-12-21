@@ -1298,6 +1298,7 @@ export const es = {
   'presence.replies.returned': 'Volvió sin enviarse: la conversación cambió desde que la aprobaste.',
   'presence.replies.returnedWho': 'Volvió sin enviarse: la conversación abierta es con «{seen}», no con «{who}».',
   'presence.replies.unconfirmed': 'Sin confirmar: no se sabe si salió.',
+  'presence.replies.unconfirmedWho': 'Sin confirmar: dice que la envió, pero en la conversación de «{seen}», no en la de «{who}».',
   'presence.replies.unconfirmed.not_recorded': 'Sin confirmar: Rinari terminó sin anotar si la envió.',
   'presence.replies.unconfirmed.turn_failed': 'Sin confirmar: algo falló mientras la enviaba.',
   'presence.replies.unconfirmed.turn_stopped': 'Sin confirmar: se detuvo mientras la enviaba.',

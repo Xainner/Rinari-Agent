@@ -17,7 +17,7 @@ import AutonomyNotifier from './AutonomyNotifier'
 import MessagesSettings from './MessagesSettings'
 import PresenceAutonomy from './PresenceAutonomy'
 import PresencePanel from './PresencePanel'
-import { openReplyPage, replyPage } from './replyPage'
+import { openReplyPage, replyPage, sameAddress } from './replyPage'
 
 const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate('es', key, vars)
 const wrap = (node: ReactNode) => render(<I18nProvider lang="es">{node}</I18nProvider>)
@@ -203,6 +203,31 @@ describe('a reply that came back, or whose send is not known (presence_reply_che
     await openReplyPage(page)
     expect(browser.navigate).toHaveBeenCalledWith('p', 'https://chat.example.com/')
     window.removeEventListener('rinari-action', listen)
+  })
+
+  it('a tab that moved on to another conversation of the site is not it: the saved address opens in a new one', async () => {
+    let tabs = [{ target_id: 't1', url: 'https://chat.example.com/t/456' }]
+    const browser = {
+      context: vi.fn(async () => ({ targets: tabs })), selectTarget: vi.fn(async () => {}), newTab: vi.fn(async () => {}), navigate: vi.fn(async () => {}),
+    }
+    vi.spyOn(host, 'platform').mockReturnValue({ browser } as never)
+    usePresenceStore.setState({ sessionId: 'p' })
+    const page = { url: 'https://chat.example.com/t/123', targetId: 't1' }
+    await openReplyPage(page)
+    expect(browser.selectTarget).not.toHaveBeenCalled()
+    expect(browser.newTab).toHaveBeenCalledWith('p', 'https://chat.example.com/t/123')
+    // Its tab closed and another of the site is elsewhere: a new one too.
+    tabs = [{ target_id: 't9', url: 'https://chat.example.com/t/456' }]
+    await openReplyPage(page)
+    expect(browser.selectTarget).not.toHaveBeenCalled()
+    expect(browser.newTab).toHaveBeenCalledTimes(2)
+    // Another tab on that same conversation is fine; a trailing slash or an empty fragment does not matter.
+    tabs = [{ target_id: 't9', url: 'https://chat.example.com/t/456' }, { target_id: 't7', url: 'https://chat.example.com/t/123/#' }]
+    await openReplyPage(page)
+    expect(browser.selectTarget).toHaveBeenCalledWith('p', 't7')
+    expect(sameAddress('https://chat.example.com/t/123?x=1', 'https://chat.example.com/t/123?x=2')).toBe(false)
+    expect(sameAddress('https://chat.example.com/#/t/1', 'https://chat.example.com/#/t/2')).toBe(false)
+    expect(sameAddress('not a page', 'not a page')).toBe(false)
   })
 
   it('offers to check only what this computer can open', () => {

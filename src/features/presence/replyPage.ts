@@ -12,12 +12,21 @@ export interface ReplyPage {
 
 const isPage = (value: unknown): value is string => typeof value === 'string' && /^https?:\/\//i.test(value)
 
-function originOf(url: string): string | null {
+/** Una dirección para comparar: sin la barra final ni un fragmento vacío. */
+function addressOf(url: string): string | null {
   try {
-    return new URL(url).origin
+    const parsed = new URL(url)
+    // `hash` ya es '' para un «#» sin nada detrás.
+    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}${parsed.search}${parsed.hash}`
   } catch {
     return null
   }
+}
+
+/** La misma página: misma dirección, contando la ruta, la consulta y el fragmento. */
+export function sameAddress(a: string, b: string): boolean {
+  const left = addressOf(a)
+  return left !== null && left === addressOf(b)
 }
 
 /**
@@ -40,9 +49,11 @@ export const thisEnvironment = () =>
   useEnvironments.getState().environments.find((item) => item.engine === LOCAL_ENGINE)?.environmentId ?? null
 
 /**
- * «Comprobar envío»: su navegador en esa pestaña; si ya no está, en otra del
- * mismo sitio, y si no hay ninguna, en una nueva. No navega sobre una pestaña
- * abierta: ahí puede haber otra bandeja.
+ * «Comprobar envío»: su navegador en la pestaña que está en esa conversación
+ * (la suya, o cualquiera en la misma dirección). Una pestaña que ya pasó a
+ * otra conversación no sirve: la dirección guardada se abre en una nueva, y si
+ * no hay ninguna, ahí mismo. No navega sobre una pestaña abierta: ahí puede
+ * haber otra bandeja.
  */
 export async function openReplyPage(page: ReplyPage): Promise<void> {
   const sessionId = usePresenceStore.getState().sessionId
@@ -50,8 +61,8 @@ export async function openReplyPage(page: ReplyPage): Promise<void> {
   window.dispatchEvent(new CustomEvent('rinari-action', { detail: 'presence-browser' }))
   const { browser } = platform()
   const tabs = (await browser.context(sessionId))?.targets ?? []
-  const site = originOf(page.url)
-  const tab = tabs.find((item) => item.target_id === page.targetId) ?? tabs.find((item) => site !== null && originOf(item.url) === site)
+  const here = tabs.filter((item) => sameAddress(item.url, page.url))
+  const tab = here.find((item) => item.target_id === page.targetId) ?? here[0]
   if (tab) await browser.selectTarget(sessionId, tab.target_id)
   else if (tabs.length > 0) await browser.newTab(sessionId, page.url)
   else await browser.navigate(sessionId, page.url)

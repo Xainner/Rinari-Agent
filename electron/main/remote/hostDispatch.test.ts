@@ -139,14 +139,21 @@ describe('parsing what the Gateway sends', () => {
     expect([...(toSessions(['s1', 3, '', 's2']) ?? [])]).toEqual(['s1', 's2'])
   })
 
-  it('counts questions as waiting', () => {
+  it('counts questions as waiting, by the request_id the Engine gives them, until answered', () => {
     const summaries = new SessionSummaries()
-    expect(summaries.apply(ev('question.requested', { session_id: 's1', question_id: 'q1' }))?.payload).toEqual({
+    const waiting = (frame: ReturnType<typeof ev>) => (summaries.apply(frame)?.payload as { waiting: { questions: number } }).waiting.questions
+    expect(summaries.apply(ev('question.requested', { session_id: 's1', request_id: 'question_1', status: 'pending' }))?.payload).toEqual({
       session_id: 's1',
       running: false,
       waiting: { approvals: 0, questions: 1 },
       unread: false,
     })
+    expect(waiting(ev('question.requested', { session_id: 's1', request_id: 'question_2', status: 'pending' }))).toBe(2)
+    expect(waiting(ev('question.resolved', { session_id: 's1', request_id: 'question_1', status: 'answered' }))).toBe(1)
+    expect(waiting(ev('question.expired', { session_id: 's1', request_id: 'question_2', status: 'expired' }))).toBe(0)
+    // A question does not outlive its turn.
+    summaries.apply(ev('question.requested', { session_id: 's1', request_id: 'question_3', status: 'pending' }))
+    expect(waiting(ev('turn.cancelled', { session_id: 's1' }))).toBe(0)
     expect(summaries.apply(ev('catalog.changed'))).toBeNull()
   })
 

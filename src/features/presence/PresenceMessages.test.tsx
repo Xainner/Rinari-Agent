@@ -94,8 +94,16 @@ describe('«Te espera» with her proposals', () => {
     panel()
     await userEvent.click(screen.getByTestId('presence-proposal-send'))
     expect(resolve).toHaveBeenCalledWith('rep_1', 'send', undefined, 'local')
-    await waitFor(() => expect(screen.getByText('Rinari la está enviando…')).toBeTruthy())
+    // Approved is not sent yet: it waits in line until she starts sending it.
+    await waitFor(() => expect(screen.getByTestId('presence-proposal-status').textContent).toBe('Aprobada, en cola'))
+    expect(screen.queryByText('Rinari la está enviando…')).toBeNull()
     expect(screen.queryByTestId('presence-proposal-send')).toBeNull()
+  })
+
+  it('says she is sending it only once she really started', () => {
+    usePresenceStore.setState({ replies: [reply({ status: 'sending' })] })
+    panel()
+    expect(screen.getByTestId('presence-proposal-status').textContent).toBe('Rinari la está enviando…')
   })
 
   it('sends it changed', async () => {

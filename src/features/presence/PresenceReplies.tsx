@@ -9,7 +9,8 @@ import { replyMeta, replyTitle } from './autonomy'
 /**
  * Una respuesta que Rinari propuso (plan 0.4.6 §11.2), en «Te espera»: a quién
  * y qué le escribieron, su respuesta tal cual saldrá, y Enviar, Cambiar o
- * Descartar. Aprobada, dice que ella la está enviando hasta que sale.
+ * Descartar. Aprobada, espera en cola hasta que ella empieza a enviarla, y
+ * solo entonces dice que la está enviando.
  */
 export function ProposalCard({ proposal }: { proposal: PresenceReply }) {
   const { t } = useI18n()
@@ -61,7 +62,7 @@ export function ProposalCard({ proposal }: { proposal: PresenceReply }) {
         ) : (
           <q className="presence-proposal-text" data-testid="presence-proposal-text">{proposal.text}</q>
         )}
-        {!pending && <span>{t('presence.replies.sending')}</span>}
+        {!pending && <span data-testid="presence-proposal-status">{t(proposal.status === 'sending' ? 'presence.replies.sending' : 'presence.replies.queued')}</span>}
       </span>
       {pending && (
         <div className="presence-proposal-actions">

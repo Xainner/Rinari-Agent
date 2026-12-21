@@ -124,6 +124,30 @@ describe('«Su día» with autonomy', () => {
     expect(screen.queryByTestId('presence-auto-brake')).toBeNull()
   })
 
+  it('offers the brake when all she does on her own is watch an inbox, or while she is acting', () => {
+    const inbox = { id: 'inb_page', kind: 'browser' as const, name: 'Mi mensajería', enabled: true, url: 'https://chat.example.com/' }
+    usePresenceStore.setState({ autonomy: AUTONOMY, orders: [], actions: [], kept: [], messages: { inboxes: [inbox], rules: [], unknown: 'nothing', max_in_row: 3 } })
+    const { unmount } = wrap(<PresenceAutonomy index={2} />)
+    expect(screen.getByTestId('presence-auto-pause').textContent).toBe('Pausar autonomía')
+    unmount()
+    // A switched-off inbox is nothing to brake.
+    usePresenceStore.setState({ messages: { inboxes: [{ ...inbox, enabled: false }], rules: [], unknown: 'nothing', max_in_row: 3 } })
+    const again = wrap(<PresenceAutonomy index={2} />)
+    expect(screen.queryByTestId('presence-auto-brake')).toBeNull()
+    again.unmount()
+    usePresenceStore.setState({ messages: null, autonomy: { ...AUTONOMY, running: true } })
+    wrap(<PresenceAutonomy index={2} />)
+    expect(screen.getByTestId('presence-auto-pause')).toBeTruthy()
+  })
+
+  it('says what pausing and switching off really do', () => {
+    // Paused: nothing on her own, but she answers. Off: no model at all, things wait.
+    expect(t('presence.settings.autoPausedHint')).not.toMatch(/Nada la despierta/)
+    expect(t('presence.settings.autoPausedHint')).toContain('Si le hablas, te contesta')
+    expect(t('presence.settings.autoPausedHint')).toContain('lo que llegue te espera hasta que la enciendas')
+    expect(t('presence.settings.enableHint')).toBe('Apagada no usa el modelo: lo que llegue te espera hasta que la enciendas. Apagarla no borra nada.')
+  })
+
   it('undoes what she did', async () => {
     const undo = vi.spyOn(engineApi, 'presenceActionUndo').mockResolvedValue({
       action: action({ undo: [{ kind: 'archive_chat', label: 'Arreglar el build', state: 'undone' }] }),

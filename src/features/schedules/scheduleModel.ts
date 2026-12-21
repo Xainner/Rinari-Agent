@@ -42,6 +42,8 @@ export const SKIP_REASON_KEYS: Record<string, I18nKey> = {
   conversation_deleted: 'schedules.reason.conversation_deleted',
   cancelled_by_owner: 'schedules.reason.cancelled_by_owner',
   task_deleted: 'schedules.reason.task_deleted',
+  // Engine `presence_off_v1`: a run in Presencia's conversation while she is off.
+  presence_off: 'schedules.reason.presence_off',
 }
 
 /** Lo que el programador no puede sostener: revisa lo pendiente cada 5 s (Engine). */

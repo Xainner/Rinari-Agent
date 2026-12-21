@@ -2768,6 +2768,7 @@ export const en: Record<I18nKey, string> = {
   'schedules.reason.conversation_deleted': "This task's conversation no longer exists: the task was paused.",
   'schedules.reason.cancelled_by_owner': 'Taken out of the queue.',
   'schedules.reason.task_deleted': 'The task no longer exists.',
+  'schedules.reason.presence_off': "It did not run: it belongs to Presencia's conversation and she was off.",
   'schedules.form.newTitle': 'New scheduled task',
   'schedules.form.editTitle': 'Edit task',
   'schedules.form.proposedTitle': 'Task proposed by Rinari',

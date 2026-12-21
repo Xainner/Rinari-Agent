@@ -2784,6 +2784,7 @@ export const es = {
   'schedules.reason.conversation_deleted': 'La conversación de esta tarea ya no existe: la tarea quedó en pausa.',
   'schedules.reason.cancelled_by_owner': 'Se quitó de la cola.',
   'schedules.reason.task_deleted': 'La tarea ya no existe.',
+  'schedules.reason.presence_off': 'No corrió: es de la conversación de Presencia y estaba apagada.',
   'schedules.form.newTitle': 'Nueva tarea programada',
   'schedules.form.editTitle': 'Editar tarea',
   'schedules.form.proposedTitle': 'Tarea propuesta por Rinari',

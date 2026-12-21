@@ -348,6 +348,15 @@ it('a command that went well and only reports failures stays quiet (#50)', async
   expect(toasts.calls.at(-1)).toMatchObject({ kind: 'error', title: 'Copia: Falló' })
 })
 
+it('a run blocked because Presencia was off says so in words (presence_off_v1)', async () => {
+  wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+  await waitFor(() => expect(emit).toBeTypeOf('function'))
+  act(() => emit({ type: 'event', event: 'schedule.run.completed', payload: { name: 'Resumen', kind: 'agent', status: 'blocked', reason: 'presence_off', run_id: 'r9' } }))
+  const call = toasts.calls.at(-1) as { title: string; options?: { description?: string } } | undefined
+  expect(call?.options?.description).toBe(t('schedules.reason.presence_off'))
+  expect(t('schedules.reason.presence_off')).toContain('Presencia')
+})
+
 it('a task that runs in its conversation leaves model, permissions and grants to it, and can move to a new one', async () => {
   const here = task({ target: 'this_conversation', session_id: 'ses_chat', grants: [], project_id: null })
   wrap(<ScheduleForm />)

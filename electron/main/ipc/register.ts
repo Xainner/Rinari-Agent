@@ -42,7 +42,6 @@ import {
   type OpenJsonResult,
   type SaveJsonRequest,
   type SaveJsonResult,
-  type NotificationActionId,
   type SystemNotificationRequest,
   type FlowScopeRequest,
   type EnginesView,
@@ -70,6 +69,7 @@ import { assertBackgroundPatch } from '../native/background'
 import { assertHostSettingsPatch } from '../native/hostSettings'
 import { assertIndicators, type AttentionIndicators } from '../native/indicators'
 import { assertOpenJson, assertSaveJson } from '../native/jsonFiles'
+import { assertNotification } from '../native/notificationRequest'
 import {
   MIGRATION_ALLOWED_KEYS,
   MIGRATION_MAX_ENTRIES,
@@ -376,44 +376,6 @@ function assertContextMenu(value: unknown): ContextMenuRequest {
     throw new ValidationError('unknown context menu item kind')
   })
   return { items: parsed, x: assertFiniteNumber(raw.x, 'x'), y: assertFiniteNumber(raw.y, 'y') }
-}
-
-/**
- * Una notificación acotada: el cuerpo lo compone el renderer y podría llevar
- * texto del modelo, así que se recorta en vez de dejarlo crecer.
- */
-function assertNotification(value: unknown): SystemNotificationRequest {
-  if (!value || typeof value !== 'object') throw new ValidationError('notification must be an object')
-  const raw = value as Record<string, unknown>
-  const target = raw.target
-  if (target !== undefined && (typeof target !== 'object' || target === null || Array.isArray(target))) {
-    throw new ValidationError('notification target must be an object')
-  }
-  const entry = (target ?? {}) as Record<string, unknown>
-  const actions = raw.actions === undefined ? undefined : (() => {
-    if (!Array.isArray(raw.actions) || raw.actions.length > 2) throw new ValidationError('notification actions must be a list of at most 2')
-    return raw.actions.map((item) => {
-      const action = (item ?? {}) as Record<string, unknown>
-      if (action.id !== 'open' && action.id !== 'review-plan' && action.id !== 'send-reply') throw new ValidationError('unknown notification action')
-      return { id: action.id as NotificationActionId, label: assertString(action.label, 'label', 40) }
-    })
-  })()
-  const reply = raw.reply === undefined ? undefined : (() => {
-    const value = (raw.reply ?? {}) as Record<string, unknown>
-    return { placeholder: assertString(value.placeholder, 'placeholder', 80) }
-  })()
-  return {
-    title: assertString(raw.title, 'title', 120),
-    body: assertString(raw.body, 'body', 400),
-    silent: raw.silent === true,
-    target: {
-      sessionId: entry.sessionId === undefined ? undefined : assertString(entry.sessionId, 'sessionId', 128),
-      turnId: entry.turnId === undefined ? undefined : assertString(entry.turnId, 'turnId', 128),
-      proposalId: entry.proposalId === undefined ? undefined : assertString(entry.proposalId, 'proposalId', 128),
-    },
-    ...(actions ? { actions } : {}),
-    ...(reply ? { reply } : {}),
-  }
 }
 
 /** La ruta no se valida aquí: la valida el Engine antes de abrirla. */

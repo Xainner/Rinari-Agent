@@ -157,6 +157,8 @@ it('with the Agency stopped the office says so, and each post says if it works o
     </AgencyDataContext.Provider>,
   )
   expect(screen.getByTestId('agency-office-halted').textContent).toContain('La Agency está detenida')
+  // Writing here resumes only this team; «Detener a todos» holds for the rest until «Reanudar».
+  expect(screen.getByTestId('agency-office-halted').textContent).toContain('Si escribes aquí, se reanuda solo este equipo; los demás siguen detenidos hasta que pulses «Reanudar la Agency»')
   expect(screen.getByTestId('agency-office-face').getAttribute('aria-label')).toBe('Writer · Trabajando')
 })
 
@@ -397,7 +399,7 @@ it('archiving a team from its menu asks first', async () => {
 it('a stopped team says so in its office and resumes from there', async () => {
   officeMessages = []
   wrap(<OfficeView team={{ ...team, stopped: true }} agents={[agent('w', 'Writer')]} />)
-  expect(await screen.findByTestId('agency-team-stopped')).toBeTruthy()
+  expect((await screen.findByTestId('agency-team-stopped')).textContent).toContain('Escribir aquí también lo reanuda, solo a él.')
   await userEvent.setup().click(screen.getByTestId('agency-team-resume'))
   await waitFor(() => expect(api.agencyResumeTeam).toHaveBeenCalledWith('team_1'))
 })

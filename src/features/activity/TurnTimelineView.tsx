@@ -394,7 +394,7 @@ function ActivityRow({ item, onResolveApproval }: { item: Exclude<TimelineItem, 
           <span>{t('approval.riskLabel')} <b className="font-semibold text-[var(--warning)]">{copy.risk}</b></span>
           {copy.target && <span className="min-w-0 break-all font-mono">{copy.target}</span>}
         </div>
-        {covers && <div className="mt-1.5 text-[12px] text-[var(--text-muted)]" data-testid="approval-covers">{covers}</div>}
+        {covers && <div className="mt-1.5 min-w-0 text-[12px] text-[var(--text-muted)] [overflow-wrap:anywhere]" data-testid="approval-covers">{covers}</div>}
         {withdrawn && <div className="mt-1.5 text-[12px] text-[var(--text-muted)]" data-testid="approval-withdrawn">{t('approval.withdrawnHint')}</div>}
         {open && (
           <div className="mt-3.5 flex flex-wrap gap-2">

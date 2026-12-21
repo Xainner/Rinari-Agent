@@ -116,6 +116,18 @@ describe('TurnTimelineView', () => {
     expect(screen.queryByTestId('approval-covers')).toBeNull()
   })
 
+  it('what keeping it allowed covers breaks a long path like the line above it, instead of running out of the card', () => {
+    const folder = 'D:/Clientes/Proyecto-con-un-nombre-muy-largo-sin-espacios/entregas/2026/diciembre/versiones-finales-aprobadas'
+    const approval = { id: 'approval:p5', type: 'approval' as const, activitySeq: 1, occurredAt: 1_100, approvalId: 'p5', status: 'pending' as const, capability: 'fs.write', target: `${folder}/informe.pdf`, grantTarget: folder, ruleId: 'write_outside_root', risk: 'high', description: 'fs.write', choices: ['deny', 'allow_once', 'allow_session'] }
+    view({ ...base, status: 'approval', items: [approval] }, 1_200)
+    const covers = screen.getByTestId('approval-covers')
+    expect(covers.textContent).toBe(`Si lo dejas permitido, vale solo para escribir en ${folder}.`)
+    // The line above breaks anywhere (break-all); this one is prose, so it breaks only where a word does not fit.
+    expect(screen.getByText(`${folder}/informe.pdf`).className).toMatch(/\bbreak-all\b/)
+    expect(covers.className).toMatch(/\[overflow-wrap:anywhere\]/)
+    expect(covers.className).toMatch(/\bmin-w-0\b/)
+  })
+
   it('a card the new permissions refuse is withdrawn, not denied by the owner (permission_live_v1)', () => {
     const approval = { id: 'approval:p4', type: 'approval' as const, activitySeq: 1, occurredAt: 1_100, approvalId: 'p4', status: 'denied' as const, decision: 'deny', capability: 'fs.write', target: 'a.txt', risk: 'medium', description: 'Escribir' }
     const withdrawn = view({ ...base, status: 'running', items: [{ ...approval, reason: 'permission_changed' }] }, 1_200)

@@ -18,7 +18,7 @@ vi.mock('../engine/EngineContext', () => ({
   useEngineData: () => data,
 }))
 
-import PresenceOutboxSender, { PresenceAwayNotice } from './PresenceOutbox'
+import PresenceOutboxSender, { PresenceAwayNotice, outboxRetryDelay } from './PresenceOutbox'
 
 const CAN = { session_continue_v1: true, presence_v1: true }
 const pc: EnvironmentView = { engine: 'local', name: 'PC de casa', machineName: 'pc', kind: 'local', state: 'ready', environmentId: 'env_pc', capabilities: CAN }
@@ -113,6 +113,54 @@ describe('never two at once, and a queue while her server is away (vivir en el s
     expect(screen.getByTestId('presence-away').textContent).toContain('aún no salieron: 1')
     await userEvent.click(screen.getByTestId('presence-away-discard'))
     expect(screen.queryByTestId('presence-away')).toBeNull()
+  })
+
+  it('a queue that could not go out tries again on its own, waiting longer each time, until it goes', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      useEnvironments.setState({ environments: [pc, server] })
+      usePresenceStore.setState({ loaded: true, enabled: true, away: true, engine: 'srv', sessionId: 'ses_srv' })
+      holdWhileAway('ses_srv', 'uno', 0)
+      usePresenceStore.setState({ away: false })
+      commands.sendTo.mockResolvedValue(false)
+      render(<I18nProvider lang="es"><PresenceOutboxSender /></I18nProvider>)
+      await vi.waitFor(() => expect(commands.sendTo).toHaveBeenCalledTimes(1))
+      await vi.advanceTimersByTimeAsync(4_000)
+      expect(commands.sendTo).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1_500)
+      await vi.waitFor(() => expect(commands.sendTo).toHaveBeenCalledTimes(2))
+      // The second wait is longer.
+      await vi.advanceTimersByTimeAsync(9_000)
+      expect(commands.sendTo).toHaveBeenCalledTimes(2)
+      commands.sendTo.mockResolvedValue(true)
+      await vi.advanceTimersByTimeAsync(1_500)
+      await vi.waitFor(() => expect(commands.sendTo).toHaveBeenCalledTimes(3))
+      await vi.waitFor(() => expect(usePresenceOutbox.getState().entries).toEqual([]))
+      // Gone: nothing else is tried.
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(commands.sendTo).toHaveBeenCalledTimes(3)
+      expect([1, 2, 3, 4, 5, 6, 9].map(outboxRetryDelay)).toEqual([5_000, 10_000, 20_000, 40_000, 60_000, 60_000, 60_000])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a queue the owner discards while it waits to try again is not tried again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      useEnvironments.setState({ environments: [pc, server] })
+      usePresenceStore.setState({ loaded: true, enabled: true, away: true, engine: 'srv', sessionId: 'ses_srv' })
+      holdWhileAway('ses_srv', 'uno', 0)
+      usePresenceStore.setState({ away: false })
+      commands.sendTo.mockResolvedValue(false)
+      render(<I18nProvider lang="es"><PresenceOutboxSender /></I18nProvider>)
+      await vi.waitFor(() => expect(commands.sendTo).toHaveBeenCalledTimes(1))
+      usePresenceOutbox.getState().clear('ses_srv')
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(commands.sendTo).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('waits for her turn to end before sending, and the queue can be discarded', async () => {

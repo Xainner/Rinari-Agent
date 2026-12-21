@@ -3089,6 +3089,8 @@ export const en: Record<I18nKey, string> = {
   'notify.open': 'Open',
   'notify.reviewPlan': 'Review plan',
   'notify.replyPlaceholder': 'Reply to Rinari',
+  'notify.replyKept.title': 'Your reply was not sent',
+  'notify.replyKept.body': 'It is written in “{title}”. Open it to check it and send it.',
   'profiles.pendingOther': 'Pending in other profiles: {n}',
   'profiles.pendingNeedsYou': 'Pending in other profiles: {n}. Something needs you',
   'notify.grouped': '{n} conversations finished.',

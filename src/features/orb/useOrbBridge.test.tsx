@@ -85,6 +85,21 @@ describe('useOrbBridge', () => {
     await waitFor(() => expect(bridge.orbViews.at(-1)?.notice).toBe('No se pudo enviar. Ábrelo en Rinari.'))
   })
 
+  it('names the bubble send that did not go, and forgets it with the next send', async () => {
+    const value = session()
+    vi.mocked(value.sendTo).mockResolvedValue(false)
+    await mount(value)
+    await act(async () => bridge.emitOrbAction({ kind: 'send', id: 'send-1', text: 'hola', files: [] }))
+    await waitFor(() => expect(bridge.orbViews.at(-1)?.returned).toBe('send-1'))
+    vi.mocked(value.sendTo).mockResolvedValue(true)
+    await act(async () => bridge.emitOrbAction({ kind: 'send', id: 'send-2', text: 'hola otra vez', files: [] }))
+    await waitFor(() => expect(bridge.orbViews.at(-1)?.returned).toBeUndefined())
+    // With Presencia turned off meanwhile, it comes back too.
+    act(() => usePresenceStore.setState({ enabled: false }))
+    await act(async () => bridge.emitOrbAction({ kind: 'send', id: 'send-3', text: '¿sigues?', files: [] }))
+    await waitFor(() => expect(bridge.orbViews.at(-1)?.returned).toBe('send-3'))
+  })
+
   it('stops, approves, opens and marks as seen', async () => {
     const value = session()
     const open = vi.fn()

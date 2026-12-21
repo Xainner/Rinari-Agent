@@ -113,6 +113,8 @@ export function useOrbBridge(session: OrbSession, openPresence: () => void, chat
   chatsRef.current = chats
   const dictation = useRef<{ ready: boolean; language: string }>({ ready: false, language: '' })
   const notice = useRef<string | null>(null)
+  /** El último envío de la burbuja que no salió: ella devuelve lo escrito a su caja. */
+  const returned = useRef<string | null>(null)
   const schedule = useRef<() => void>(() => {})
 
   useEffect(() => {
@@ -141,6 +143,7 @@ export function useOrbBridge(session: OrbSession, openPresence: () => void, chat
         calm: Boolean(ui.reduceMotion || system?.matches),
         dictation: dictation.current.ready,
         notice: notice.current,
+        returned: returned.current,
         voice: orbVoice(88),
         wake: useWakeStore.getState().listening,
         questions: presence.enabled ? waitingQuestions(presence.sessionId) : [],
@@ -249,10 +252,20 @@ export function useOrbBridge(session: OrbSession, openPresence: () => void, chat
       }, NOTICE_MS)
     }
 
+    // Lo que no salió vuelve a la burbuja, con su aviso.
+    const giveBack = (id: string | undefined) => {
+      if (id) returned.current = id
+      say('orb.sendFailed')
+    }
+
     const handle = async (action: OrbAction) => {
       const current = sessionRef.current
       const presence = usePresenceStore.getState()
       const sessionId = presence.enabled ? presence.sessionId : null
+      if (action.kind === 'send' && returned.current) {
+        returned.current = null
+        schedule.current()
+      }
       if (action.kind === 'open') {
         if (action.sessionId && action.sessionId !== sessionId && chatsRef.current.openChat) chatsRef.current.openChat(action.sessionId)
         else openRef.current()
@@ -274,7 +287,10 @@ export function useOrbBridge(session: OrbSession, openPresence: () => void, chat
         }
         return
       }
-      if (!sessionId) return
+      if (!sessionId) {
+        if (action.kind === 'send') giveBack(action.id)
+        return
+      }
       switch (action.kind) {
         case 'send': {
           const attachments = action.files.map(attachmentFromOrb)
@@ -285,7 +301,7 @@ export function useOrbBridge(session: OrbSession, openPresence: () => void, chat
           const ok = busy
             ? await current.steerTo(sessionId, action.text, usable)
             : await current.sendTo(sessionId, action.text, usable)
-          if (!ok) say('orb.sendFailed')
+          if (!ok) giveBack(action.id)
           return
         }
         case 'stop':

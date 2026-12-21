@@ -94,6 +94,11 @@ export interface OrbView {
   call?: OrbCall
   /** «Oye Rinari» está escuchando: el orbe lleva un punto. Sin el campo, no. */
   wake?: boolean
+  /**
+   * El último envío de la burbuja que no salió (su `id`): lo escrito vuelve a
+   * la caja. Sin el campo, ninguno.
+   */
+  returned?: string
 }
 
 /** Un archivo arrastrado o pegado en la burbuja. */
@@ -109,7 +114,8 @@ export interface OrbFile {
 export type OrbDecision = 'allow_once' | 'deny'
 
 export type OrbAction =
-  | { kind: 'send'; text: string; files: OrbFile[] }
+  /** `id`: para devolver lo escrito a la caja si no sale. */
+  | { kind: 'send'; text: string; files: OrbFile[]; id?: string }
   | { kind: 'stop' }
   | { kind: 'approval'; id: string; decision: OrbDecision }
   /** Contestar una pregunta con una de sus opciones. */
@@ -251,6 +257,7 @@ export function assertOrbView(value: unknown): OrbView {
     dictation: flag(raw.dictation, 'dictation'),
     call: orbCall(raw.call),
     wake: raw.wake === undefined ? false : flag(raw.wake, 'wake'),
+    ...(raw.returned === undefined || raw.returned === null ? {} : { returned: text(raw.returned, 'returned', 128) }),
   }
 }
 
@@ -283,7 +290,12 @@ export function assertOrbAction(value: unknown): OrbAction {
     case 'send': {
       const files = raw.files ?? []
       if (!Array.isArray(files) || files.length > MAX_FILES) throw new ValidationError(`files must be a list of at most ${MAX_FILES}`)
-      const action: OrbAction = { kind: 'send', text: text(raw.text, 'text', MAX_MESSAGE), files: files.map(assertOrbFile) }
+      const action: OrbAction = {
+        kind: 'send',
+        text: text(raw.text, 'text', MAX_MESSAGE),
+        files: files.map(assertOrbFile),
+        ...(raw.id === undefined ? {} : { id: text(raw.id, 'id', 128) }),
+      }
       if (action.text.trim() === '' && action.files.length === 0) throw new ValidationError('nothing to send')
       return action
     }

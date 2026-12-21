@@ -3105,6 +3105,8 @@ export const es = {
   'notify.open': 'Abrir',
   'notify.reviewPlan': 'Revisar plan',
   'notify.replyPlaceholder': 'Responder a Rinari',
+  'notify.replyKept.title': 'Tu respuesta no se envió',
+  'notify.replyKept.body': 'Quedó escrita en «{title}». Ábrela para revisarla y enviarla.',
   'profiles.pendingOther': 'Pendientes en otros perfiles: {n}',
   'profiles.pendingNeedsYou': 'Pendientes en otros perfiles: {n}. Algo te necesita',
   'notify.grouped': '{n} conversaciones terminaron.',

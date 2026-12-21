@@ -5553,6 +5553,7 @@ export const es = {
   'agency.chain.continued': 'Continuada',
   'agency.chain.continueHint': 'Vuelve a publicar como tuyo el último mensaje de la cadena: empieza otra, con los saltos a cero.',
   'agency.chain.see': 'Ver',
+  'agency.halted.resumedHere': 'Este equipo volvió a trabajar porque le escribiste o le diste trabajo. Los demás siguen detenidos hasta que pulses «Reanudar la Agency».',
   'agency.halted.office': 'La Agency está detenida: ningún agente despierta solo. Si escribes aquí, se reanuda solo este equipo; los demás siguen detenidos hasta que pulses «Reanudar la Agency» en la barra lateral.',
   'agency.halted.chat': 'La Agency está detenida: solo corre lo que tú le escribes aquí. Sus reglas y recados esperan a que la reanudes.',
   'agency.errand.whoOwner': 'Tuyo, para {to}',

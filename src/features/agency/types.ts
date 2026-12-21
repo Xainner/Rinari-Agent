@@ -111,6 +111,13 @@ export interface AgencyTeam {
   archived_at: number | null
   /** El dueño detuvo este equipo solo («Detener equipo»); lo dice `agency.team.list`. */
   stopped?: boolean
+  /**
+   * Nada del equipo arranca ahora: detenido solo, archivado, o su perfil está
+   * detenido («Detener a todos») y el dueño no volvió a ponerlo a trabajar.
+   * `false` con el perfil detenido: el dueño le escribió o le dio trabajo y solo
+   * él volvió. Sin el campo (un Engine anterior) se sigue el estado del perfil.
+   */
+  halted?: boolean
   /** Cómo trabaja el equipo, escrito por el dueño: cada puesto lo lee (`agency_team_work_v1`). */
   manual?: string
   /** La carpeta de proyecto donde trabajan sus puestos; sin ella, cada puesto tiene la suya. */

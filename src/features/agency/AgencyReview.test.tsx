@@ -162,6 +162,21 @@ it('with the Agency stopped the office says so, and each post says if it works o
   expect(screen.getByTestId('agency-office-face').getAttribute('aria-label')).toBe('Writer · Trabajando')
 })
 
+it('with the Agency stopped, a team the owner went back to work in says it works and the rest wait', () => {
+  const status = {
+    agents: 1, working: 1, needs_you: 0, agent_ids: { working: ['w'], needs_you: [] },
+    session_ids: { working: ['post_w'], needs_you: [] }, stopped: true, waiting_for_owner: { errands: 0, chains: 0 },
+  }
+  const resumed: AgencyTeam = { ...team, halted: false }
+  render(
+    <AgencyDataContext.Provider value={{ agents: [agent('w', 'Writer')], teams: [resumed], status, halted: true, reload: () => undefined }}>
+      <I18nProvider lang="es"><OfficeView team={resumed} agents={[agent('w', 'Writer')]} /></I18nProvider>
+    </AgencyDataContext.Provider>,
+  )
+  expect(screen.queryByTestId('agency-office-halted')).toBeNull()
+  expect(screen.getByTestId('agency-office-resumed-alone').textContent).toContain('Los demás siguen detenidos')
+})
+
 it('the sidebar marks a working post by its own conversation and never shows a raw id', () => {
   const status = {
     agents: 1, working: 1, needs_you: 0, agent_ids: { working: ['w'], needs_you: [] },

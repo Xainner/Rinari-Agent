@@ -5536,6 +5536,7 @@ export const en: Record<I18nKey, string> = {
   'agency.chain.continued': 'Continued',
   'agency.chain.continueHint': 'Posts the chain\'s last message again as yours: a new chain starts, with its hops back to zero.',
   'agency.chain.see': 'View',
+  'agency.halted.resumedHere': 'This team went back to work because you wrote to it or gave it work. The others stay stopped until you press «Resume the Agency».',
   'agency.halted.office': 'The Agency is stopped: no agent wakes up on its own. If you write here, only this team resumes; the others stay stopped until you press «Resume the Agency» in the sidebar.',
   'agency.halted.chat': 'The Agency is stopped: only what you write here runs. Its rules and errands wait until you resume it.',
   'agency.errand.whoOwner': 'From you, for {to}',

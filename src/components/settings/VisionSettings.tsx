@@ -4,6 +4,7 @@ import { engineApi, commandMessage, type ModelSummary, type ProviderSummary } fr
 import type { VisionSettings as Config } from '../../types/protocol.generated'
 import { useI18n } from '../../i18n'
 import { cn } from '../../lib/utils'
+import { providerDisplayName } from '../../lib/modelDisplay'
 import { Section } from './parts'
 import { Select } from '../ui/select'
 import { useImageReadPrefs } from '../../stores/imageReadPrefs'
@@ -108,7 +109,7 @@ export default function VisionSettings({ models, providers, imageCreation = fals
                     .map((model) => ({
                       value: model.id,
                       label: `${model.alias}${model.capabilities?.vision === true ? '' : ` · ${t('vision.unknown')}`}`,
-                      group: provider.alias,
+                      group: providerDisplayName(provider),
                     }))),
                 ]}
               />

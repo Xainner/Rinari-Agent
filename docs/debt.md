@@ -11,7 +11,6 @@ Repasado entrada por entrada contra el código y el `git log` el 2026-10-12.
 
 - `mcp_get` en el inventario sin ningún llamador.
 - Concurrencia por cuenta en Claude Subscription.
-- El encabezado del grupo en el selector de modelos usa el alias técnico.
 - Flujos: abrir cada turno dentro del detalle de una etapa.
 - Conflictos de escritura entre paneles del mismo proyecto.
 - Bundle JavaScript grande.
@@ -169,10 +168,9 @@ Repasado entrada por entrada contra el código y el `git log` el 2026-10-12.
   créditos funciona y sin ellos falla con un error claro.
 - **Modelo real en la UI** — `DONE`. El selector y el catálogo muestran el
   nombre real («Opus 5.5») y, debajo, el modelo concreto
-  (`claude-opus-5-5`). Si el usuario eligió un alias propio, se respeta.
-  Sigue `OPEN` (revisado 2026-10-12) que el encabezado del grupo use el alias
-  técnico del proveedor (`ModelPicker.tsx`): cambiarlo afecta a todos los
-  proveedores.
+  (`claude-opus-5-5`). Si el usuario eligió un alias propio, se respeta. El
+  encabezado del grupo sigue la misma regla (0.4.6, `providerDisplayName`): el
+  nombre del producto, y dos cuentas del mismo se distinguen por su alias.
 - **Verificar `apiKeySource` por turno** — `DONE`. Cualquier credencial que
   no sea la suscripción corta el turno antes de que el modelo responda.
 - **`onStateChange` de `ExternalRuntimePanel`** — `DONE`. El callback va por

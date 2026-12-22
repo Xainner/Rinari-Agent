@@ -110,11 +110,24 @@ describe('aviso «Recordado» del modo automático', () => {
     expect(card.textContent).toContain('Responde en español')
     expect(card.textContent).toContain('Guardado')
     await userEvent.click(screen.getByRole('button', { name: 'Deshacer' }))
-    await waitFor(() => expect(callsTo('memory_forget')).toEqual([{ id: 'm1', expected_revision: 4 }]))
+    // `undo`: además vuelve lo que este guardado había reemplazado.
+    await waitFor(() => expect(callsTo('memory_forget')).toEqual([{ id: 'm1', expected_revision: 4, undo: true }]))
     expect(callsTo('memory_get')).toEqual([{ id: 'm1' }])
     await waitFor(() => expect(screen.getByTestId('memory-remembered').getAttribute('data-status')).toBe('forgotten'))
     expect(screen.getByTestId('memory-remembered').textContent).toContain('Olvidado')
     expect(screen.queryByRole('button', { name: 'Deshacer' })).toBeNull()
+  })
+
+  it('un Engine anterior no conoce `undo`: se le pide sin él, como antes', async () => {
+    bridge.mockCommand('memory_get', (args) => ({ scope: 'user', record: { id: args.id, topic: 'Idioma', text: 'Responde en español', kind: 'preference', scope: 'user', revision: 4 } }))
+    bridge.mockCommand('memory_forget', (args) => {
+      if ('undo' in args) throw { code: 'INVALID_PARAMS', message: 'unknown params: undo' }
+      return { scope: 'user', id: args.id, forgotten: true }
+    })
+    view(rememberedItem)
+    await userEvent.click(screen.getByRole('button', { name: 'Deshacer' }))
+    await waitFor(() => expect(screen.getByTestId('memory-remembered').getAttribute('data-status')).toBe('forgotten'))
+    expect(callsTo('memory_forget')).toEqual([{ id: 'm1', expected_revision: 4, undo: true }, { id: 'm1', expected_revision: 4 }])
   })
 
   it('un recuerdo que ya no existe cuenta como olvidado', async () => {

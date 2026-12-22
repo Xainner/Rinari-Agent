@@ -30,8 +30,9 @@ export const memoryApi = {
   /** Mover a otro lugar (#75): general, el perfil activo o un proyecto. */
   move: (id: string, place: string, target: { place_ref?: string; project_root?: string } = {}) =>
     platform().command<{ record: MemoryRecord }>('memory_move', { id, place, ...target }),
-  forget: (id: string, expected_revision: number) =>
-    platform().command<{ id: string; forgotten: boolean }>('memory_forget', { id, expected_revision }),
+  /** `undo`: además recupera lo que ese guardado había reemplazado (el «Deshacer» del aviso). */
+  forget: (id: string, expected_revision: number, undo = false) =>
+    platform().command<{ id: string; forgotten: boolean }>('memory_forget', { id, expected_revision, ...(undo ? { undo } : {}) }),
   /** Archivo portátil: recuerdos y lo olvidado, con su digest. */
   exportBundle: () => platform().command<MemoryExport>('memory_export'),
   /** `dry_run`: el resumen sin escribir nada, para que la persona confirme. */

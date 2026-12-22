@@ -177,13 +177,23 @@ export function desktopActionText(what: string, t: Translate): string {
   return parts.app ? `${words} — ${parts.app}` : words
 }
 
+/** Las reglas que quedan atadas a una carpeta (o a varias, una por línea). */
+const FOLDER_COVERS: Record<string, I18nKey> = {
+  write_outside_root: 'approval.covers.folder',
+  shell_external_mutation: 'approval.covers.commandsWriting',
+  shell_cwd_outside: 'approval.covers.commandsIn',
+}
+
+/** Las que, atadas a lo que muestra la tarjeta, valen para un comando exacto. */
+const BY_COMMAND = new Set(['shell_external_mutation', 'shell_cwd_outside', 'delete_recursive', 'read_only_command'])
+
 /**
  * Lo que cubre dejarlo permitido («En este chat», «Permitir para esta tarea»)
  * cuando es menos que la regla entera (`grant_binding_v1`); `null`: la regla.
  */
 export function approvalCovers(item: ApprovalTimelineItem, t: Translate): string | null {
   const bound = item.grantTarget
-  if (!bound) return null
+  if (!bound) return item.exact && BY_COMMAND.has(item.ruleId ?? '') ? t('approval.covers', { what: t('approval.covers.command') }) : null
   if (item.ruleId === 'desktop_commit') {
     if (bound === item.target) return t('approval.covers', { what: t('approval.covers.same') })
     const bar = bound.indexOf('|')
@@ -195,8 +205,8 @@ export function approvalCovers(item: ApprovalTimelineItem, t: Translate): string
     const shown = desktopParts(target.slice(target.indexOf('|') + 1))?.app ?? ''
     return t('approval.covers', { what: t(key, { app: shown && shown.toLowerCase() === app.toLowerCase() ? shown : app }) })
   }
-  if (item.ruleId === 'write_outside_root') return t('approval.covers', { what: t('approval.covers.folder', { folder: bound }) })
-  return null
+  const key = FOLDER_COVERS[item.ruleId ?? '']
+  return key ? t('approval.covers', { what: t(key, { folder: bound.split('\n').filter(Boolean).join(', ') }) }) : null
 }
 
 export interface ApprovalCopy {

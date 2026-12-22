@@ -182,6 +182,8 @@ describe('a reply that came back, or whose send is not known (presence_reply_che
     expect(replyNote(unconfirmed({ reason: 'elsewhere', seen_who: 'Luis' }), t)).toBe('Sin confirmar: dice que la envió, pero en la conversación de «Luis», no en la de «Ana».')
     expect(replyNote(unconfirmed({ reason: 'elsewhere' }), t)).toBe('Sin confirmar: dice que la envió, pero no parecía la conversación que aprobaste.')
     expect(replyNote(reply({ error: 'x', reason: 'conversation_changed' }), t)).toBe('Volvió sin enviarse: la conversación cambió desde que la aprobaste.')
+    // Nothing changed there: she never got to it.
+    expect(replyNote(reply({ error: 'x', reason: 'not_reached' }), t)).toBe('Volvió sin enviarse: Rinari no logró llegar a esa conversación.')
     expect(replyNote(reply(), t)).toBeNull()
     expect(replyNote(reply({ status: 'failed', error: 'no page' }), t)).toBeNull()
   })

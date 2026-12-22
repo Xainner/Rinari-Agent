@@ -569,6 +569,7 @@ function mergeEventItem(
       reusable: typeof payload.reusable === 'boolean' ? payload.reusable : prior?.reusable,
       grantScope: payload.grant_scope === 'project' || payload.grant_scope === 'chats' || payload.grant_scope === 'mcp_tool' ? payload.grant_scope : prior?.grantScope,
       grantTarget: text(payload.grant_target) || prior?.grantTarget,
+      exact: payload.binding_mode === 'exact' || prior?.exact || undefined,
       reason: text(payload.reason) || prior?.reason,
       expiresAt: expiryOf(payload.expires_at) ?? prior?.expiresAt,
       ...(payload.paused === true || prior?.paused ? { paused: true } : {}),
@@ -662,6 +663,12 @@ function mergeEventItem(
       outcome: text(payload.outcome) || undefined,
       detail: errorMessage(payload.error),
       reasons: Array.isArray(payload.reasons) ? payload.reasons.filter((item): item is string => typeof item === 'string') : undefined,
+      details: Array.isArray(payload.details)
+        ? payload.details.map((said: { code?: unknown; items?: unknown } | null) => ({
+            code: text(said?.code),
+            items: Array.isArray(said?.items) ? said.items.filter((value): value is string => typeof value === 'string') : [],
+          }))
+        : undefined,
     }
   }
   if (event === 'provider.protocol.learned') {

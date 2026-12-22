@@ -74,6 +74,9 @@ describe('what the recents keep of a page', () => {
     // Words that only contain one of them stay: author, keyword, zipcode, statement.
     expect(recentUrl('https://a.example/p?author=ana&keyword=pan&zipcode=10101&statement=1')).toBe('https://a.example/p?author=ana&keyword=pan&zipcode=10101&statement=1')
     expect(recentUrl('https://a.example/#/inbox')).toBe('https://a.example/#/inbox')
+    // Nothing to drop: the address stays exactly as it came.
+    expect(recentUrl('https://a.example/p?pagina')).toBe('https://a.example/p?pagina')
+    expect(recentUrl('https://a.example/p?q=pan%20dulce')).toBe('https://a.example/p?q=pan%20dulce')
     expect(recentUrl('https://a.example/cb#state=1&code=2')).toBe('https://a.example/cb')
   })
 

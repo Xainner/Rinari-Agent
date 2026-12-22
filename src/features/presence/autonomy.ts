@@ -170,6 +170,8 @@ export function replyNote(reply: PresenceReply, t: Translate): string | null {
     return t(UNCONFIRMED[reply.reason ?? ''] ?? 'presence.replies.unconfirmed')
   }
   if (!cameBack(reply)) return null
+  // No cambió la conversación: ella no llegó a abrirla.
+  if (reply.reason === 'not_reached') return t('presence.replies.notReached')
   return reply.seen_who
     ? t('presence.replies.returnedWho', { seen: reply.seen_who, who: reply.who })
     : t('presence.replies.returned')

@@ -67,6 +67,7 @@ import { useOptionalEngineCommands, useOptionalEngineData } from '../engine/Engi
 import { ImageActivity, ImageThumb } from './ImageActivity'
 import type { ApprovalTimelineItem, ContextTimelineItem, TimelineItem, TurnTimeline, VisionTimelineItem } from './types'
 import { approvalCopy, approvalCovers, approvalStep } from './approvalCopy'
+import { verdictReasons } from './verdictText'
 import { activityBlocks, activityState, isChecklistCall, operationIsActive, projectActivity, turnDuration, turnIsActive } from './activityPresentation'
 import { ActivityMotion, ActivityText } from './ActivityText'
 import { ActivityDisclosure, InspectionDetails, InspectionItem, InspectionScope, childInspectionKey } from './ActivityDisclosure'
@@ -200,7 +201,7 @@ function VerificationRow({ item, active }: { item: Extract<TimelineItem, { type:
       : item.status === 'failed'
         ? t('verification.unavailable')
         : t(`verification.outcome.${outcome ?? 'other'}` as I18nKey)
-  const reasons = item.reasons?.length ? item.reasons : item.detail ? [item.detail] : []
+  const reasons = verdictReasons(item, t)
   return (
     <InspectionDetails inspectionId="verification" data-testid="verification-row" data-outcome={outcome ?? undefined} className="act-row group/activity text-[13px] text-[var(--text-muted)]" data-tone={tone}>
       {/* Sin motivos no hay nada que desplegar: la fila no se abre ni parece un botón. */}

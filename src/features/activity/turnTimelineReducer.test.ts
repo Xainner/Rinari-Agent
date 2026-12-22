@@ -143,6 +143,16 @@ describe('narrative activity timeline', () => {
     expect(state.approvals).toHaveLength(0)
   })
 
+  it('keeps that a card is for exactly what it shows, also once it is answered', () => {
+    let state = turnTimelineReducer(createInitialTimelineState(), event('approval.requested', {
+      turn_id: 't1', session_id: 's1', approval_id: 'p1', activity_seq: 1,
+      capability: 'shell.exec', target: 'rm -rf build', rule_id: 'delete_recursive', binding_mode: 'exact',
+    }))
+    expect(state.timelines.t1.items[0]).toMatchObject({ type: 'approval', exact: true })
+    state = turnTimelineReducer(state, event('approval.resolved', { turn_id: 't1', session_id: 's1', approval_id: 'p1', activity_seq: 2, decision: 'allow_session' }))
+    expect(state.timelines.t1.items[0]).toMatchObject({ status: 'allowed', exact: true })
+  })
+
   it('deduplicates changeset lifecycle and retains its persisted files', () => {
     let state = createInitialTimelineState()
     state = turnTimelineReducer(state, event('turn.changes.completed', {

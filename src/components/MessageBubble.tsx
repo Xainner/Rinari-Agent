@@ -188,7 +188,7 @@ function MessageBubble({ message, copyContent, onFork, spoken }: MessageBubblePr
 
   // Work that finished after its turn woke the conversation (Ideas-2): not the
   // owner's words either, a separator that says what ended.
-  const woke = message.role === 'user' ? wakeKey(message.origin?.source) : null
+  const woke = message.role === 'user' ? wakeKey(message.origin) : null
   if (woke) {
     return <WakeSeparator labelKey={woke} name={message.origin?.source_label ?? ''} />
   }
@@ -614,14 +614,18 @@ const WAKE_KEYS: Record<string, I18nKey> = {
   job_done: 'wake.jobDone',
   job_timeout: 'wake.jobTimeout',
   job_failed: 'wake.jobFailed',
-  // Engine 0.4.6: what the watch waited for showed up (not that the job ended),
-  // and the job itself said it failed (`until.failed`).
-  job_condition_met: 'wake.jobConditionMet',
-  job_reported_failure: 'wake.jobReportedFailure',
 }
 
-function wakeKey(source: string | null | undefined): I18nKey | null {
-  return source ? WAKE_KEYS[source] ?? null : null
+// Engine 0.4.6: `outcome` tells what the watch waited for showing up from the
+// job ending, and a job that says it failed from a status nobody could read.
+const WAKE_OUTCOMES: Record<string, I18nKey> = {
+  condition_met: 'wake.jobConditionMet',
+  reported_failure: 'wake.jobReportedFailure',
+}
+
+function wakeKey(origin: ChatMessage['origin']): I18nKey | null {
+  const key = origin?.source ? WAKE_KEYS[origin.source] : undefined
+  return key ? WAKE_OUTCOMES[origin?.outcome ?? ''] ?? key : null
 }
 
 function WakeSeparator({ labelKey, name }: { labelKey: I18nKey; name: string }) {

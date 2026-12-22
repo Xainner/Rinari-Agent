@@ -90,6 +90,16 @@ it('says how far keeping it allowed goes, when that is less than the whole rule 
   // No app known: the grant is exactly what the card shows.
   expect(approvalCovers(item({ ruleId: 'desktop_commit', target: 'send|press enter', grantTarget: 'send|press enter' }), t)).toBe('Si lo dejas permitido, vale solo para esta misma acción.')
   expect(approvalCovers(item({ ruleId: 'write_outside_root', target: 'D:/fotos/a.txt', grantTarget: 'D:/fotos' }), t)).toBe('Si lo dejas permitido, vale solo para escribir en D:/fotos.')
+  // A command that writes in several folders names them all; one that only runs there says so.
+  expect(approvalCovers(item({ ruleId: 'shell_external_mutation', target: 'cp a D:/fotos E:/copia', grantTarget: 'D:/fotos\nE:/copia' }), t)).toBe('Si lo dejas permitido, vale solo para comandos que escriben en D:/fotos, E:/copia.')
+  expect(approvalCovers(item({ ruleId: 'shell_cwd_outside', target: 'npm test', grantTarget: 'D:/otro' }), t)).toBe('Si lo dejas permitido, vale solo para comandos que corren en D:/otro.')
+  // Bound to exactly what the card shows: a command, never the tool or the site it names.
+  for (const ruleId of ['shell_external_mutation', 'shell_cwd_outside', 'delete_recursive', 'read_only_command']) {
+    expect(approvalCovers(item({ ruleId, target: 'rm -rf build', exact: true }), t)).toBe('Si lo dejas permitido, vale solo para este mismo comando.')
+    expect(approvalCovers(item({ ruleId, target: 'rm -rf build' }), t)).toBeNull()
+  }
+  expect(approvalCovers(item({ ruleId: 'mcp_tool_ask', target: 'gmail › send', exact: true }), t)).toBeNull()
+  expect(approvalCovers(item({ ruleId: 'network_send', target: 'api.example.com', exact: true }), t)).toBeNull()
   // An Engine without it, or a rule that covers itself whole: nothing to add.
   expect(approvalCovers(item({ ruleId: 'desktop_commit', target: 'send|x' }), t)).toBeNull()
   expect(approvalCovers(item({ ruleId: 'network_send', grantTarget: 'api.example.com' }), t)).toBeNull()

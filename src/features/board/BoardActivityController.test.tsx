@@ -12,6 +12,8 @@ import { engineEventAction } from '../activity/turnTimelineReducer'
 import { useBoardStore, defaultBoard } from '../../stores/board'
 import { unreadTurnIds, useBoardAttentionStore } from '../../stores/boardAttention'
 import { useComposerStore } from '../../stores/composer'
+import { useEnvironments } from '../../stores/environments'
+import { engineApi } from '../../services/engine'
 import { notificationSupport } from '../../services/notifications'
 import BoardActivityController from './BoardActivityController'
 import { BoardHarness, engineFixture, sessionFixture } from './testUtils'
@@ -163,6 +165,35 @@ it('#103: waits for a history that is loading instead of guessing', () => {
     dispatch(event('turn.completed', { turn_id: 't1', session_id: 'ses_a', content: 'ok' }))
   })
   expect(useBoardAttentionStore.getState().sessions.ses_a).toBeUndefined()
+})
+
+it('#84: an unread result of a server that does not answer waits for it, and goes when it says the chat was deleted', async () => {
+  const environment = (engine: string, state: 'ready' | 'stopped') => ({
+    engine, name: engine, machineName: null, kind: engine === 'local' ? 'local' as const : 'remote' as const, state, environmentId: null, capabilities: {},
+  })
+  const before = useEnvironments.getState().environments
+  useEnvironments.setState({ environments: [environment('local', 'ready'), environment('far', 'stopped')] })
+  const deleted = vi.spyOn(engineApi, 'sessionGet').mockRejectedValue({ code: 'NOT_FOUND', message: 'Session not found' })
+  useBoardAttentionStore.getState().hydrate({
+    ses_far: { initialized: true, trackedActiveTurnIds: [], turns: { t1: { turnId: 't1', outcome: 'completed', state: 'unread', observedAt: NOW } } },
+  } as never)
+  try {
+    const view = render(<BoardHarness engine={harness(true)}><BoardActivityController /></BoardHarness>)
+    await waitFor(() => expect(deleted).toHaveBeenCalled())
+    await act(async () => {})
+    // This computer does not know it: that is not a deleted conversation.
+    expect(unreadTurnIds(useBoardAttentionStore.getState().sessions.ses_far)).toEqual(['t1'])
+    // Each refresh of the list does not ask again.
+    view.rerender(<BoardHarness engine={harness(true)}><BoardActivityController /></BoardHarness>)
+    await act(async () => {})
+    expect(deleted).toHaveBeenCalledTimes(1)
+    act(() => useEnvironments.setState({ environments: [environment('local', 'ready'), environment('far', 'ready')] }))
+    await waitFor(() => expect(useBoardAttentionStore.getState().sessions.ses_far).toBeUndefined())
+    expect(deleted).toHaveBeenCalledWith('ses_far', 'far')
+  } finally {
+    deleted.mockRestore()
+    useEnvironments.setState({ environments: before })
+  }
 })
 
 it('#84: a turn that only compacted the context is not an unread result', () => {

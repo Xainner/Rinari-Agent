@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { useEngineData, useOptionalEngineCommands, useRuntimeStore } from '../engine/EngineContext'
+import { findSession } from '../engine/findSession'
 import { onNotificationActivated, onNotificationReplied, sendSystemNotification } from '../../services/notifications'
 import { useComposerStore } from '../../stores/composer'
 import { useAgencyStore } from '../../stores/agency'
@@ -18,13 +19,13 @@ import type { TurnTimeline } from '../activity/types'
 import { isDraftPane, useBoardStore } from '../../stores/board'
 import { unreadResultCount, useBoardAttentionStore, type TerminalSource } from '../../stores/boardAttention'
 import { useBoardStatusStore } from '../../stores/boardStatus'
+import { useEnvironments } from '../../stores/environments'
 import { getPendingQuestions, subscribePendingQuestions } from '../questions/usePendingQuestions'
 import { useAttentionIndicators } from '../notifications/attentionIndicators'
 import { useUIStore } from '../../stores/ui'
 import { getWindowAttention } from '../../hooks/useWindowAttention'
 import { hasResultBlock } from '../activity/resultBlock'
 import { isDirectUse } from '../environments/directUse'
-import { lookupSession } from '../notifications/sessionDirectory'
 import { switchToProfileOf } from '../profiles/useProfileWorkspace'
 import { useWindowTitle } from '../../hooks/useWindowTitle'
 import { projectDisplayName } from '../projects/workspaceModel'
@@ -157,22 +158,32 @@ export default function BoardActivityController() {
   }, [store, memberIds, data.historyInfo, data.engineGeneration])
 
   // -- recibos huérfanos (#84): una conversación borrada o archivada no deja
-  // un «sin leer» que nadie puede limpiar. Lo que la lista no trae se
-  // pregunta una vez; si el Engine no contesta, no se borra nada.
+  // un «sin leer» que nadie puede limpiar. Lo que la lista no trae se pregunta
+  // donde vive; si quien puede saberlo no contesta (un servidor sin conexión),
+  // no se borra nada y se vuelve a preguntar cuando cambian los entornos.
+  const { t, lang } = useI18n()
+  const places = useEnvironments((state) => state.environments.map((item) => `${item.engine}:${item.state}`).join('|'))
+  /** Con qué entornos se preguntó por cada una; `null` si ya se sabe que existe. */
+  const asked = useRef(new Map<string, string | null>())
   useEffect(() => {
     if (!data.ready || !data.sessionsLoaded || data.sessionsError) return
-    let cancelled = false
-    const forget = (id: string) => { if (!cancelled) useBoardAttentionStore.getState().forgetSession(id) }
-    for (const id of Object.keys(useBoardAttentionStore.getState().sessions)) {
+    const { sessions, forgetSession } = useBoardAttentionStore.getState()
+    for (const id of Object.keys(sessions)) {
       const row = data.sessionsById[id]
       if (row) {
-        if (row.state === 'archived') forget(id)
+        if (row.state === 'archived') forgetSession(id)
         continue
       }
-      void lookupSession(id).then((entry) => { if (entry && (!entry.exists || entry.archived)) forget(id) })
+      const before = asked.current.get(id)
+      if (before === null || before === places) continue
+      asked.current.set(id, places)
+      void findSession(id, t).then((found) => {
+        if (found.status === 'unknown') return
+        if (found.status === 'not_found' || found.session.state === 'archived') forgetSession(id)
+        else asked.current.set(id, null)
+      })
     }
-    return () => { cancelled = true }
-  }, [data.ready, data.sessionsLoaded, data.sessionsError, data.sessionsById])
+  }, [data.ready, data.sessionsLoaded, data.sessionsError, data.sessionsById, places, t])
 
   // -- estado derivado central por panel (toolbar, barra superior, título) ----
   const memberKey = members.map((pane) => `${pane.paneId}:${pane.sessionId}`).join('|')
@@ -213,7 +224,6 @@ export default function BoardActivityController() {
   }, [store, memberKey, data.ready, data.sessionsById])
 
   // -- avisos y título de ventana -------------------------------------------------
-  const { t } = useI18n()
   // Avisos de todas las conversaciones (#33): nombre de cualquiera, preguntas
   // de las que tienen un turno vivo, y «Ir» abre la conversación en el turno.
   const titleFor = useCallback((sessionId: string): string | null => {
@@ -300,7 +310,6 @@ export default function BoardActivityController() {
     return () => { disposed = true; for (const stop of stops.splice(0)) stop() }
   }, [])
   // Una sola cuenta para el título, la barra de tareas y la bandeja.
-  const { lang } = useI18n()
   // Más las que el Engine dice que esperan una respuesta a una pregunta: así
   // cuentan como «te espera» aunque se preguntara antes de conectar (plan
   // «Entornos», sección 9).

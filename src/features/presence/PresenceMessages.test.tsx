@@ -11,6 +11,7 @@ import * as host from '../../platform'
 import * as notifications from '../../services/notifications'
 import * as engine from '../../services/engine'
 import { engineApi, type PresenceAction, type PresenceAutonomy as Autonomy, type PresenceMessages, type PresenceReply } from '../../services/engine'
+import { resetNotificationCenterForTests, useNotificationCenter } from '../../stores/notificationCenter'
 import { usePresenceStore } from '../../stores/presence'
 import { attentionText, isOpenProposal, isSentReply, proposalOf, replyMeta, replyNote, sendLabel, triggerText } from './autonomy'
 import AutonomyNotifier from './AutonomyNotifier'
@@ -306,6 +307,30 @@ describe('a reply that came back, or whose send is not known (presence_reply_che
     act(() => activate!({ sessionId: 'ses_other' }))
     expect(onOpenSession).toHaveBeenCalledTimes(1)
     expect(onOpenReplies).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a proposed reply in the bell', () => {
+  it('leaves it once sent or discarded, wherever that was done; one that waits or failed stays', () => {
+    vi.spyOn(engine, 'onEngineEvent').mockResolvedValue(() => {})
+    vi.spyOn(notifications, 'onNotificationActivated').mockResolvedValue(() => {})
+    vi.spyOn(notifications, 'onNotificationReplied').mockResolvedValue(() => {})
+    resetNotificationCenterForTests()
+    const ids = ['rep_sent', 'rep_gone', 'rep_wait', 'rep_check', 'rep_failed', 'rep_unknown']
+    for (const id of ids) useNotificationCenter.getState().push({ id: `presence:proposal:${id}`, module: 'system', title: 'Respuesta para Ana' })
+    const bell = () => useNotificationCenter.getState().items.map((item) => item.id.replace('presence:proposal:', '')).sort()
+    // Saved by an earlier window and already sent when this one opens.
+    usePresenceStore.setState({ replies: [reply({ id: 'rep_sent', kind: 'sent', status: 'sent', how: 'approved' })] })
+    wrap(<AutonomyNotifier onOpenReplies={() => {}} onOpenSession={() => {}} />)
+    expect(bell()).toEqual(['rep_check', 'rep_failed', 'rep_gone', 'rep_unknown', 'rep_wait'])
+    // Discarded in her conversation, and one whose send failed: nobody has told that yet.
+    act(() => usePresenceStore.setState({
+      replies: [
+        reply({ id: 'rep_gone', status: 'discarded' }), reply({ id: 'rep_wait' }), reply({ id: 'rep_check', status: 'unconfirmed' }),
+        reply({ id: 'rep_failed', kind: 'sent', status: 'failed', error: 'no page' }),
+      ],
+    }))
+    expect(bell()).toEqual(['rep_check', 'rep_failed', 'rep_unknown', 'rep_wait'])
   })
 })
 

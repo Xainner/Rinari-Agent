@@ -854,7 +854,7 @@ export const es = {
   'settings.general.sidebar': 'Sidebar',
   'settings.general.background': 'Segundo plano',
   'settings.general.backgroundMode': 'Seguir en la bandeja al cerrar',
-  'settings.general.backgroundModeDesc': 'Cerrar la ventana deja a Rinari en la bandeja del sistema: los turnos y los procesos siguen. Para salir, usa «Salir» en el menú de su icono.',
+  'settings.general.backgroundModeDesc': 'Cerrar la ventana deja a Rinari en la bandeja del sistema: los turnos, los procesos y las tareas programadas siguen. Para salir, usa «Salir» en el menú de su icono; con Rinari cerrada, las tareas de este equipo no corren.',
   'indicators.pendingOne': '{count} chat pendiente',
   'indicators.pendingMany': '{count} chats pendientes',
   'indicators.working': '{count} trabajando',

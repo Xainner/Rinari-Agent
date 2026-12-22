@@ -260,7 +260,7 @@ export interface HostServices {
   contextMenu: { show(request: ContextMenuRequest): Promise<void> }
   notifications: {
     support(): { canSend: boolean; canActivateTarget: boolean }
-    send(notification: SystemNotificationRequest): boolean
+    send(notification: SystemNotificationRequest): Promise<boolean>
     /** El interruptor del dueño: apagado, tampoco salen los avisos propios de main. */
     setEnabled(enabled: boolean): void
   }

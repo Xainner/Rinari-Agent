@@ -52,7 +52,7 @@ import { PROTOCOL_NAME, type EnvironmentIdentity, type Hello } from '../shared/p
 import { registerIpc, type HostServices } from './ipc/register'
 import { SenderRegistry, originOf } from './ipc/validateSender'
 import { canPush } from './ipc/pushGuard'
-import { QuitCoordinator, confirmsQuit, quitQuestion } from './lifecycle/QuitCoordinator'
+import { QuitCoordinator, confirmsQuit, quitQuestion, quitStops } from './lifecycle/QuitCoordinator'
 import { defaultMigrationDirectory, MigrationService } from './migration/MigrationService'
 import { createBackground, HIDDEN_START_ARG, type Background } from './native/background'
 import { HandoffQueue, openRequestFromData, parseOpenRequest } from './native/handoff'
@@ -1792,13 +1792,14 @@ const quitCoordinator = new QuitCoordinator({
       // ofrece seguir en la bandeja, que deja la bandeja encendida.
       const toTray = reason === 'window-close'
       const buttons = toTray ? [text.quitTurnsTray, text.quitTurnsQuit, text.updateCancel] : [text.quitTurnsQuit, text.updateCancel]
+      const schedules = await engine.request('schedule.list', {}, 3_000).catch(() => null)
       const turnsOptions = {
         type: 'question' as const,
         buttons,
         defaultId: 0,
         cancelId: buttons.length - 1,
         message: (turns === 1 ? text.quitTurnsQuestionOne : text.quitTurnsQuestion).replace('{n}', String(turns)),
-        detail: toTray ? text.quitTurnsDetailTray : text.quitTurnsDetail,
+        detail: quitStops(text, toTray, schedules),
       }
       const { response } = target ? await dialog.showMessageBox(target, turnsOptions) : await dialog.showMessageBox(turnsOptions)
       if (toTray && response === 0) {
@@ -1939,7 +1940,7 @@ async function runUpdateE2E(resultPath: string): Promise<void> {
 /** Where the app went and how to really quit it. Said once it is in the tray, not before. */
 function sayItIsInTheTray(): void {
   const text = currentHostText()
-  if (notifications.send({ title: text.trayNoticeTitle, body: text.trayNoticeBody })) background?.trayNoticeSeen()
+  void background?.sayTrayNotice(() => notifications.send({ title: text.trayNoticeTitle, body: text.trayNoticeBody }))
 }
 
 function openWindow(): void {

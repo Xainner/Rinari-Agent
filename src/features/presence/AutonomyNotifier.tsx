@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useI18n } from '../../i18n'
 import { LOCAL_ENGINE } from '../../platform/environments'
-import { commandMessage, onEngineEvent } from '../../services/engine'
+import { commandMessage, onEngineEvent, type PresenceReply } from '../../services/engine'
 import { onNotificationActivated, onNotificationReplied, sendSystemNotification } from '../../services/notifications'
 import { toast } from 'sonner'
 import { useNotificationCenter } from '../../stores/notificationCenter'
@@ -10,6 +10,9 @@ import { attentionDiscreet, attentionNeedsYou, attentionText, proposalOf, sendLa
 
 /** Varios cambios seguidos se leen una vez. */
 const REFRESH_MS = 400
+
+/** The bell's row of a reply she proposed. */
+const replyRow = (id: string) => `presence:proposal:${id}`
 
 /**
  * La autonomía de Presencia en toda la app (idea-presencia §5):
@@ -24,7 +27,9 @@ const REFRESH_MS = 400
  *   «Enviar» y la caja para cambiarla: lo que sale es lo que leíste. Una que
  *   no se sabe si salió llega sin ellos: enviarla sin mirar la duplicaría.
  *   Con el contenido oculto en Ajustes llega sin su texto, y sin «Enviar».
- *   Pulsar el aviso abre las respuestas que esperan, en «Su día».
+ *   Pulsar el aviso abre las respuestas que esperan, en «Su día». Sent or
+ *   discarded, wherever that was done, it leaves the bell; one that failed
+ *   stays, because nobody has said so.
  *
  * Solo escucha el entorno donde vive Presencia.
  */
@@ -48,6 +53,13 @@ export default function AutonomyNotifier({ onOpenSession, onOpenReplies }: {
     // pulsarlo, las respuestas que esperan o la conversación de la que habla.
     const replyNotices = new Set<string>()
     const sessionNotices = new Set<string>()
+    const stops: Array<() => void> = []
+    const keep = (unlisten: () => void) => { if (disposed) unlisten(); else stops.push(unlisten) }
+    const settle = (replies: PresenceReply[]) => {
+      for (const { id, status } of replies) if (status === 'sent' || status === 'discarded') useNotificationCenter.getState().dismiss(replyRow(id))
+    }
+    settle(usePresenceStore.getState().replies)
+    keep(usePresenceStore.subscribe((state, before) => { if (state.replies !== before.replies) settle(state.replies) }))
     void onEngineEvent((event) => {
       if (event.event !== 'presence.autonomy.changed' && event.event !== 'presence.attention') return
       const presence = usePresenceStore.getState()
@@ -64,7 +76,7 @@ export default function AutonomyNotifier({ onOpenSession, onOpenReplies }: {
       if (!told) return
       const sessionId = told.sessionId ?? presence.sessionId
       const proposal = proposalOf(event.payload)
-      const key = proposal ? `proposal:${proposal.id}` : event.payload.kind === 'action' ? event.payload.action?.id : event.payload.item?.id
+      const key = event.payload.kind === 'action' ? event.payload.action?.id : event.payload.item?.id
       const notice = {
         title: told.title,
         body: told.body,
@@ -87,7 +99,7 @@ export default function AutonomyNotifier({ onOpenSession, onOpenReplies }: {
         void sendSystemNotification({ ...notice, target: sessionId ? { sessionId } : undefined })
       }
       useNotificationCenter.getState().push({
-        id: key ? `presence:${key}` : undefined,
+        id: proposal ? replyRow(proposal.id) : key ? `presence:${key}` : undefined,
         module: 'system',
         title: told.title,
         body: told.body || undefined,
@@ -104,8 +116,6 @@ export default function AutonomyNotifier({ onOpenSession, onOpenReplies }: {
         .then(() => toast.success(latest.current('presence.replies.approved')))
         .catch((err) => toast.error(commandMessage(err)))
     }
-    const stops: Array<() => void> = []
-    const keep = (unlisten: () => void) => { if (disposed) unlisten(); else stops.push(unlisten) }
     void onNotificationActivated((target) => {
       if (target.proposalId) {
         // «Enviar» la manda; un clic (también en una larga, que llega sin

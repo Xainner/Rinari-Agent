@@ -184,6 +184,7 @@ export const useNotificationCenter = create<NotificationCenterState>((set) => ({
     }),
   dismiss: (id) =>
     set((state) => {
+      if (!state.items.some((item) => item.id === id)) return state
       const items = state.items.filter((item) => item.id !== id)
       save(items)
       return { items }

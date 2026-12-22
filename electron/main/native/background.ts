@@ -154,9 +154,9 @@ export function createBackground(deps: BackgroundDeps) {
       return { action: 'hide', notice: !settings.trayNoticeShown }
     },
 
-    /** The notice was shown: it is not repeated. */
-    trayNoticeSeen(): void {
-      if (settings.trayNoticeShown) return
+    /** Says where the app went. Only a notice the system did show is not repeated. */
+    async sayTrayNotice(show: () => Promise<boolean>): Promise<void> {
+      if (!(await show().catch(() => false)) || settings.trayNoticeShown) return
       settings = { ...settings, trayNoticeShown: true }
       persist()
     },

@@ -50,6 +50,11 @@ describe('pendingBySession', () => {
     expect(byId.c.needsYou).toBe(true)
     expect(byId.d).toBeUndefined()
   })
+
+  it('a question is enough: of the conversations that are followed, the ones that ask something wait for you', () => {
+    const rows = pendingBySession({ timelines: {}, approvals: [] }, {}, (id) => (id === 'asks' ? 1 : 0), {}, {}, ['asks', 'quiet'])
+    expect(rows).toEqual([{ sessionId: 'asks', needsYou: true, unread: [], working: false }])
+  })
 })
 
 describe('a result that ended out of this window\'s sight', () => {

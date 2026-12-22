@@ -123,13 +123,19 @@ function unreadOf(receipts: SessionAttention | undefined, marks: ReadMarks | und
   return [...local, known?.seq === marks.resultSeq ? known.outcome : 'unknown']
 }
 
-/** Sesiones a mirar: las del runtime (Normal y Boards) y las que tienen recibos pendientes. */
+/**
+ * The conversations to look at: the ones of the runtime (Normal and Boards),
+ * the ones with something unread, and the ones with a question waiting among
+ * those whose questions are followed (`asking`): asked before this window
+ * listened, the question may be all there is of that conversation here.
+ */
 export function pendingBySession(
   runtime: Pick<TurnTimelineState, 'timelines' | 'approvals'>,
   attention: Record<string, SessionAttention>,
   questions: (sessionId: string) => number,
   marks: Record<string, ReadMarks> = {},
   outcomes: Record<string, ResultOutcome> = {},
+  asking: Iterable<string> = [],
 ): SessionPending[] {
   const ids = new Set<string>()
   const working = new Set<string>()
@@ -144,6 +150,7 @@ export function pendingBySession(
   const approvals = new Set<string>()
   for (const item of runtime.approvals) if (item.status !== 'resolving' && item.session_id) approvals.add(item.session_id)
   for (const id of approvals) ids.add(id)
+  for (const id of asking) if (questions(id) > 0) ids.add(id)
   return [...ids].map((sessionId) => ({
     sessionId,
     needsYou: approvals.has(sessionId) || questions(sessionId) > 0,
@@ -249,9 +256,12 @@ export function useAttentionIndicators(
   const liveKey = options.liveSessionIds.join('|')
 
   useEffect(() => {
+    // Preguntas: solo de las sesiones vivas (cada suscripción consulta al Engine).
+    const live = new Set(liveKey ? liveKey.split('|') : [])
+    for (const timeline of Object.values(runtime.getState().timelines)) if (ACTIVE.has(timeline.status)) live.add(timeline.sessionId)
     const compute = () => {
       const marks = useSessionReads.getState().marks
-      const sessions = pendingBySession(runtime.getState(), useBoardAttentionStore.getState().sessions, (id) => getPendingQuestions(id).length, marks, useResultOutcomes.getState().bySession)
+      const sessions = pendingBySession(runtime.getState(), useBoardAttentionStore.getState().sessions, (id) => getPendingQuestions(id).length, marks, useResultOutcomes.getState().bySession, live)
         .map((session) => ({ ...session, profileId: profileFor.current?.(session.sessionId) ?? null }))
       for (const session of sessions) if (session.unread.includes('unknown')) askResultOutcome(session.sessionId, marks[session.sessionId].resultSeq)
       const next = summarizeAttention(sessions)
@@ -269,9 +279,6 @@ export function useAttentionIndicators(
       ))
     }
     compute()
-    // Preguntas: solo de las sesiones vivas (cada suscripción consulta al Engine).
-    const live = new Set(liveKey ? liveKey.split('|') : [])
-    for (const timeline of Object.values(runtime.getState().timelines)) if (ACTIVE.has(timeline.status)) live.add(timeline.sessionId)
     const stops = [runtime.subscribe(compute), useBoardAttentionStore.subscribe(compute), useSessionReads.subscribe(compute), useResultOutcomes.subscribe(compute), ...[...live].map((id) => subscribePendingQuestions(id, compute))]
     return () => { for (const stop of stops) stop() }
     // `profileKey`: cambia cuando llegan las sesiones y se sabe su perfil.

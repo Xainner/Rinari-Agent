@@ -81,7 +81,8 @@ export interface NativeNotification {
  * «Notificaciones del sistema» off none goes out. The bell and the badges do
  * not pass through here and keep working.
  *
- * `false` si no se mostró: apagadas, sin soporte, o deduplicada por el host.
+ * `true` solo si el sistema dijo que la mostró: pedida no es mostrada, y lo
+ * que avisa tiene que quedar también en la app.
  */
 export async function sendSystemNotification(notification: NativeNotification): Promise<boolean> {
   const prefs = notificationPrefs()

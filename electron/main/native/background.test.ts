@@ -16,13 +16,16 @@ afterEach(() => {
 })
 
 describe('segundo plano', () => {
-  it('keeps running in the tray by default and says so only the first time', () => {
+  it('keeps running in the tray by default and says so until the system showed it once', async () => {
     const path = settingsPath()
     const background = createBackground({ settingsPath: path, loginItems: null })
     expect(background.onCloseRequested()).toEqual({ action: 'hide', notice: true })
-    // It was not said (there was no icon, or no notice): the next close says it.
+    // It was not said (there was no icon): the next close says it.
     expect(background.onCloseRequested()).toEqual({ action: 'hide', notice: true })
-    background.trayNoticeSeen()
+    // It was asked for, and the system did not confirm it: the next close says it too.
+    await background.sayTrayNotice(async () => false)
+    expect(background.onCloseRequested()).toEqual({ action: 'hide', notice: true })
+    await background.sayTrayNotice(async () => true)
     expect(background.onCloseRequested()).toEqual({ action: 'hide', notice: false })
     // El aviso ya mostrado sobrevive a un reinicio.
     expect(createBackground({ settingsPath: path, loginItems: null }).onCloseRequested().notice).toBe(false)

@@ -22,6 +22,8 @@ export const DEDUPE_WINDOW_MS = 10_000
  */
 export const LIVE_LIMIT = 20
 export const REPLY_MAX = 4_000
+/** What the system gets to say whether it put a notice up. Past it, nobody knows. */
+export const SHOWN_WAIT_MS = 5_000
 
 export type NotificationActionId = 'open' | 'review-plan' | 'send-reply'
 
@@ -94,8 +96,12 @@ export function createNotifications(deps: NotificationsDeps) {
       enabled = next
     },
 
-    /** `false` si no se mostró: apagadas, sin soporte o por dedupe. Nunca miente. */
-    send(notification: SystemNotification): boolean {
+    /**
+     * `true` only when the system says it put the notice up. Off, without
+     * support, repeated, failed or without a word from the system in time, it
+     * is `false`: asked for is not shown, and nobody may count it as told.
+     */
+    async send(notification: SystemNotification): Promise<boolean> {
       if (!enabled || !Notification.isSupported()) return false
 
       const key = keyOf(notification)
@@ -138,8 +144,22 @@ export function createNotifications(deps: NotificationsDeps) {
       })
       native.on('close', done)
       keep(native)
-      native.show()
-      return true
+      return new Promise<boolean>((resolve) => {
+        const unknown = setTimeout(() => resolve(false), SHOWN_WAIT_MS)
+        const say = (shown: boolean) => {
+          clearTimeout(unknown)
+          resolve(shown)
+        }
+        native.on('show', () => say(true))
+        native.on('failed', (_event, error) => {
+          done()
+          // Nobody saw it, so the same notice is not a repeated one.
+          if (recent.get(key) === now) recent.delete(key)
+          console.warn('[rinari] the system could not show a notice:', error)
+          say(false)
+        })
+        native.show()
+      })
     },
   }
 }

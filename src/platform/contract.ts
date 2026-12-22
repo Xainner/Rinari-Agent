@@ -440,7 +440,10 @@ export interface DesktopBridge {
      * como no disponible, nunca como éxito simulado (documento 02 §7).
      */
     support(): Promise<NotificationSupport>
-    /** `false` si no se mostró: apagadas, sin soporte o por deduplicación. */
+    /**
+     * `true` solo si el sistema dijo que la mostró. Apagadas, sin soporte,
+     * repetida, fallida o sin respuesta del sistema: `false`.
+     */
     send(notification: SystemNotification): Promise<boolean>
     /** The owner's switch for system notices. The host's own ones follow it too. */
     setEnabled(enabled: boolean): Promise<void>

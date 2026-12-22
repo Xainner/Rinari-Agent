@@ -840,7 +840,7 @@ export const en: Record<I18nKey, string> = {
   'settings.general.sidebar': 'Sidebar',
   'settings.general.background': 'Background',
   'settings.general.backgroundMode': 'Keep running in the tray when closed',
-  'settings.general.backgroundModeDesc': 'Closing the window leaves Rinari in the system tray: turns and processes keep going. To quit, use "Quit" in its icon menu.',
+  'settings.general.backgroundModeDesc': 'Closing the window leaves Rinari in the system tray: turns, processes and scheduled tasks keep going. To quit, use "Quit" in its icon menu; while Rinari is closed, the tasks of this computer do not run.',
   'indicators.pendingOne': '{count} chat pending',
   'indicators.pendingMany': '{count} chats pending',
   'indicators.working': '{count} working',

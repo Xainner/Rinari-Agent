@@ -6,6 +6,8 @@ const shown: Array<{ title: string; body: string }> = []
 const clicks: Array<() => void> = []
 const created: Array<{ options: Record<string, unknown>; handlers: Record<string, (details?: unknown) => void> }> = []
 let supported = true
+/** What the system says of a notice it is asked to show. */
+let system: 'shows' | 'fails' | 'says nothing' = 'shows'
 
 vi.mock('electron', () => ({
   Notification: Object.assign(
@@ -19,13 +21,16 @@ vi.mock('electron', () => ({
         this.handlers[event] = handler
         if (event === 'click') clicks.push(handler as () => void)
       }
-      show() {}
+      show() {
+        if (system === 'shows') this.handlers.show?.()
+        if (system === 'fails') (this.handlers.failed as (event: unknown, error: string) => void)?.({}, 'the platform refused it')
+      }
     },
     { isSupported: () => supported },
   ),
 }))
 
-const { createNotifications, DEDUPE_WINDOW_MS } = await import('./notifications')
+const { createNotifications, DEDUPE_WINDOW_MS, SHOWN_WAIT_MS } = await import('./notifications')
 
 let activated: Array<{ sessionId?: string; turnId?: string; action?: string }>
 let replies: Array<{ target: { sessionId?: string; turnId?: string }; text: string }>
@@ -47,6 +52,7 @@ beforeEach(() => {
   replies = []
   focused = 0
   supported = true
+  system = 'shows'
   vi.useFakeTimers()
 })
 
@@ -55,61 +61,94 @@ afterEach(() => {
 })
 
 describe('disponibilidad', () => {
-  it('sin soporte del sistema lo dice, y no muestra nada', () => {
+  it('sin soporte del sistema lo dice, y no muestra nada', async () => {
     // Un permiso ausente se reporta ausente, no como éxito simulado.
     supported = false
     const notifications = service()
     expect(notifications.support()).toEqual({ canSend: false, canActivateTarget: false })
-    expect(notifications.send({ title: 'a', body: 'b' })).toBe(false)
+    expect(await notifications.send({ title: 'a', body: 'b' })).toBe(false)
     expect(shown).toEqual([])
   })
 
-  it('con soporte, notifica y lo confirma', () => {
+  it('con soporte, notifica y lo confirma', async () => {
     const notifications = service()
     expect(notifications.support()).toEqual({ canSend: true, canActivateTarget: true })
-    expect(notifications.send({ title: 'Turno terminado', body: 'demo' })).toBe(true)
+    expect(await notifications.send({ title: 'Turno terminado', body: 'demo' })).toBe(true)
     expect(shown).toEqual([{ title: 'Turno terminado', body: 'demo' }])
   })
 })
 
+describe('asked for is not shown', () => {
+  const notice = { title: 'Turno terminado', body: 'demo' }
+
+  it('one the system refuses was not shown, and the same notice can go out again at once', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const notifications = service()
+    system = 'fails'
+    expect(await notifications.send(notice)).toBe(false)
+    expect(warn).toHaveBeenCalledWith(expect.any(String), 'the platform refused it')
+    system = 'shows'
+    expect(await notifications.send(notice)).toBe(true)
+    // This one is on screen: repeating it is what the window is for.
+    expect(await notifications.send(notice)).toBe(false)
+    expect(shown).toHaveLength(2)
+    warn.mockRestore()
+  })
+
+  it('without a word from the system nobody knows, so it does not count as shown', async () => {
+    const notifications = service()
+    system = 'says nothing'
+    const answer = vi.fn()
+    void notifications.send(notice).then(answer)
+    await vi.advanceTimersByTimeAsync(SHOWN_WAIT_MS - 1)
+    expect(answer).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(answer).toHaveBeenCalledWith(false)
+    // It may be on screen all the same: it is not tried again on its own, and its click still works.
+    expect(await notifications.send(notice)).toBe(false)
+    clicks[0]()
+    expect(focused).toBe(1)
+  })
+})
+
 describe('the owner’s switch', () => {
-  it('off, nothing goes out, not even what main says by itself; on again, it does', () => {
+  it('off, nothing goes out, not even what main says by itself; on again, it does', async () => {
     const notifications = service()
     const notice = { title: 'Rinari is still in the tray', body: 'demo' }
     notifications.setEnabled(false)
-    expect(notifications.send(notice)).toBe(false)
+    expect(await notifications.send(notice)).toBe(false)
     expect(shown).toEqual([])
     // It was not taken as given: with the switch on it goes out at once.
     notifications.setEnabled(true)
-    expect(notifications.send(notice)).toBe(true)
+    expect(await notifications.send(notice)).toBe(true)
     expect(shown).toHaveLength(1)
   })
 })
 
 describe('deduplicación', () => {
-  it('el mismo aviso repetido no sale dos veces', () => {
+  it('el mismo aviso repetido no sale dos veces', async () => {
     const notifications = service()
     const aviso = { title: 'Turno terminado', body: 'demo', target: { sessionId: 'ses_a' } }
-    expect(notifications.send(aviso)).toBe(true)
-    expect(notifications.send(aviso)).toBe(false)
+    expect(await notifications.send(aviso)).toBe(true)
+    expect(await notifications.send(aviso)).toBe(false)
     expect(shown).toHaveLength(1)
   })
 
-  it('un destino distinto no es el mismo aviso', () => {
+  it('un destino distinto no es el mismo aviso', async () => {
     const notifications = service()
-    notifications.send({ title: 'Turno terminado', body: 'demo', target: { sessionId: 'ses_a' } })
-    expect(notifications.send({ title: 'Turno terminado', body: 'demo', target: { sessionId: 'ses_b' } })).toBe(
+    await notifications.send({ title: 'Turno terminado', body: 'demo', target: { sessionId: 'ses_a' } })
+    expect(await notifications.send({ title: 'Turno terminado', body: 'demo', target: { sessionId: 'ses_b' } })).toBe(
       true,
     )
     expect(shown).toHaveLength(2)
   })
 
-  it('pasada la ventana vuelve a mostrarse', () => {
+  it('pasada la ventana vuelve a mostrarse', async () => {
     const notifications = service()
     const aviso = { title: 'Turno terminado', body: 'demo' }
-    notifications.send(aviso)
+    await notifications.send(aviso)
     vi.advanceTimersByTime(DEDUPE_WINDOW_MS + 1)
-    expect(notifications.send(aviso)).toBe(true)
+    expect(await notifications.send(aviso)).toBe(true)
     expect(shown).toHaveLength(2)
   })
 })
@@ -187,11 +226,11 @@ describe('una respuesta que propuso Presencia (plan 0.4.6 §11.2)', () => {
     expect(replies).toEqual([{ target, text: 'Llego 7:15' }])
   })
 
-  it('dos propuestas con el mismo texto no se deduplican entre sí', () => {
+  it('dos propuestas con el mismo texto no se deduplican entre sí', async () => {
     const notifications = service()
     const aviso = { title: 'Respuesta para Ana', body: 'Sí', target: { sessionId: 'p', proposalId: 'rep_1' } }
-    expect(notifications.send(aviso)).toBe(true)
-    expect(notifications.send({ ...aviso, target: { sessionId: 'p', proposalId: 'rep_2' } })).toBe(true)
-    expect(notifications.send(aviso)).toBe(false)
+    expect(await notifications.send(aviso)).toBe(true)
+    expect(await notifications.send({ ...aviso, target: { sessionId: 'p', proposalId: 'rep_2' } })).toBe(true)
+    expect(await notifications.send(aviso)).toBe(false)
   })
 })

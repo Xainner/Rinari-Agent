@@ -606,7 +606,8 @@ export interface ScheduledToolSpec extends ScheduledToolCall {
 
 export interface ScheduledTaskInput {
   name: string
-  kind: 'agent' | 'reminder' | 'command' | 'tool'
+  /** `flow`: starts a flow of a team (Rinari Agency). */
+  kind: 'agent' | 'reminder' | 'command' | 'tool' | 'flow'
   schedule: ScheduleSpec
   prompt: string
   command?: ScheduledCommand | null
@@ -2305,9 +2306,11 @@ export const engineApi = {
       budget: patch.budget ?? null,
       errand_mode: patch.errand_mode ?? null,
     }),
-  scheduleList: () => platform().command<{ tasks: ScheduledTask[]; now: number }>('schedule_list'),
-  scheduleGet: (taskId: string) =>
-    platform().command<{ task: ScheduledTask; runs: ScheduledRun[] }>('schedule_get', { task_id: taskId }),
+  /** Without `engine`, the tasks of the environment in use. */
+  scheduleList: (engine?: string) =>
+    platform().command<{ tasks: ScheduledTask[]; now: number }>('schedule_list', {}, engine ? { engine } : undefined),
+  scheduleGet: (taskId: string, engine?: string) =>
+    platform().command<{ task: ScheduledTask; runs: ScheduledRun[] }>('schedule_get', { task_id: taskId }, engine ? { engine } : undefined),
   scheduleCreate: (task: ScheduledTaskInput) =>
     platform().command<{ task: ScheduledTask }>('schedule_create', { task: task as unknown as Record<string, unknown> }),
   scheduleUpdate: (taskId: string, patch: Partial<ScheduledTaskInput>) =>

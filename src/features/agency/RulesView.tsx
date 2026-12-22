@@ -357,7 +357,8 @@ export default function RulesView({ sessionId }: RulesViewProps) {
               <p className="field-hint">
                 {t('agency.rules.lastRun', {
                   status: t(`schedules.status.${rule.last_run.status}` as I18nKey),
-                  when: formatWhen(rule.last_run.started_at, locale),
+                  // One that never started (it was late) has the time it was for.
+                  when: formatWhen(rule.last_run.started_at ?? rule.last_run.scheduled_for, locale),
                 })}
                 {rule.last_run.reason ? ` · ${reasonText(rule.last_run.reason, t)}` : ''}
               </p>

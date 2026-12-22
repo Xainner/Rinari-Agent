@@ -8,6 +8,7 @@ import { requestSound } from '../../services/notificationSounds'
 import { plainExcerpt } from '../../services/notificationText'
 import { useNotificationCenter, type CenterNotification } from '../../stores/notificationCenter'
 import { useUIStore } from '../../stores/ui'
+import { collectMissedRuns, wasMissed, type MissedRun } from './missedRuns'
 import { reasonText, summaryText } from './runReason'
 import { RUN_STATUS_KEYS, SCHEDULES_CHANGED_EVENT, describeSchedule, formatWhen, useScheduleForm } from './scheduleModel'
 import { scheduleProfileOf, type ScheduleOwnerHint } from './scheduleProfile'
@@ -42,7 +43,10 @@ const TONE: Partial<Record<ScheduledRunStatus, CenterNotification['tone']>> = {
  * - una ejecución que necesita al dueño avisa siempre, también por el sistema;
  * - un recordatorio es una notificación del sistema: es su razón de ser;
  * - el resultado de un turno programado avisa por el sistema si la ventana
- *   no está a la vista (la app puede estar en la bandeja).
+ *   no está a la vista (la app puede estar en la bandeja);
+ * - a run whose time went by with Rinari not running is a problem too: it is
+ *   told with the time it was for. The other skipped ones (nothing new, the
+ *   one before still going) stay in the history.
  *
  * Pulsar una notificación del sistema abre la conversación de esa ejecución.
  * Cada entrada de la campana lleva el perfil de su tarea (el de su
@@ -104,6 +108,28 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
       if (sessionId) notified.current.add(sessionId)
       void sendSystemNotification({ title, body, target: sessionId ? { sessionId } : undefined })
     }
+
+    const tellMissed = (runs: MissedRun[]) => {
+      const { t: tr, lang: language, goSchedules: go } = latest.current
+      const locale = language === 'es' ? 'es' : 'en'
+      const notices = runs.map(({ run, task }) => {
+        const title = tr('schedules.runFinished', { name: task.name, status: tr(RUN_STATUS_KEYS.skipped) })
+        const body = run.scheduled_for
+          ? tr('schedules.missedAt', { when: formatWhen(run.scheduled_for, locale, task.schedule) })
+          : reasonText('missed', tr)
+        record({ sessionId: task.session_id ?? undefined, taskId: task.id, task: task.schedule ? task : null }, { id: `run:${run.id}`, title, body, tone: 'warning', target: { kind: 'schedules' } })
+        return { title, body, task }
+      })
+      const loud = notices.filter(({ task }) => runNotifies(task.notify, true))
+      if (loud.length === 0) return
+      const names = loud.slice(0, 3).map(({ task }) => task.name).join(', ') + (loud.length > 3 ? ` (+${loud.length - 3})` : '')
+      const [title, body] = loud.length === 1 ? [loud[0].title, loud[0].body] : [tr('schedules.missedMany', { n: loud.length }), names]
+      const id = loud.length === 1 && loud[0].task.id ? `schedule-run:${loud[0].task.id}` : 'schedule-missed'
+      toast.warning(title, { id, description: body, duration: 12_000, action: { label: tr('schedules.view'), onClick: go } })
+      if (windowAway()) notify(title, body)
+    }
+    const missed = collectMissedRuns(tellMissed)
+    keep(missed.stop)
 
     void onEngineEvent((event) => {
       const { t: tr, lang: language, goSchedules: go, openProposal: propose, onOpenSession: open } = latest.current
@@ -218,7 +244,13 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
       // Si esa vuelta pidió algo antes, su «te necesita» ya no espera.
       if (payload.quiet === true) return settle(runEntry)
       const status = String(payload.status ?? '') as ScheduledRunStatus
-      if (status === 'skipped') return settle(runEntry)
+      if (status === 'skipped') {
+        settle(runEntry)
+        if (wasMissed({ status, reason: String(payload.reason ?? '') })) {
+          void missed.heard(String(payload.run_id), { id: taskId ?? undefined, name, notify: notifyLevel }, event.engine)
+        }
+        return
+      }
       if (payload.kind === 'reminder') {
         const text = plainExcerpt(String(payload.summary ?? ''), 600)
         if (runNotifies(notifyLevel, false)) {
@@ -248,6 +280,7 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
       shownFor.delete(runEntry)
       record(runHint, { id: runEntry, title, body: detail, tone: TONE[status] ?? 'info', target: runTarget })
     }).then(keep)
+    void missed.read().catch(() => undefined)
 
     void onNotificationActivated((target) => {
       if (target.sessionId && notified.current.has(target.sessionId)) latest.current.onOpenSession(target.sessionId)

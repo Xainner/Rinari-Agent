@@ -39,6 +39,7 @@ vi.mock('../engine/EngineContext', () => ({
 }))
 
 import RulesView, { AGENCY_OPEN_RUN_EVENT } from './RulesView'
+import { formatWhen } from '../schedules/scheduleModel'
 import { useAgencyStore } from '../../stores/agency'
 import { AgencyDataContext } from './AgencyData'
 import type { AgencyTeam } from './types'
@@ -200,6 +201,13 @@ it('why a rule had nothing to do is told in the owner’s language', async () =>
   expect(await screen.findByText(/· La carpeta no tenía cambios\.$/)).toBeTruthy()
   await userEvent.click(await screen.findByTestId('agency-rule-history'))
   expect((await screen.findByTestId('agency-rule-runs')).textContent).toContain('No se cumplió su condición.')
+})
+
+it('a last run skipped for being late says the time it was for', async () => {
+  const at = 1_760_000_000
+  tasks.push(stored({ last_run: { id: 'run_4', task_id: 'sch_1', status: 'skipped', trigger: 'schedule', scheduled_for: at, started_at: null, finished_at: at + 50_000, session_id: null, turn_id: null, summary: null, reason: 'missed' } }))
+  render(<I18nProvider lang="es"><RulesView sessionId="ses_1" /></I18nProvider>)
+  expect((await screen.findByText(/^Última: Omitida/)).textContent).toContain(formatWhen(at, 'es'))
 })
 
 it('a new rule with something missing says what and creates nothing', async () => {

@@ -45,7 +45,8 @@ import { useUIStore } from '../../stores/ui'
 import ScheduleForm from './ScheduleForm'
 import ScheduleNotifier from './ScheduleNotifier'
 import SchedulesView from './SchedulesView'
-import { describeSchedule, draftProblem, emptyDraft, runTone, useScheduleForm } from './scheduleModel'
+import { resetMissedRunsForTests } from './missedRuns'
+import { describeSchedule, draftProblem, emptyDraft, formatWhen, runTone, useScheduleForm } from './scheduleModel'
 import { resetNotificationCenterForTests, useNotificationCenter } from '../../stores/notificationCenter'
 import { translate } from '../../i18n'
 
@@ -86,6 +87,7 @@ beforeEach(() => {
   sent.notifications.length = 0
   useScheduleForm.setState({ open: null })
   resetNotificationCenterForTests()
+  resetMissedRunsForTests()
   vi.mocked(engineApi.scheduleList).mockResolvedValue({ tasks: [task()], now: 0 })
   vi.mocked(engineApi.scheduleGet).mockResolvedValue({ task: task(), runs: [run(), run({ id: 'run_0', status: 'skipped', reason: 'missed', session_id: null, summary: null })] })
 })
@@ -131,6 +133,65 @@ it('lists tasks with their history and opens the conversation of a run', async (
   await waitFor(() => expect(engineApi.scheduleRunNow).toHaveBeenCalledWith('sch_1'))
   fireEvent.click(screen.getByRole('switch', { name: 'Activar Resumen diario' }))
   await waitFor(() => expect(engineApi.scheduleUpdate).toHaveBeenCalledWith('sch_1', { enabled: false }))
+})
+
+it('a history that cannot be read says so and is tried again; what was read stays', async () => {
+  vi.mocked(engineApi.scheduleGet).mockRejectedValueOnce(new Error('timeout'))
+  wrap(<SchedulesView onOpenSession={() => {}} />)
+  expect((await screen.findByRole('alert')).textContent).toContain('No se pudo leer su historial.')
+  // Unknown is not «never»: it says nothing about whether it ran.
+  expect(screen.queryByText('Todavía no se ha ejecutado.')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }))
+  expect(await screen.findByText('Todo en orden.')).toBeTruthy()
+  expect(screen.queryByRole('alert')).toBeNull()
+
+  // It ran again, and this time the read fails: the runs it had are still there.
+  vi.mocked(engineApi.scheduleGet).mockRejectedValueOnce(new Error('timeout'))
+  vi.mocked(engineApi.scheduleList).mockResolvedValue({ tasks: [task({ last_run: run({ id: 'run_2' }) })], now: 0 })
+  act(() => emit({ type: 'event', event: 'schedule.run.completed', payload: { task_id: 'sch_1', run_id: 'run_2' } }))
+  expect((await screen.findByRole('alert')).textContent).toContain('No se pudo leer su historial.')
+  expect(screen.getByText('Todo en orden.')).toBeTruthy()
+})
+
+it('an answer only shows under the task that asked for it, however late it comes', async () => {
+  const other = task({ id: 'sch_2', name: 'Copia nocturna' })
+  vi.mocked(engineApi.scheduleList).mockResolvedValue({ tasks: [task(), other], now: 0 })
+  const answers: Record<string, (runs: ScheduledRun[]) => void> = {}
+  vi.mocked(engineApi.scheduleGet).mockImplementation((id) => new Promise((resolve) => {
+    answers[id] = (runs) => resolve({ task: task({ id }), runs })
+  }))
+  wrap(<SchedulesView onOpenSession={() => {}} />)
+  await waitFor(() => expect(answers.sch_1).toBeTypeOf('function'))
+  // Not read yet is not «it has not run».
+  expect(screen.getByText('Cargando su historial…')).toBeTruthy()
+  expect(screen.queryByText('Todavía no se ha ejecutado.')).toBeNull()
+
+  fireEvent.click(screen.getByRole('button', { name: /^Copia nocturna/ }))
+  await waitFor(() => expect(answers.sch_2).toBeTypeOf('function'))
+  await act(async () => answers.sch_2([run({ id: 'run_b', task_id: 'sch_2', summary: 'Copia hecha.' })]))
+  expect(screen.getByText('Copia hecha.')).toBeTruthy()
+  await act(async () => answers.sch_1([run({ summary: 'Resumen de ayer.' })]))
+  expect(screen.queryByText('Resumen de ayer.')).toBeNull()
+  expect(screen.getByText('Copia hecha.')).toBeTruthy()
+
+  // Back to the first one: the other's history is not shown while its own arrives.
+  fireEvent.click(screen.getByRole('button', { name: /^Resumen diario/ }))
+  expect(screen.queryByText('Copia hecha.')).toBeNull()
+})
+
+it.each([
+  ['agent', 'Tarea de Rinari'],
+  ['reminder', 'Recordatorio'],
+  ['command', 'Comando'],
+  ['tool', 'Conector'],
+  ['flow', 'Flujo'],
+  // One this version does not know: a task, never a reminder.
+  ['something_new', 'Tarea programada'],
+])('a task of kind %s is called «%s»', async (kind, name) => {
+  vi.mocked(engineApi.scheduleList).mockResolvedValue({ tasks: [task({ kind: kind as ScheduledTask['kind'] })], now: 0 })
+  wrap(<SchedulesView onOpenSession={() => {}} />)
+  const label = await screen.findByText('Tipo')
+  expect(label.nextElementSibling?.textContent).toBe(name)
 })
 
 it('asks before deleting a task', async () => {
@@ -212,6 +273,63 @@ it('turns engine events into a proposal card, a needs-you alert and a reminder',
   const count = sent.notifications.length
   act(() => emit({ type: 'event', event: 'schedule.run.completed', payload: { name: 'Agua', kind: 'reminder', status: 'skipped' } }))
   expect(sent.notifications).toHaveLength(count)
+})
+
+/** A run the Engine skipped as late, recorded just now. */
+const late = (overrides: Partial<ScheduledRun> = {}) => run({ status: 'skipped', reason: 'missed', session_id: null, summary: null, started_at: null, finished_at: Date.now() / 1000, ...overrides })
+const missedAt = (at: number) => `Rinari no estaba en marcha a su hora: ${formatWhen(at, 'es')}.`
+
+it('a run whose time went by with Rinari closed is told as a problem, with the time it was for', async () => {
+  vi.mocked(engineApi.scheduleGet).mockResolvedValue({ task: task(), runs: [late({ id: 'run_late', scheduled_for: 1_789_900_000 })] })
+  wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+  await waitFor(() => expect(emit).toBeTypeOf('function'))
+  act(() => emit({ type: 'event', engine: 'srv', event: 'schedule.run.completed', payload: { task_id: 'sch_1', run_id: 'run_late', name: 'Resumen diario', kind: 'agent', status: 'skipped', reason: 'missed' } }))
+  await waitFor(() => expect(toasts.calls.at(-1)).toMatchObject({ kind: 'warning', title: 'Resumen diario: Omitida', options: { description: missedAt(1_789_900_000) } }), { timeout: 3000 })
+  // Its run is asked where it lives.
+  expect(engineApi.scheduleGet).toHaveBeenCalledWith('sch_1', 'srv')
+  expect(sent.notifications).toEqual([{ title: 'Resumen diario: Omitida', body: missedAt(1_789_900_000), target: undefined }])
+  await waitFor(() => expect(useNotificationCenter.getState().items).toMatchObject([{ id: 'run:run_late', tone: 'warning', body: missedAt(1_789_900_000), target: { kind: 'schedules' } }]))
+  act(() => toasts.calls.at(-1)?.options?.action?.onClick())
+  expect(useUIStore.getState().view).toBe('schedules')
+})
+
+it('a missed run follows the notices of its task, and the other skipped ones stay in the history', async () => {
+  vi.mocked(engineApi.scheduleGet).mockResolvedValue({ task: task({ notify: 'none' }), runs: [late({ id: 'run_quiet' })] })
+  wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+  await waitFor(() => expect(emit).toBeTypeOf('function'))
+  const skipped = (id: string, reason: string, notify: string) => act(() => emit({ type: 'event', event: 'schedule.run.completed', payload: { task_id: 'sch_1', run_id: id, name: 'Resumen diario', kind: 'agent', status: 'skipped', reason, notify } }))
+  skipped('run_nothing', 'nothing new', 'all')
+  skipped('run_busy', 'previous_run_active', 'all')
+  skipped('run_quiet', 'missed', 'none')
+  await waitFor(() => expect(useNotificationCenter.getState().items.map((item) => item.id)).toEqual(['run:run_quiet']), { timeout: 3000 })
+  expect(toasts.calls).toHaveLength(0)
+  expect(sent.notifications).toHaveLength(0)
+})
+
+it('the ones the Engine recorded as it started, before this window listened, are told once and together', async () => {
+  const missed = (id: string, name: string, overrides: Partial<ScheduledRun> = {}) => task({ id: `sch_${id}`, name, last_run: late({ id: `run_${id}`, ...overrides }) })
+  vi.mocked(engineApi.scheduleList).mockResolvedValue({
+    now: 0,
+    tasks: [
+      missed('a', 'Resumen'), missed('b', 'Copia'), missed('c', 'Informe'), missed('d', 'Limpieza'),
+      // Told by the window before this one, and one that did run.
+      missed('old', 'Antigua', { finished_at: performance.timeOrigin / 1000 - 3600 }),
+      task({ id: 'sch_ok', name: 'Al día', last_run: run({ id: 'run_ok' }) }),
+    ],
+  })
+  const view = wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+  await waitFor(() => expect(toasts.calls).toHaveLength(1), { timeout: 3000 })
+  expect(toasts.calls[0]).toMatchObject({ kind: 'warning', title: '4 tareas no corrieron a su hora', options: { description: 'Resumen, Copia, Informe (+1)' } })
+  expect(sent.notifications).toMatchObject([{ title: '4 tareas no corrieron a su hora' }])
+  // Each one has its own entry, with its own time.
+  await waitFor(() => expect(useNotificationCenter.getState().items.map((item) => item.id).sort()).toEqual(['run:run_a', 'run:run_b', 'run:run_c', 'run:run_d']))
+
+  // The event of one of them, or mounting again, does not repeat it.
+  act(() => emit({ type: 'event', event: 'schedule.run.completed', payload: { task_id: 'sch_a', run_id: 'run_a', name: 'Resumen', kind: 'agent', status: 'skipped', reason: 'missed' } }))
+  view.unmount()
+  wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+  await new Promise((resolve) => setTimeout(resolve, 700))
+  expect(toasts.calls).toHaveLength(1)
 })
 
 it('a task the owner asked for is created at once, with undo, and lands in the bell', async () => {

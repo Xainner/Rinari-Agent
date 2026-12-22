@@ -1,6 +1,6 @@
-import { Bell, Bot, CalendarClock, ExternalLink, Pencil, Play, Plus, SquareTerminal, Trash2 } from 'lucide-react'
+import { Bell, Bot, CalendarClock, ExternalLink, Pencil, Play, Plug, Plus, SquareTerminal, Trash2, Workflow, type LucideIcon } from 'lucide-react'
 import { NotifyMark } from './NotifyField'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
   AlertDialog,
@@ -13,7 +13,7 @@ import {
   AlertDialogTitle,
 } from '../../components/ui/alert-dialog'
 import { Switch } from '../../components/ui/switch'
-import { useI18n } from '../../i18n'
+import { useI18n, type I18nKey } from '../../i18n'
 import { cn } from '../../lib/utils'
 import { commandMessage, engineApi, onEngineEvent, type ScheduledRun, type ScheduledTask } from '../../services/engine'
 import { useEngineData } from '../engine/EngineContext'
@@ -34,6 +34,33 @@ const TONE_CLASS: Record<ReturnType<typeof runTone>, string> = {
   bad: 'border-[var(--danger)]/50 text-[var(--danger)]',
   live: 'border-[var(--accent)]/50 text-[var(--accent)]',
   muted: 'border-[var(--border)] text-[var(--text-subtle)]',
+}
+
+interface KindFace {
+  label: I18nKey
+  icon: LucideIcon
+}
+const KINDS: Record<ScheduledTask['kind'], KindFace> = {
+  agent: { label: 'schedules.kind.agent', icon: Bot },
+  reminder: { label: 'schedules.kind.reminder', icon: Bell },
+  command: { label: 'schedules.kind.command', icon: SquareTerminal },
+  tool: { label: 'schedules.kind.tool', icon: Plug },
+  flow: { label: 'schedules.kind.flow', icon: Workflow },
+}
+/** A kind this version does not know yet: a task all the same, never a reminder. */
+const OTHER_KIND: KindFace = { label: 'schedules.kind.other', icon: CalendarClock }
+const kindOf = (task: ScheduledTask): KindFace => KINDS[task.kind] ?? OTHER_KIND
+
+function KindIcon({ task }: { task: ScheduledTask }) {
+  const Icon = kindOf(task).icon
+  return <Icon size={13} aria-hidden="true" />
+}
+
+/** What was read of a task's history. `runs` is null until it answers; `failed`, the last try. */
+interface History {
+  taskId: string
+  runs: ScheduledRun[] | null
+  failed: boolean
 }
 
 function StatusBadge({ run }: { run: ScheduledRun }) {
@@ -60,10 +87,12 @@ export default function SchedulesView({ onOpenSession }: { onOpenSession: (sessi
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [runs, setRuns] = useState<ScheduledRun[]>([])
+  const [read, setRead] = useState<History | null>(null)
   const [busy, setBusy] = useState(false)
   const [deleting, setDeleting] = useState<ScheduledTask | null>(null)
   const selected = tasks.find((task) => task.id === selectedId) ?? tasks[0] ?? null
+  // Another task's history is never shown under this one's name.
+  const history = read && read.taskId === selected?.id ? read : null
 
   const reload = useCallback(async () => {
     try {
@@ -77,12 +106,14 @@ export default function SchedulesView({ onOpenSession }: { onOpenSession: (sessi
     }
   }, [])
 
+  // Only the last question counts: a slow answer to an earlier one is dropped.
+  const asked = useRef(0)
   const loadRuns = useCallback(async (taskId: string) => {
-    try {
-      setRuns((await engineApi.scheduleGet(taskId)).runs)
-    } catch {
-      setRuns([])
-    }
+    const question = (asked.current += 1)
+    const runs = await engineApi.scheduleGet(taskId).then((result) => result.runs, () => null)
+    if (asked.current !== question) return
+    // What was already read stays while it cannot be read again.
+    setRead((last) => ({ taskId, runs: runs ?? (last?.taskId === taskId ? last.runs : null), failed: runs === null }))
   }, [])
 
   useEffect(() => {
@@ -107,7 +138,6 @@ export default function SchedulesView({ onOpenSession }: { onOpenSession: (sessi
   const selectedKey = selected ? `${selected.id}:${selected.last_run?.id ?? ''}:${selected.last_run?.status ?? ''}` : ''
   useEffect(() => {
     if (selected) void loadRuns(selected.id)
-    else setRuns([])
     // La clave cambia con la última ejecución: el historial se refresca solo.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedKey, loadRuns])
@@ -163,7 +193,7 @@ export default function SchedulesView({ onOpenSession }: { onOpenSession: (sessi
                 >
                   <button type="button" onClick={() => setSelectedId(task.id)} className="min-w-0 flex-1 text-left">
                     <span className="flex items-center gap-1.5 text-sm font-medium text-[var(--text)]">
-                      {task.kind === 'reminder' ? <Bell size={13} aria-hidden="true" /> : task.kind === 'command' ? <SquareTerminal size={13} aria-hidden="true" /> : <Bot size={13} aria-hidden="true" />}
+                      <KindIcon task={task} />
                       <span className="truncate">{task.name}</span>
                       <NotifyMark notify={task.notify} />
                     </span>
@@ -212,7 +242,7 @@ export default function SchedulesView({ onOpenSession }: { onOpenSession: (sessi
                 <dt className="text-[var(--text-subtle)]">{t('schedules.nextLabel')}</dt>
                 <dd className="text-[var(--text)]">{selected.enabled ? formatWhen(selected.next_run_at, locale, selected.schedule) : t('schedules.paused')}</dd>
                 <dt className="text-[var(--text-subtle)]">{t('schedules.form.kind')}</dt>
-                <dd className="text-[var(--text)]">{t(selected.kind === 'agent' ? 'schedules.kind.agent' : selected.kind === 'command' ? 'schedules.kind.command' : 'schedules.kind.reminder')}</dd>
+                <dd className="text-[var(--text)]">{t(kindOf(selected).label)}</dd>
                 {selected.kind === 'command' && selected.command && (
                   <>
                     <dt className="text-[var(--text-subtle)]">{t('schedules.form.cwd')}</dt>
@@ -254,11 +284,19 @@ export default function SchedulesView({ onOpenSession }: { onOpenSession: (sessi
               )}
 
               <h3 className="mt-6 text-sm font-semibold text-[var(--text)]">{t('schedules.history')}</h3>
-              {runs.length === 0 ? (
+              {history?.failed && (
+                <p className="mt-2 text-sm text-[var(--text-muted)]" role="alert">
+                  {t('schedules.runsFailed')}{' '}
+                  <button type="button" className="btn btn-quiet btn-xs" onClick={() => void loadRuns(selected.id)}>{t('schedules.runsRetry')}</button>
+                </p>
+              )}
+              {!history?.runs ? (
+                !history?.failed && <p className="mt-2 text-sm text-[var(--text-subtle)]" aria-busy="true">{t('schedules.runsLoading')}</p>
+              ) : history.runs.length === 0 ? (
                 <p className="mt-2 text-sm text-[var(--text-subtle)]">{t('schedules.noRuns')}</p>
               ) : (
                 <ul className="mt-2 divide-y divide-[var(--border)]">
-                  {runs.map((run) => (
+                  {history.runs.map((run) => (
                     <li key={run.id} className="flex items-start gap-3 py-2.5 text-sm">
                       <span className="w-40 shrink-0 text-xs text-[var(--text-subtle)]">
                         {formatWhen(run.started_at ?? run.scheduled_for, locale, selected.schedule)}

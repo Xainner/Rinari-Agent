@@ -155,7 +155,7 @@ it('shows the spend of today and of 7 days, and the board in figures, on the tea
   await waitFor(() => expect(spent.textContent).toContain('Últimos 7 días'))
   expect(spent.textContent).toContain('9000')
   expect(spent.textContent).toContain('Image')
-  expect(screen.getByTestId('agency-team-board-counts').textContent).toContain('1 abiertos · 2 por revisar · 0 trabados')
+  expect(screen.getByTestId('agency-team-board-counts').textContent).toContain('1 abierto · 2 por revisar · 0 trabados')
 })
 
 it('words a flow in the office and folds what each step delivered', async () => {

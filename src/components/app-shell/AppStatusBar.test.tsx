@@ -55,7 +55,7 @@ it('shows pending attention and context without an execution counter', () => {
   expect(status).not.toContain('en ejecución')
   expect(status).toContain('1 pendiente de ti')
   expect(screen.getByText('Proyecto A')).toBeTruthy()
-  expect(screen.getByRole('button', { name: /Boards · 1 paneles/ }).getAttribute('aria-pressed')).toBe('true')
+  expect(screen.getByRole('button', { name: 'Boards · 1 panel requiere atención' }).getAttribute('aria-pressed')).toBe('true')
 })
 
 // M01 §3.4 — la barra superior es la única autoridad visible del sidebar, y

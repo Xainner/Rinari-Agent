@@ -38,7 +38,8 @@ it('shows limits, context, models, tools and warnings, and copies the report as 
   expect(card.textContent).toContain('4 en total')
   expect(card.textContent).toContain('4 veces')
   await waitFor(() => expect(card.textContent).toContain('42 %'))
-  await waitFor(() => expect(card.textContent).toContain('1 compactaciones'))
+  await waitFor(() => expect(card.textContent).toContain('1 compactación'))
+  expect(card.textContent).not.toContain('1 compactaciones')
   expect(card.textContent).not.toContain('Duración')
   await userEvent.click(screen.getByRole('button', { name: /Copiar/ }))
   expect(copied[0]).toContain('Sonnet: 3 calls')
@@ -72,7 +73,7 @@ it('a 0.4.0 snapshot paints its own limits of every provider, context and client
   expect(engineApi.contextStatus).not.toHaveBeenCalled()
   await userEvent.click(screen.getByRole('button', { name: /Copiar/ }))
   expect(copied[0]).toContain('Plan limits:\n  claude-sub: not reported (they show after the next one)\n  opencode · 5h: 64% used')
-  expect(copied[0]).toContain('Context:\n  30,000 of 200,000 tokens (15%)')
+  expect(copied[0]).toContain('Context:\n  30,000 of 200,000 tokens (15%) · 1 compaction\n')
 })
 
 it('each warning has its one-tap fix: compact, or see the models', async () => {

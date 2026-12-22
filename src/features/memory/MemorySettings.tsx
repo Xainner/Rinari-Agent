@@ -269,7 +269,7 @@ function RecordsSection({ onOpenSession }: { onOpenSession?: (id: string) => voi
   async function forgetSelected() {
     const confirmed = await ask({
       title: t('memory.forgetMany.title', { n: chosen.length }),
-      body: t('memory.forgetMany.body'),
+      body: t('memory.forgetMany.body', { n: chosen.length }),
       confirmLabel: t('memory.forget'),
       cancelLabel: t('memory.cancel'),
     })

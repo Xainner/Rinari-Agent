@@ -40,6 +40,8 @@ export const PANE_MIN_WIDTH = 480
 export const PANE_DEFAULT_WIDTH = 860
 export const PANE_MAX_WIDTH = 1600
 export const SOFT_LIMIT_DEFAULT = 6
+/** Draft panes closed with something written that are kept; past it the oldest goes. */
+export const CLOSED_DRAFTS_MAX = 30
 
 export interface BoardPane {
   paneId: string
@@ -108,8 +110,16 @@ export function paneDraftKey(paneId: string): string {
   return `draft:pane:${paneId}`
 }
 
-export function isDraftPane(pane: BoardPane): pane is BoardPane & { draft: PaneDraft } {
+type DraftBoardPane = BoardPane & { draft: PaneDraft }
+
+export function isDraftPane(pane: BoardPane): pane is DraftBoardPane {
   return Boolean(pane.draft) && pane.sessionId === ''
+}
+
+/** Whether a draft pane has something of the owner's: its text or a file. Both live in the composer, under its key. */
+function isWritten(pane: DraftBoardPane): boolean {
+  const { text, attachments } = useComposerStore.getState().getDraft(paneDraftKey(pane.paneId))
+  return text.trim() !== '' || attachments.length > 0
 }
 
 export interface BoardNotificationPrefs {
@@ -140,6 +150,8 @@ export interface PersistedBoard extends BoardSelection {
   selectionProfile: string | null
   /** The selection every other profile was left with. */
   selections: Record<string, BoardSelection>
+  /** Draft panes that were closed, the last one at the end: asking for one there brings it back. */
+  closedDrafts: DraftBoardPane[]
 }
 
 export type SessionResolution =
@@ -162,7 +174,10 @@ interface BoardState extends PersistedBoard {
   /** Última vez que no se pudo persistir (cuota/storage). */
   persistError: string | null
   addPane: (sessionId: string, options?: { focus?: boolean; afterPaneId?: string; atIndex?: number }) => BoardPane
-  /** Panel de una conversación nueva que aún no existe (se crea al enviar). */
+  /**
+   * Panel de una conversación nueva que aún no existe (se crea al enviar). The
+   * last one closed there with something written comes back instead, as it was.
+   */
   addDraftPane: (projectId: string | null, options?: { focus?: boolean; afterPaneId?: string }) => BoardPane
   updatePaneDraft: (paneId: string, patch: Partial<PaneDraft>) => void
   /** El borrador ya tiene sesión con su primer mensaje: el panel pasa a ella. */
@@ -170,7 +185,8 @@ interface BoardState extends PersistedBoard {
   removePane: (paneId: string) => void
   /**
    * Removes the named panes at once; the ones already gone do not count. Solo
-   * toca la composición visual: conserva sesiones, borradores y layouts laterales.
+   * toca la composición visual: conserva sesiones, borradores (`closedDrafts`) y
+   * layouts laterales.
    */
   removePanes: (paneIds: readonly string[]) => void
   movePane: (paneId: string, toIndex: number) => void
@@ -351,6 +367,7 @@ export function defaultBoard(): PersistedBoard {
     notifications: { ...DEFAULT_NOTIFICATIONS },
     selectionProfile: null,
     selections: {},
+    closedDrafts: [],
   }
 }
 
@@ -382,6 +399,9 @@ export function normalizeBoard(raw: unknown): PersistedBoard {
     if (version < 3) migrateLegacyPaneDock(item, pane.sessionId)
     panes.push(pane)
   }
+  const closedDrafts = (Array.isArray(input.closedDrafts) ? input.closedDrafts : [])
+    .map((item) => normalizePane(item, new Set()))
+    .filter((pane): pane is DraftBoardPane => pane !== null && isDraftPane(pane) && !seenPaneIds.has(pane.paneId))
   const selections = input.selections && typeof input.selections === 'object' ? input.selections : {}
   const notificationsInput = (input.notifications && typeof input.notifications === 'object' ? input.notifications : {}) as Partial<BoardNotificationPrefs>
   return {
@@ -391,6 +411,7 @@ export function normalizeBoard(raw: unknown): PersistedBoard {
     ...normalizeSelection(input, panes, version < 5),
     selectionProfile: text(input.selectionProfile) ?? null,
     selections: Object.fromEntries(Object.entries(selections).map(([profileId, selection]) => [profileId, normalizeSelection(selection, panes)])),
+    closedDrafts,
     fitToView: bool(input.fitToView, base.fitToView),
     softLimit: clamp(input.softLimit, 0, 100, SOFT_LIMIT_DEFAULT),
     notifications: {
@@ -418,6 +439,7 @@ export function serializeBoardLayout(state: PersistedBoard): PersistedBoard {
     notifications: { ...state.notifications },
     selectionProfile: state.selectionProfile,
     selections: Object.fromEntries(Object.entries(state.selections).map(([profileId, selection]) => [profileId, selectionOf(selection)])),
+    closedDrafts: state.closedDrafts.map((pane) => ({ ...pane })),
   }
 }
 
@@ -568,10 +590,14 @@ export const useBoardStore = create<BoardState>((set, get) => {
   },
 
   addDraftPane: (projectId, options = {}) => {
+    const closed = get().closedDrafts.filter((pane) => pane.draft.projectId === projectId && onScreen(pane) && isWritten(pane)).at(-1)
+    if (closed) {
+      set((state) => ({ closedDrafts: state.closedDrafts.filter((pane) => pane.paneId !== closed.paneId) }))
+      // Its project may have changed its permissions in the meantime.
+      return insertPane({ ...closed, collapsed: false, draft: followedDraft(closed.draft) }, options)
+    }
     // Volver a pedir un borrador vacío del mismo destino enfoca el que ya hay.
-    const empty = get().panes.find((pane) => isDraftPane(pane) && onScreen(pane) && pane.draft.projectId === projectId && !pane.draft.sessionId
-      && !useComposerStore.getState().getDraft(paneDraftKey(pane.paneId)).text.trim()
-      && useComposerStore.getState().getDraft(paneDraftKey(pane.paneId)).attachments.length === 0)
+    const empty = get().panes.find((pane) => isDraftPane(pane) && onScreen(pane) && pane.draft.projectId === projectId && !pane.draft.sessionId && !isWritten(pane))
     if (empty) {
       if (options.focus !== false) get().focusPane(empty.paneId)
       return empty
@@ -585,9 +611,11 @@ export const useBoardStore = create<BoardState>((set, get) => {
     return insertPane(pane, options)
   },
 
-  updatePaneDraft: (paneId, patch) => set((state) => ({
-    panes: state.panes.map((pane) => (pane.paneId === paneId && pane.draft ? { ...pane, draft: patchedDraft(pane.draft, patch) } : pane)),
-  })),
+  updatePaneDraft: (paneId, patch) => set((state) => {
+    const patched = <Pane extends BoardPane>(pane: Pane): Pane => (pane.paneId === paneId && pane.draft ? { ...pane, draft: patchedDraft(pane.draft, patch) } : pane)
+    // A first message that fails after its pane was closed: what comes back later knows its conversation.
+    return { panes: state.panes.map(patched), closedDrafts: state.closedDrafts.map(patched) }
+  }),
 
   materializePane: (paneId, sessionId) => {
     const state = get()
@@ -595,8 +623,8 @@ export const useBoardStore = create<BoardState>((set, get) => {
     if (!pane || !pane.draft) return
     const existing = state.panes.find((item) => item.sessionId === sessionId)
     if (existing) {
-      // La sesión ya tiene panel: el borrador sobra.
-      get().removePane(paneId)
+      // La sesión ya tiene panel: el borrador sobra. It was sent, so it is not one to bring back.
+      set(withoutPanes(state, new Set([paneId])))
       get().focusPane(existing.paneId)
       return
     }
@@ -613,11 +641,21 @@ export const useBoardStore = create<BoardState>((set, get) => {
 
   removePane: (paneId) => get().removePanes([paneId]),
 
-  removePanes: (paneIds) => set((state) => {
+  removePanes: (paneIds) => {
+    const state = get()
     const named = new Set(paneIds)
-    const gone = new Set(state.panes.filter((pane) => named.has(pane.paneId)).map((pane) => pane.paneId))
-    return gone.size === 0 ? state : withoutPanes(state, gone)
-  }),
+    const gone = state.panes.filter((pane) => named.has(pane.paneId))
+    if (gone.length === 0) return
+    // An empty one is kept too while it is the last: its first message may be on
+    // its way, and it comes back to the composer if it does not go out.
+    const closed = [...state.closedDrafts.filter(isWritten), ...gone.filter(isDraftPane)]
+    const kept = closed.slice(-CLOSED_DRAFTS_MAX)
+    for (const pane of closed.slice(0, closed.length - kept.length)) {
+      useComposerStore.getState().clearFor(paneDraftKey(pane.paneId))
+      useComposerStore.getState().clearAttachmentsFor(paneDraftKey(pane.paneId))
+    }
+    set({ ...withoutPanes(state, new Set(gone.map((pane) => pane.paneId))), closedDrafts: kept })
+  },
 
   movePane: (paneId, toIndex) => set((state) => {
     const from = state.panes.findIndex((pane) => pane.paneId === paneId)

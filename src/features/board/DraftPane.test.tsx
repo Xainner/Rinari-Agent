@@ -3,14 +3,14 @@
 // listo, ninguna sesión. El primer mensaje crea la sesión y el panel pasa a ella.
 import { installMockPlatform } from '../../test/mockPlatform'
 installMockPlatform()
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 vi.mock('../../services/desktop', () => ({
   desktopApi: { questions: vi.fn(async () => ({ questions: [] })), readFile: vi.fn(), answer: vi.fn() },
 }))
 
-import { defaultBoard, normalizeBoard, paneDraftKey, useBoardStore } from '../../stores/board'
+import { BOARD_STORAGE_KEY, CLOSED_DRAFTS_MAX, defaultBoard, flushBoardPersistence, normalizeBoard, paneDraftKey, useBoardStore } from '../../stores/board'
 import { useComposerStore } from '../../stores/composer'
 import { resetSessionDockForTests } from '../../stores/sessionDock'
 import { resetPendingQuestionsForTests } from '../questions/usePendingQuestions'
@@ -119,4 +119,93 @@ it('a board with an existing session keeps working beside a draft', async () => 
   expect(screen.getByRole('region', { name: 'Nueva conversación' })).toBeTruthy()
   await waitFor(() => expect(engine.ensureSessionReady).toHaveBeenCalledTimes(1))
   expect(engine.ensureSessionReady).toHaveBeenCalledWith('ses_a')
+})
+
+const file = { id: 'att_1', path: '/tmp/ventas.csv', name: 'ventas.csv', source: 'native' as const, status: 'ready' as const }
+const draftOf = (paneId: string) => useComposerStore.getState().getDraft(paneDraftKey(paneId))
+const reload = () => {
+  flushBoardPersistence()
+  useBoardStore.getState().hydrate(JSON.parse(window.localStorage.getItem(BOARD_STORAGE_KEY)!))
+}
+
+it.each([['a general draft', null], ['a draft of a project', 'proj_a']])('%s that was closed comes back as it was when one is added there again, and nothing is sent', async (_name, projectId) => {
+  const engine = engineFixture({ projects: [projectFixture('proj_a', 'Backend API'), projectFixture('proj_b', 'Web')], sessions: [] })
+  const pane = useBoardStore.getState().addDraftPane(projectId)
+  useBoardStore.getState().updatePaneDraft(pane.paneId, { mode: 'plan', permissionProfile: 'read-only' })
+  useComposerStore.getState().addAttachmentFor(paneDraftKey(pane.paneId), file)
+  const view = render(<BoardHarness engine={engine}><BoardView /></BoardHarness>)
+  fireEvent.change(screen.getByRole('textbox', { name: 'Mensaje' }), { target: { value: 'Compara las ventas' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Quitar del board' }))
+  expect(useBoardStore.getState().panes).toEqual([])
+  view.unmount()
+  reload()
+
+  // Another destination is another conversation.
+  const other = useBoardStore.getState().addDraftPane('proj_b')
+  expect(other.paneId).not.toBe(pane.paneId)
+  expect(draftOf(other.paneId).text).toBe('')
+
+  const back = useBoardStore.getState().addDraftPane(projectId)
+  expect(back).toMatchObject({ paneId: pane.paneId, collapsed: false, draft: { projectId, mode: 'plan', permissionProfile: 'read-only' } })
+  expect(useBoardStore.getState().focusedPaneId).toBe(pane.paneId)
+  render(<BoardHarness engine={engine}><BoardView /></BoardHarness>)
+  const region = document.querySelector<HTMLElement>(`[data-pane-id="${pane.paneId}"]`)!
+  expect((within(region).getByRole('textbox', { name: 'Mensaje' }) as HTMLTextAreaElement).value).toBe('Compara las ventas')
+  expect(within(region).getByText('ventas.csv')).toBeTruthy()
+  expect(engine.materializeDraft).not.toHaveBeenCalled()
+  expect(engine.sendTo).not.toHaveBeenCalled()
+  // It came back once: the next one there is a new conversation.
+  expect(useBoardStore.getState().addDraftPane(projectId).paneId).not.toBe(pane.paneId)
+})
+
+it('«Quitar todos» keeps what was written too, and the last one closed comes back first', () => {
+  const store = useBoardStore.getState()
+  const [first, second] = ['uno', 'dos'].map((text) => {
+    const pane = store.addDraftPane(null)
+    useComposerStore.getState().setTextFor(paneDraftKey(pane.paneId), text)
+    return pane.paneId
+  })
+  store.removePanes([first, second])
+  expect(store.addDraftPane(null).paneId).toBe(second)
+  expect(store.addDraftPane(null).paneId).toBe(first)
+})
+
+it('a first message that fails after its pane was closed is not lost, and its retry uses the same conversation', async () => {
+  let fail: (ok: boolean) => void = () => {}
+  const engine = engineFixture({ sessions: [], materializeDraft: vi.fn(async () => 'ses_new'), sendTo: vi.fn(() => new Promise<boolean>((resolve) => { fail = resolve })) })
+  const pane = useBoardStore.getState().addDraftPane(null)
+  render(<BoardHarness engine={engine}><BoardView /></BoardHarness>)
+  const box = screen.getByRole('textbox', { name: 'Mensaje' })
+  fireEvent.change(box, { target: { value: 'Hola' } })
+  fireEvent.keyDown(box, { key: 'Enter' })
+  await waitFor(() => expect(engine.sendTo).toHaveBeenCalled())
+  fireEvent.click(screen.getByRole('button', { name: 'Quitar del board' }))
+  expect(draftOf(pane.paneId).text).toBe('')
+  await act(async () => fail(false))
+  await waitFor(() => expect(draftOf(pane.paneId).text).toBe('Hola'))
+  expect(useBoardStore.getState().addDraftPane(null)).toMatchObject({ paneId: pane.paneId, draft: { sessionId: 'ses_new' } })
+})
+
+it('a draft whose message went out does not come back', () => {
+  const store = useBoardStore.getState()
+  store.addPane('ses_new')
+  const pane = store.addDraftPane(null)
+  // The composer lets go of the files right after the pane becomes its conversation.
+  useComposerStore.getState().addAttachmentFor(paneDraftKey(pane.paneId), file)
+  store.materializePane(pane.paneId, 'ses_new')
+  expect(useBoardStore.getState().panes.map((item) => item.sessionId)).toEqual(['ses_new'])
+  expect(store.addDraftPane(null).paneId).not.toBe(pane.paneId)
+})
+
+it('past the limit the oldest one goes, with what it had written', () => {
+  const store = useBoardStore.getState()
+  const closed = Array.from({ length: CLOSED_DRAFTS_MAX + 1 }, (_, index) => {
+    const pane = store.addDraftPane(`proj_${index}`)
+    useComposerStore.getState().setTextFor(paneDraftKey(pane.paneId), `nota ${index}`)
+    store.removePane(pane.paneId)
+    return pane.paneId
+  })
+  expect(useBoardStore.getState().closedDrafts.map((pane) => pane.paneId)).toEqual(closed.slice(1))
+  expect(draftOf(closed[0]).text).toBe('')
+  expect(draftOf(closed[1]).text).toBe('nota 1')
 })

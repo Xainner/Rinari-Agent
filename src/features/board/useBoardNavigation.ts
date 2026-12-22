@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import { useI18n } from '../../i18n'
 import { useBoardStore, isDraftPane } from '../../stores/board'
 import { useBoardStatusStore } from '../../stores/boardStatus'
+import type { PaneStatus } from '../engine/sessionSelectors'
 import { FOCUS_COMPOSER_EVENT } from '../../components/composer/focusComposer'
 import { visiblePanes } from './profilePanes'
 
@@ -13,16 +14,19 @@ export function requestPanePeek(paneId: string) {
   window.dispatchEvent(new CustomEvent(PANE_PEEK_EVENT, { detail: { paneId } }))
 }
 
-/** Un panel te necesita: una aprobación, una pregunta o un fallo. */
-const NEEDS_YOU = new Set(['needs_you', 'failed'])
+/** Para qué te necesita un panel: una decisión (aprobación o pregunta), o un fallo que no has visto. */
+function needOf(status: PaneStatus): 'decision' | 'failure' | null {
+  if (status.kind === 'needs_you') return 'decision'
+  return status.kind === 'failed' && status.unread ? 'failure' : null
+}
 
 /**
  * Atajos de Boards (plan-boards B.4.1):
  * - Ctrl+1…9 va al panel N: lo enfoca y pone el cursor en su composer; si
  *   está plegado, lo enfoca sin desplegarlo y abre su vistazo.
  * - Ctrl+J (acción `board-next-needs-you`) va al siguiente panel que te
- *   necesita, en orden de llegada; plegado, abre su vistazo. Si no hay
- *   ninguno, lo dice.
+ *   necesita: primero las decisiones y luego los fallos sin ver, en orden de
+ *   llegada; plegado, abre su vistazo. Si no hay ninguno, lo dice.
  *
  * Both count and walk the panes on screen; another profile's never take the
  * focus.
@@ -30,14 +34,14 @@ const NEEDS_YOU = new Set(['needs_you', 'failed'])
 export function useBoardNavigation() {
   const { t } = useI18n()
   // Desde cuándo cada panel te necesita: el orden de llegada.
-  const since = useRef(new Map<string, number>())
+  const since = useRef(new Map<string, { need: 'decision' | 'failure'; at: number }>())
   useEffect(() => {
-    const track = (byPane: Record<string, { kind: string }>) => {
-      const now = Date.now()
+    const track = (byPane: Record<string, PaneStatus>) => {
+      const at = Date.now()
       for (const [paneId, status] of Object.entries(byPane)) {
-        if (NEEDS_YOU.has(status.kind)) {
-          if (!since.current.has(paneId)) since.current.set(paneId, now)
-        } else since.current.delete(paneId)
+        const need = needOf(status)
+        if (!need) since.current.delete(paneId)
+        else if (since.current.get(paneId)?.need !== need) since.current.set(paneId, { need, at })
       }
       for (const paneId of [...since.current.keys()]) if (!byPane[paneId]) since.current.delete(paneId)
     }
@@ -63,7 +67,7 @@ export function useBoardNavigation() {
     const panes = visiblePanes()
     const order = [...since.current.entries()]
       .filter(([paneId]) => panes.some((pane) => pane.paneId === paneId))
-      .sort((a, b) => a[1] - b[1])
+      .sort(([, a], [, b]) => (a.need === b.need ? a.at - b.at : a.need === 'decision' ? -1 : 1))
       .map(([paneId]) => paneId)
     if (order.length === 0) {
       toast.info(t('board.nextNeedsYou.none'), { id: 'board-next-needs-you' })

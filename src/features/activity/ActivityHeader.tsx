@@ -1,7 +1,7 @@
 import { LoaderCircle } from 'lucide-react'
 import { useI18n, type I18nKey } from '../../i18n'
 import { activityState, turnDuration, turnIsActive } from './activityPresentation'
-import { toolCategory } from './formatActivity'
+import { toolArguments, toolCategory } from './formatActivity'
 import { elapsedLabel } from './TurnMeta'
 import TokenUsage from './TokenUsageIndicator'
 import type { TurnTimeline } from './types'
@@ -17,8 +17,12 @@ export function liveActionLabel(timeline: TurnTimeline, t: Translate, now?: numb
     const item = state.item
     if (item.type === 'tool') {
       const category = toolCategory(item.tool)
+      // A command that says what it checks: running is not passing, and only its output tells.
+      const checks = item.tool === 'shell.exec' ? toolArguments(item).verifies : undefined
       return item.tool === 'agent.wait' ? t('activity.live.agents')
         : item.tool === 'wait.for' ? t('activity.live.wait')
+        : checks === 'test' ? t('activity.live.tests')
+        : typeof checks === 'string' ? t('activity.live.verify')
         : category === 'other' ? t('activity.live.tool', { tool: item.tool })
           : t(`activity.live.${category}` as I18nKey)
     }

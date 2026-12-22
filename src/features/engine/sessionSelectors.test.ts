@@ -15,8 +15,11 @@ import {
   samePaneStatus,
   selectLatestTerminalTurn,
   selectTurnFinalText,
+  type PaneFacts,
 } from './sessionSelectors'
 import type { ModelSummary, SessionSummary } from '../../services/engine'
+import type { SessionAttention } from '../../stores/boardAttention'
+import type { PendingApproval } from '../../types'
 
 const NOW = 1_700_000_000_000
 const event = (name: string, payload: Record<string, unknown>) =>
@@ -127,27 +130,70 @@ describe('session selectors', () => {
 })
 
 describe('pane status (§8.5)', () => {
-  const base = { sessionId: 'A', pendingApprovals: 0, pendingQuestions: 0, unreadResultCount: 0, unreadPeerCount: 0, availability: 'ready' as const }
+  const facts: PaneFacts = {
+    sessionId: 'A', row: undefined, timelines: {}, approvals: [], questions: [], receipts: undefined, marks: undefined,
+    queued: 0, connection: 'online', prepared: { state: 'ready' }, historyPhase: 'loaded',
+  }
+  const status = (partial: Partial<PaneFacts>) => derivePaneStatus({ ...facts, ...partial })
+  const receipts = (turns: SessionAttention['turns']): SessionAttention => ({ initialized: true, turns, lastSeenTurnId: null, trackedActiveTurnIds: [] })
+  const approval = (state: 'pending' | 'resolving') => ({ approval_id: 'ap1', session_id: 'A', status: state }) as unknown as PendingApproval
 
   function stateAfter(events: Array<[string, Record<string, unknown>]>) {
     const store = createRuntimeStore()
     for (const [name, payload] of events) store.getState().dispatch(event(name, payload))
     return store.getState()
   }
+  const working = () => stateAfter([['turn.started', { turn_id: 't1', session_id: 'A' }]]).timelines
+  const finished = () => stateAfter([
+    ['turn.started', { turn_id: 't1', session_id: 'A' }],
+    ['turn.completed', { turn_id: 't1', session_id: 'A' }],
+  ]).timelines
 
-  it('follows the precedence: unavailable > cancelling > needs_you > working > terminal > idle', () => {
-    const idle = stateAfter([])
-    expect(derivePaneStatus({ ...base, timelines: idle.timelines }).kind).toBe('idle')
-    const working = stateAfter([['turn.started', { turn_id: 't1', session_id: 'A' }]])
-    expect(derivePaneStatus({ ...base, timelines: working.timelines })).toMatchObject({ kind: 'working', turnId: 't1' })
-    expect(derivePaneStatus({ ...base, timelines: working.timelines, pendingApprovals: 1 }).kind).toBe('needs_you')
-    expect(derivePaneStatus({ ...base, timelines: working.timelines, pendingQuestions: 1 }).kind).toBe('needs_you')
-    expect(derivePaneStatus({ ...base, timelines: working.timelines, availability: 'loading' }).kind).toBe('loading')
-    expect(derivePaneStatus({ ...base, timelines: working.timelines, availability: 'disconnected' }).kind).toBe('unavailable')
-    const cancelling = stateAfter([['turn.started', { turn_id: 't1', session_id: 'A' }]])
-    cancelling.dispatch({ type: 'turn/cancelling', sessionId: 'A' })
-    const cancellingState = { timelines: { ...cancelling.timelines, t1: { ...cancelling.timelines.t1, status: 'cancelling' as const } } }
-    expect(derivePaneStatus({ ...base, timelines: cancellingState.timelines, pendingApprovals: 1 }).kind).toBe('cancelling')
+  it('follows the precedence: disconnected > cancelling > needs_you > working > not prepared > terminal > idle', () => {
+    expect(status({}).kind).toBe('idle')
+    expect(status({ timelines: working() })).toMatchObject({ kind: 'working', turnId: 't1' })
+    expect(status({ timelines: working(), approvals: [approval('pending')] }).kind).toBe('needs_you')
+    expect(status({ timelines: working(), questions: [{}] }).kind).toBe('needs_you')
+    const cancelling = working()
+    cancelling.t1 = { ...cancelling.t1, status: 'cancelling' }
+    expect(status({ timelines: cancelling, approvals: [approval('pending')] }).kind).toBe('cancelling')
+    // A conversation that could not be opened: what is known to run still is said first.
+    expect(status({ timelines: working(), prepared: { state: 'missing', message: '' } })).toMatchObject({ kind: 'working', availability: 'error' })
+    expect(status({ timelines: finished(), prepared: { state: 'archived', message: '' } })).toMatchObject({ kind: 'unavailable', availability: 'error' })
+  })
+
+  it('without its Rinari nothing is said to work, to wait for an answer or to have failed', () => {
+    const lost = { connection: 'offline' as const, timelines: working(), approvals: [approval('pending')] }
+    expect(status(lost)).toMatchObject({ kind: 'unconfirmed', turnId: 't1', availability: 'disconnected', pendingApprovals: 1 })
+    expect(status({ connection: 'offline', timelines: finished() })).toMatchObject({ kind: 'offline', latestOutcome: 'completed' })
+    // This computer's Rinari starting is not a lost connection, but a live turn is not confirmed either.
+    expect(status({ connection: 'starting' })).toMatchObject({ kind: 'loading', availability: 'disconnected' })
+    expect(status({ connection: 'starting', timelines: working() }).kind).toBe('unconfirmed')
+  })
+
+  it('what has not been read is loading, never «no activity»; what is known is said meanwhile', () => {
+    expect(status({ historyPhase: undefined })).toMatchObject({ kind: 'loading', availability: 'loading' })
+    expect(status({ historyPhase: 'unloaded' }).kind).toBe('loading')
+    expect(status({ prepared: undefined }).kind).toBe('loading')
+    expect(status({ historyPhase: 'error' })).toMatchObject({ kind: 'unavailable', availability: 'error' })
+    expect(status({ historyPhase: 'loading', timelines: finished() })).toMatchObject({ kind: 'done', availability: 'loading' })
+    expect(status({ historyPhase: 'loading', timelines: working() }).kind).toBe('working')
+  })
+
+  it('a request being answered no longer waits for you, and one this window does not know still does', () => {
+    expect(status({ timelines: working(), approvals: [approval('resolving')] })).toMatchObject({ kind: 'working', pendingApprovals: 0 })
+    const waiting = working()
+    waiting.t1 = { ...waiting.t1, status: 'approval' }
+    expect(status({ timelines: waiting })).toMatchObject({ kind: 'needs_you', pendingApprovals: 0 })
+    expect(status({ timelines: waiting, approvals: [approval('resolving')] }).kind).toBe('working')
+  })
+
+  it('a question nobody has answered about is not «none»: its row may know of one', () => {
+    expect(status({ questions: null })).toMatchObject({ kind: 'idle', pendingQuestions: null })
+    const row = { id: 'A', waiting: { approvals: 0, questions: 1 } } as unknown as SessionSummary
+    expect(status({ questions: null, row })).toMatchObject({ kind: 'needs_you', pendingQuestions: 1 })
+    // Once asked, what it answered counts.
+    expect(status({ questions: [], row })).toMatchObject({ kind: 'idle', pendingQuestions: 0 })
   })
 
   it('maps terminals to done/failed/stopped/cancelled and keeps unread as an independent dimension', () => {
@@ -156,24 +202,24 @@ describe('pane status (§8.5)', () => {
       ['model.content.completed', { turn_id: 't1', session_id: 'A', model_call_id: 'm', output_kind: 'final', content: 'listo', activity_seq: 1 }],
       ['turn.completed', { turn_id: 't1', session_id: 'A' }],
     ])
-    const status = derivePaneStatus({ ...base, timelines: done.timelines, unreadResultCount: 1 })
-    expect(status).toMatchObject({ kind: 'done', turnId: 't1', latestTerminalTurnId: 't1', latestOutcome: 'completed', unread: true })
+    expect(status({ timelines: done.timelines, receipts: receipts({ t1: { turnId: 't1', state: 'unread', outcome: 'completed' } }) }))
+      .toMatchObject({ kind: 'done', turnId: 't1', latestTerminalTurnId: 't1', latestOutcome: 'completed', unread: true, unreadResultCount: 1 })
     expect(selectTurnFinalText(selectLatestTerminalTurn(done, 'A'))).toBe('listo')
     const failed = stateAfter([
       ['turn.started', { turn_id: 't1', session_id: 'A' }],
       ['turn.failed', { turn_id: 't1', session_id: 'A', error: { message: 'boom' } }],
     ])
-    expect(derivePaneStatus({ ...base, timelines: failed.timelines })).toMatchObject({ kind: 'failed', error: 'boom' })
+    expect(status({ timelines: failed.timelines })).toMatchObject({ kind: 'failed', error: 'boom' })
     const stopped = stateAfter([
       ['turn.started', { turn_id: 't1', session_id: 'A' }],
       ['turn.stopped', { turn_id: 't1', session_id: 'A', reason: 'budget', details: { content: 'Budget reached' } }],
     ])
-    expect(derivePaneStatus({ ...base, timelines: stopped.timelines })).toMatchObject({ kind: 'stopped', stopReason: { code: 'budget' } })
+    expect(status({ timelines: stopped.timelines })).toMatchObject({ kind: 'stopped', stopReason: { code: 'budget' } })
     const cancelled = stateAfter([
       ['turn.started', { turn_id: 't1', session_id: 'A' }],
       ['turn.cancelled', { turn_id: 't1', session_id: 'A' }],
     ])
-    expect(derivePaneStatus({ ...base, timelines: cancelled.timelines }).kind).toBe('cancelled')
+    expect(status({ timelines: cancelled.timelines }).kind).toBe('cancelled')
   })
 
   it('a new active turn wins over an older terminal, and the terminal stays reachable', () => {
@@ -182,16 +228,27 @@ describe('pane status (§8.5)', () => {
       ['turn.completed', { turn_id: 't1', session_id: 'A' }],
       ['turn.started', { turn_id: 't2', session_id: 'A' }],
     ])
-    const status = derivePaneStatus({ ...base, timelines: state.timelines, unreadResultCount: 1 })
-    expect(status).toMatchObject({ kind: 'working', turnId: 't2', latestTerminalTurnId: 't1', unread: true })
+    expect(status({ timelines: state.timelines, receipts: receipts({ t1: { turnId: 't1', state: 'unread', outcome: 'completed' } }) }))
+      .toMatchObject({ kind: 'working', turnId: 't2', latestTerminalTurnId: 't1', unread: true })
+  })
+
+  it('what its Rinari says is unread wins over what this window saw', () => {
+    const seenHere = receipts({ t1: { turnId: 't1', state: 'unread', outcome: 'completed', seq: 5 } })
+    // Read in another window or on the phone.
+    expect(status({ receipts: seenHere, marks: { readSeq: 5, resultSeq: 5, unread: false } })).toMatchObject({ unread: false, unreadResultCount: 0 })
+    // Ended out of sight of this window: unread, and how many is not known.
+    expect(status({ marks: { readSeq: 1, resultSeq: 9, unread: true } })).toMatchObject({ unread: true, unreadResultCount: null })
+    expect(status({ receipts: seenHere, marks: { readSeq: 1, resultSeq: 9, unread: true } })).toMatchObject({ unread: true, unreadResultCount: null })
+    expect(status({ receipts: seenHere, marks: { readSeq: 1, resultSeq: 5, unread: true } })).toMatchObject({ unread: true, unreadResultCount: 1 })
   })
 
   it('compares statuses by value so badges keep their reference across deltas', () => {
-    const state = stateAfter([['turn.started', { turn_id: 't1', session_id: 'A' }]])
-    const a = derivePaneStatus({ ...base, timelines: state.timelines })
-    const b = derivePaneStatus({ ...base, timelines: state.timelines })
+    const timelines = working()
+    const a = status({ timelines })
+    const b = status({ timelines })
     expect(a).not.toBe(b)
     expect(samePaneStatus(a, b)).toBe(true)
     expect(samePaneStatus(a, { ...b, unreadResultCount: 2, unread: true })).toBe(false)
+    expect(samePaneStatus(a, { ...b, queued: 2 })).toBe(false)
   })
 })

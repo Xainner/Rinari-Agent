@@ -87,7 +87,8 @@ export function toolCategory(tool: string): ToolCategory {
   return FAMILY[family] ?? 'other'
 }
 
-function details(item: ToolTimelineItem): Record<string, unknown> {
+/** What a tool was called with; empty when it is not known. */
+export function toolArguments(item: ToolTimelineItem): Record<string, unknown> {
   try {
     return item.arguments ? JSON.parse(item.arguments) as Record<string, unknown> : {}
   } catch {
@@ -98,7 +99,7 @@ function details(item: ToolTimelineItem): Record<string, unknown> {
 /** Lo que el agente principal le escribió a un subagente con `agent.message`. */
 export function agentInstruction(item: ToolTimelineItem): { agentId: string; text: string } | null {
   if (item.tool !== 'agent.message') return null
-  const args = details(item)
+  const args = toolArguments(item)
   const text = typeof args.text === 'string' ? args.text.trim() : ''
   return text ? { agentId: typeof args.agent_id === 'string' ? args.agent_id : '', text } : null
 }
@@ -339,7 +340,7 @@ const BROWSER_ACT = new Set([
 export function formatTool(item: ToolTimelineItem, lang: Language): string {
   const es = lang === 'es'
   const pick = ([spanish, english]: Pair) => (es ? spanish : english)
-  const args = details(item)
+  const args = toolArguments(item)
   if (item.tool.startsWith('agent.')) {
     const label = AGENT[item.tool.slice('agent.'.length)]
     const agentId = typeof args.agent_id === 'string' ? args.agent_id : ''

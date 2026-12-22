@@ -1,6 +1,6 @@
 import { commandMessage, engineApi, isCommandError, type SessionSummary } from '../../services/engine'
 import { LOCAL_ENGINE, engineOfSession, rememberSessionEngine } from '../../platform/environments'
-import { environmentLabel, environmentOf, useEnvironments } from '../../stores/environments'
+import { environmentLabel, environmentOf, useEnvironments, type EnvironmentView } from '../../stores/environments'
 import type { useI18n } from '../../i18n'
 
 export type Translate = ReturnType<typeof useI18n>['t']
@@ -15,13 +15,31 @@ export type FoundSession =
 const isNotFound = (error: unknown) => isCommandError(error) && (error.code === 'NOT_FOUND' || error.code === 'SESSION_NOT_FOUND')
 
 /**
+ * The server that does not answer now, if a conversation lives in one. Also the
+ * one whose connection was lost and is being recovered (`degraded`).
+ */
+function offlineEnvironment(engine: string | null): EnvironmentView | null {
+  const environment = engine && engine !== LOCAL_ENGINE ? environmentOf(engine) : undefined
+  return environment && environment.state !== 'ready' ? environment : null
+}
+
+/**
  * «En X, sin conexión ahora», or null when it can be asked. This computer's
  * Rinari is not judged here: whoever asks waits for it to be ready.
  */
 export function offlineNote(engine: string | null, t: Translate): string | null {
-  const environment = engine && engine !== LOCAL_ENGINE ? environmentOf(engine) : undefined
-  if (!environment || environment.state === 'ready' || environment.state === 'degraded') return null
-  return t('environments.inOffline', { name: environmentLabel(environment, t('servers.thisComputer')) })
+  const environment = offlineEnvironment(engine)
+  return environment ? t('environments.inOffline', { name: environmentLabel(environment, t('servers.thisComputer')) }) : null
+}
+
+/** Whether the Rinari that has a conversation answers now. `starting`: this computer's, which is not ready yet. */
+export type SessionConnection = 'online' | 'starting' | 'offline'
+
+/** `localReady`: this computer's Rinari, which whoever asks already follows. */
+export function sessionConnection(sessionId: string, localReady: boolean): SessionConnection {
+  const engine = engineOfSession(sessionId)
+  if (engine === null || engine === LOCAL_ENGINE) return localReady ? 'online' : 'starting'
+  return offlineEnvironment(engine) ? 'offline' : 'online'
 }
 
 /**

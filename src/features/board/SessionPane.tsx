@@ -12,6 +12,7 @@ import { useSessionDockStore } from '../../stores/sessionDock'
 import { cn } from '../../lib/utils'
 import CollapsedPaneStrip, { COLUMN_WIDTH, STRIP_WIDTH } from './CollapsedPaneStrip'
 import PaneHeader from './PaneHeader'
+import { paneTitle } from './paneState'
 import SessionWorkspace from '../session/SessionWorkspace'
 import { usePaneSession } from './usePaneSession'
 import { ReadTrackingContext } from './useResultVisibility'
@@ -117,7 +118,7 @@ function LiveSessionPane({
     if (!neighbour) return
     movePane(pane.paneId, useBoardStore.getState().panes.findIndex((item) => item.paneId === neighbour.paneId))
   }
-  const title = session.record?.title || t('sidebar.newChat')
+  const title = paneTitle(session.record, t)
   const availability = session.availability
 
   if (pane.collapsed) {
@@ -145,7 +146,7 @@ function LiveSessionPane({
       data-focused={focused || undefined}
       data-pointed={pointed || undefined}
       data-status={session.status.kind}
-      data-unread={session.status.unreadResultCount > 0 || undefined}
+      data-unread={session.status.unread || undefined}
       className={cn('session-pane', focused && 'is-focused')}
       ref={measure}
       data-motion={fold.motion ?? undefined}
@@ -223,7 +224,7 @@ function LiveSessionPane({
               messages={session.messages}
               sessionId={pane.sessionId}
               isStreaming={session.busy}
-              engineReady={data.ready}
+              engineReady={session.connected}
               onSend={session.send}
               onUiCommand={(name, text) => runUiCommand(name, text, {
                 sessionId: pane.sessionId,

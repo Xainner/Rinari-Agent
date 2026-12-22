@@ -504,21 +504,21 @@ describe('collapse and focus mode (§7.6)', () => {
     expect(state.focusedPaneId).toBeNull()
   })
 
-  it('collapseFinished only folds unfocused, ready, intervention-free done/idle/cancelled panes', () => {
+  it('collapseFinished only folds unfocused, ready done/idle/cancelled panes with nothing pending', () => {
     const { a, b, c } = threePanes()
     const store = useBoardStore.getState()
     store.focusPane(a)
     const count = store.collapseFinished({
-      [a]: { kind: 'done', pendingInterventions: 0, availabilityReady: true },
-      [b]: { kind: 'done', pendingInterventions: 0, availabilityReady: true },
-      [c]: { kind: 'failed', pendingInterventions: 0, availabilityReady: true },
+      [a]: { kind: 'done', pending: false, availabilityReady: true },
+      [b]: { kind: 'done', pending: false, availabilityReady: true },
+      [c]: { kind: 'failed', pending: false, availabilityReady: true },
     })
     expect(count).toBe(1)
     expect(collapsedIds()).toEqual([b])
-    expect(store.collapseFinished({ [c]: { kind: 'idle', pendingInterventions: 1, availabilityReady: true } })).toBe(0)
-    expect(store.collapseFinished({ [c]: { kind: 'idle', pendingInterventions: 0, availabilityReady: false } })).toBe(0)
+    expect(store.collapseFinished({ [c]: { kind: 'idle', pending: true, availabilityReady: true } })).toBe(0)
+    expect(store.collapseFinished({ [c]: { kind: 'idle', pending: false, availabilityReady: false } })).toBe(0)
     store.setFocusMode(true)
-    expect(store.collapseFinished({ [c]: { kind: 'idle', pendingInterventions: 0, availabilityReady: true } })).toBe(0)
+    expect(store.collapseFinished({ [c]: { kind: 'idle', pending: false, availabilityReady: true } })).toBe(0)
   })
 })
 

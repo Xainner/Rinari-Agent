@@ -230,7 +230,8 @@ const DEFAULT_NOTIFICATIONS: BoardNotificationPrefs = { toasts: true, system: fa
 /** Instantánea mínima que `collapseFinished` acepta del controlador. */
 export interface CollapsibleStatus {
   kind: string
-  pendingInterventions: number
+  /** Something it has not told you, asked you or done yet: a request, a result, a message in its queue. */
+  pending: boolean
   availabilityReady: boolean
 }
 const COLLAPSIBLE_KINDS = new Set(['done', 'idle', 'cancelled'])
@@ -763,7 +764,7 @@ export const useBoardStore = create<BoardState>((set, get) => {
     const targets = state.panes.filter((pane) => {
       if (pane.collapsed || pane.paneId === state.focusedPaneId || !onScreen(pane)) return false
       const status = statusByPane[pane.paneId]
-      return Boolean(status) && COLLAPSIBLE_KINDS.has(status.kind) && status.pendingInterventions === 0 && status.availabilityReady
+      return Boolean(status) && COLLAPSIBLE_KINDS.has(status.kind) && !status.pending && status.availabilityReady
     })
     if (targets.length === 0) return 0
     const ids = new Set(targets.map((pane) => pane.paneId))

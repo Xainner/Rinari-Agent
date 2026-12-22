@@ -64,35 +64,42 @@ function QuickApproval({ session, approval }: { session: PaneSession; approval: 
   )
 }
 
+/**
+ * Whether the pane shows something to answer: also a request being answered,
+ * until it is settled, and never one whose Rinari cannot hear the answer.
+ */
+export function asksHere({ status, approvals }: Pick<PaneSession, 'status' | 'approvals'>): boolean {
+  return status.availability !== 'disconnected' && (approvals.length > 0 || (status.pendingQuestions ?? 0) > 0)
+}
+
 /** Botones para lo que el panel te pide, sin desplegarlo: contestar una solicitud, o ir a responder. */
 export function NeedsYouActions({ session, onAnswer }: { session: PaneSession; onAnswer: () => void }) {
   const { t } = useI18n()
+  if (!asksHere(session)) return null
   // The one being answered stays until it is settled: the next one does not take its place under the click.
   const approval = session.approvals[0]
   if (approval) return <QuickApproval key={approval.approval_id} session={session} approval={approval} />
-  if (session.pendingQuestions > 0) {
-    return (
-      <div className="pane-needs" data-kind="question">
-        <p className="pane-needs-text"><CircleHelp size={12} aria-hidden="true" /><span>{t('board.column.question')}</span></p>
-        <div className="pane-needs-actions">
-          <button type="button" className="pane-needs-button is-primary" onClick={onAnswer}>{t('board.column.answer')}</button>
-        </div>
+  return (
+    <div className="pane-needs" data-kind="question">
+      <p className="pane-needs-text"><CircleHelp size={12} aria-hidden="true" /><span>{t('board.column.question')}</span></p>
+      <div className="pane-needs-actions">
+        <button type="button" className="pane-needs-button is-primary" onClick={onAnswer}>{t('board.column.answer')}</button>
       </div>
-    )
-  }
-  return null
+    </div>
+  )
 }
 
 /**
- * Tarjeta flotante sobre un panel plegado (columna o tira): la última
- * respuesta con «Ver todo», el paso y la acción del momento, y lo que te
- * pide, resoluble ahí mismo.
+ * Tarjeta flotante sobre un panel plegado (columna o tira): en qué quedó el
+ * turno con «Ver todo», el paso y la acción del momento, y lo que te pide,
+ * resoluble ahí mismo.
  */
 export function PanePeek({
   title,
   face,
   session,
   digest,
+  statusHint,
   peek,
   anchor,
   onExpand,
@@ -101,11 +108,15 @@ export function PanePeek({
   face?: RinariState
   session: PaneSession
   digest: PaneDigest
+  /** What its state says, for when the turn has nothing of its own to show. */
+  statusHint: string
   peek: ReturnType<typeof usePeek>
   anchor: ReactNode
   onExpand: () => void
 }) {
   const { t } = useI18n()
+  const { kind } = session.status
+  const nothing = digest.live || kind === 'idle' ? t('board.peek.noResponse') : kind === 'done' ? t('board.result.summaryEmpty') : statusHint
   return (
     <PopoverPrimitive.Root open={peek.open} onOpenChange={peek.setOpen}>
       <PopoverPrimitive.Anchor asChild>{anchor}</PopoverPrimitive.Anchor>
@@ -135,9 +146,17 @@ export function PanePeek({
           )}
           <NeedsYouActions session={session} onAnswer={() => { peek.hide(); onExpand() }} />
           <div className="pane-peek-response">
-            {digest.lastResponse ? <p>{plainExcerpt(digest.lastResponse, 600)}</p> : <p className="pane-peek-empty">{t('board.peek.noResponse')}</p>}
+            {digest.cause && <p data-kind={kind}>{digest.cause}</p>}
+            {digest.answer && <p>{plainExcerpt(digest.answer, 600)}</p>}
+            {!digest.cause && !digest.answer && !(digest.live && digest.previous) && <p className="pane-peek-empty">{nothing}</p>}
+            {digest.previous && (
+              <>
+                <p className="pane-peek-before">{t('board.peek.previous')}</p>
+                <p>{plainExcerpt(digest.previous, 600)}</p>
+              </>
+            )}
           </div>
-          <button type="button" className="pane-peek-all" onClick={() => { peek.hide(); onExpand() }}>{t('board.peek.seeAll')} <ArrowRight size={12} aria-hidden="true" /></button>
+          <button type="button" className="pane-peek-all" onClick={() => { peek.hide(); onExpand() }}>{kind === 'failed' ? t('board.peek.seeFailure') : t('board.peek.seeAll')} <ArrowRight size={12} aria-hidden="true" /></button>
         </PopoverPrimitive.Content>
       </PopoverPrimitive.Portal>
     </PopoverPrimitive.Root>

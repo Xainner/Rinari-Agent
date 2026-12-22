@@ -33,8 +33,9 @@ function session(patch: Partial<PaneSession> = {}): PaneSession {
     gitStatus: { status: { branch: 'stripe-v3' } },
     timelines: { t1: finished, t2: running },
     approvals: [],
-    pendingQuestions: 0,
-    status: { kind: 'working', sessionId: 'ses_a', turnId: 't2', latestTerminalTurnId: 't1', latestOutcome: 'completed', unread: false, unreadResultCount: 0, pendingApprovals: 0, pendingQuestions: 0, availability: 'ready' },
+    connected: true,
+    availability: { state: 'ready' },
+    status: { kind: 'working', sessionId: 'ses_a', turnId: 't2', latestTerminalTurnId: 't1', latestOutcome: 'completed', unread: false, unreadResultCount: 0, pendingApprovals: 0, pendingQuestions: 0, queued: 0, availability: 'ready' },
     resolveApproval: vi.fn(),
     markAllSeen: vi.fn(),
     ...patch,
@@ -159,6 +160,29 @@ describe('collapsed pane as a column (plan-boards B.2)', () => {
     const result = screen.getByTestId('pane-column-result')
     expect(result.textContent).toContain('Listo')
     expect(result.textContent).toContain('Nuevo')
+  })
+
+  it.each([
+    ['nothing was checked', undefined, false, 'Finalizó'],
+    ['the checks passed', 'DONE', true, 'Finalizó · Verificado'],
+    ['the checks did not cover it', 'IMPLEMENTED_UNVERIFIED', false, 'Finalizó · Sin evidencia de que funcione'],
+  ])('finished is not verified: %s', (_name, outcome, check, says) => {
+    const items = outcome ? [{ id: 'v', type: 'verification' as const, activitySeq: 2, occurredAt: 2_000, status: 'completed', outcome }, ...finished.items] : finished.items
+    mount(session({
+      timelines: { t1: { ...finished, items } as TurnTimeline },
+      status: { kind: 'done', sessionId: 'ses_a', turnId: 't1', latestTerminalTurnId: 't1', latestOutcome: 'completed', unread: false, unreadResultCount: 0, pendingApprovals: 0, pendingQuestions: 0, queued: 0, availability: 'ready' } as never,
+    }))
+    const result = screen.getByTestId('pane-column-result')
+    expect(Boolean(result.querySelector('svg'))).toBe(check)
+    expect(result.title).toBe(says)
+  })
+
+  it('messages waiting in its queue are said with its state', () => {
+    mount(session({
+      timelines: { t2: running },
+      status: { kind: 'working', sessionId: 'ses_a', turnId: 't2', latestTerminalTurnId: null, latestOutcome: null, unread: false, unreadResultCount: 0, pendingApprovals: 0, pendingQuestions: 0, queued: 2, availability: 'ready' } as never,
+    }), 'strip')
+    expect(screen.getByRole('button', { name: 'Expandir «Migrar pagos a Stripe v3»' }).title).toContain('Trabajando · 2 mensajes en cola')
   })
 
   it('the peek opens after a pause, not when passing by, and Space opens it from the keyboard', () => {

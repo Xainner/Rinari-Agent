@@ -115,7 +115,11 @@ export function removeAskedPanes(asked: AskedPanes): boolean {
   return true
 }
 
-/** Instantánea del controlador con la forma mínima que acepta el store. */
+/**
+ * Instantánea del controlador con la forma mínima que acepta el store. What
+ * nobody has said yet counts as pending: folding what is finished needs to know
+ * that it is.
+ */
 export function collapsibleSnapshot(): Record<string, CollapsibleStatus> {
   const byPane = useBoardStatusStore.getState().byPane
   return Object.fromEntries(
@@ -123,7 +127,7 @@ export function collapsibleSnapshot(): Record<string, CollapsibleStatus> {
       paneId,
       {
         kind: status.kind,
-        pendingInterventions: (status.pendingApprovals ?? 1) + (status.pendingQuestions ?? 1),
+        pending: status.unread || status.pendingApprovals > 0 || status.pendingQuestions !== 0 || status.queued !== 0,
         availabilityReady: status.availability === 'ready',
       },
     ]),

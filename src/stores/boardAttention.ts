@@ -411,6 +411,20 @@ export function unreadResultCount(session: SessionAttention | undefined): number
   return unreadTurnIds(session).length
 }
 
+/**
+ * What is unread of a conversation. With its Engine's marks (E5), it decides,
+ * as in the bell and the taskbar: read in another window is read here, and a
+ * result that ended out of this window's sight is unread even if there is no
+ * receipt of it. Then nobody here knows how many there are (`count: null`).
+ */
+export function unreadResults(session: SessionAttention | undefined, marks: ReadMarks | undefined): { unread: boolean; count: number | null } {
+  const known = unreadResultCount(session)
+  if (!marks) return { unread: known > 0, count: known }
+  if (!marks.unread) return { unread: false, count: 0 }
+  const last = Object.values(session?.turns ?? {}).find((receipt) => receipt.seq === marks.resultSeq)
+  return { unread: true, count: last ? known + (last.state === 'unread' ? 0 : 1) : null }
+}
+
 // -- persistencia agrupada: solo al cambiar recibos, nunca por token ---------
 
 let persistTimer: number | null = null

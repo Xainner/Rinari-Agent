@@ -20,7 +20,9 @@ vi.mock('sonner', async (original) => {
   return { ...actual, toast: Object.assign((...args: unknown[]) => toastPlain(...args), actual.toast, { info: (...args: unknown[]) => toastInfo(...args) }) }
 })
 
+import { engineApi } from '../../services/engine'
 import { engineEventAction } from '../activity/turnTimelineReducer'
+import { resetSessionQueuesForTests } from '../engine/sessionQueue'
 import { useBoardStore, defaultBoard } from '../../stores/board'
 import { unreadTurnIds, useBoardAttentionStore } from '../../stores/boardAttention'
 import { useBoardStatusStore } from '../../stores/boardStatus'
@@ -47,6 +49,8 @@ beforeEach(() => {
   window.localStorage.clear()
   resetSessionDockForTests()
   resetPendingQuestionsForTests()
+  resetSessionQueuesForTests()
+  vi.spyOn(engineApi, 'queueList').mockResolvedValue({ session_id: '', queue: [], pending: 0, entries: [] })
   useProfileStore.setState({ activeId: 'work', profiles: [], loaded: true, activate: async (id) => { useProfileStore.setState({ activeId: id }); return true } })
   useBoardStore.getState().hydrate({ ...defaultBoard(), boardId: 'board_1' })
   useBoardAttentionStore.getState().hydrate({})
@@ -133,7 +137,7 @@ it('counts, focuses and walks only the panes on screen', async () => {
   expect(focusedSession()).toBe('ses_w1')
 })
 
-it('collapses, expands and focuses only the panes on screen', () => {
+it('collapses, expands and focuses only the panes on screen', async () => {
   mount()
   act(() => collapseAllPanes())
   expect(collapsed()).toEqual(['ses_w1', 'ses_w2'])
@@ -147,6 +151,7 @@ it('collapses, expands and focuses only the panes on screen', () => {
   expect(collapsed()).toEqual([])
 
   // «Collapse finished» leaves the focused one and every pane of another profile.
+  await waitFor(() => expect(useBoardStatusStore.getState().byPane[paneOf('ses_w1').paneId]).toMatchObject({ kind: 'idle', queued: 0, pendingQuestions: 0 }))
   let result
   act(() => { result = collapseFinishedPanes() })
   expect(result).toEqual({ outcome: 'collapsed', count: 1 })

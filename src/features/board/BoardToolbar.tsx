@@ -101,7 +101,7 @@ function BoardToolbar({ onAddPane }: BoardToolbarProps) {
             <DropdownMenuCheckboxItem checked={focusMode} disabled={paneCount === 0} onCheckedChange={() => toggleFocusMode()} title={t('board.toolbar.focusModeHint')}>
               {t('board.toolbar.focusMode')}
             </DropdownMenuCheckboxItem>
-            <DropdownMenuItem disabled={counts.unreadResultCount === 0} onSelect={() => markAllBoardResultsRead()}>
+            <DropdownMenuItem disabled={counts.unreadResultPaneCount === 0} onSelect={() => markAllBoardResultsRead()}>
               <CheckCheck size={13} aria-hidden="true" /> {t('board.toolbar.markAllRead')}
             </DropdownMenuItem>
             <DropdownMenuSeparator />

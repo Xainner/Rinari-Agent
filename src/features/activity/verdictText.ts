@@ -38,6 +38,14 @@ const MAX_COMMAND = 160
 /** Un comando largo conserva el final: ahí van el archivo y el filtro. */
 const command = (value: string) => (value.length > MAX_COMMAND ? `…${value.slice(1 - MAX_COMMAND)}` : value)
 
+const OUTCOMES = new Set(['DONE', 'IMPLEMENTED_UNVERIFIED', 'PARTIAL', 'BLOCKED', 'FAILED'])
+
+/** Lo que dijo de lo hecho una comprobación terminada. */
+export function verdictLabel(item: Pick<VerificationTimelineItem, 'status' | 'outcome'>, t: Translate): string {
+  if (item.status === 'failed') return t('verification.unavailable')
+  return t(`verification.outcome.${item.outcome && OUTCOMES.has(item.outcome) ? item.outcome : 'other'}` as I18nKey)
+}
+
 /**
  * Por qué la compuerta decidió eso, en el idioma de la app. Un código que no
  * conocemos, o un Engine que solo manda sus frases, se muestra como vino.

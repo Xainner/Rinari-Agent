@@ -13,19 +13,20 @@ import {
   useSessionBusy,
   useSessionThread,
   useSessionTimelines,
-  type PaneAvailabilityState,
   type PaneStatus,
 } from '../engine/sessionSelectors'
-import { unreadResultCount, unreadTurnIds, useBoardAttentionStore } from '../../stores/boardAttention'
+import { unreadTurnIds, useBoardAttentionStore } from '../../stores/boardAttention'
+import { useSessionReads } from '../../stores/sessionReads'
 import { useProjectRootWatch } from '../projects/useProjectRootWatch'
 import { workRoot } from '../projects/workRoot'
 import { readAllUnread } from '../notifications/readMarks'
-import { usePendingQuestions } from '../questions/usePendingQuestions'
+import { useKnownPendingQuestions } from '../questions/usePendingQuestions'
 import { selectReasoning, useSessionUiStore } from '../../stores/sessionUi'
 import { useI18n } from '../../i18n'
-import { LOCAL_ENGINE, engineOfSession } from '../../platform/environments'
+import { engineOfSession } from '../../platform/environments'
 import { useEnvironments } from '../../stores/environments'
-import { offlineNote } from '../engine/findSession'
+import { offlineNote, sessionConnection } from '../engine/findSession'
+import { useSessionQueue } from '../engine/sessionQueue'
 import { prepareAgain, usePanePreparation, wantPrepared, type PaneAvailability } from './panePreparation'
 
 const LOADING: PaneAvailability = { state: 'loading' }
@@ -38,8 +39,9 @@ export interface PaneSession {
   messages: ChatMessage[]
   timelines: Record<string, TurnTimeline>
   busy: boolean
+  /** The Rinari it lives in answers now. */
+  connected: boolean
   approvals: PendingApproval[]
-  pendingQuestions: number
   /** Modelo fijado en la sesión; `null` si no existe en el catálogo. */
   activeModel: ModelSummary | null
   gitStatus: ProjectStatus | null
@@ -82,24 +84,25 @@ export function usePaneSession(sessionId: string): PaneSession {
   const timelines = useSessionTimelines(store, sessionId)
   const busy = useSessionBusy(store, sessionId)
   const approvals = useSessionApprovals(store, sessionId)
-  const questions = usePendingQuestions(sessionId)
+  const questions = useKnownPendingQuestions(sessionId)
+  const queued = useSessionQueue(sessionId)?.length ?? null
   const reasoningEffort = useSessionUiStore(selectReasoning(sessionId))
   const setReasoningFor = useSessionUiStore((state) => state.setReasoningFor)
 
   // Its environment decides if there is anybody to ask: this computer's Rinari,
   // or the server it lives in.
   useEnvironments((state) => state.environments)
-  const engine = engineOfSession(sessionId)
-  const offline = offlineNote(engine, t)
-  const reachable = engine === null || engine === LOCAL_ENGINE ? data.ready : offline === null
+  const connection = sessionConnection(sessionId, data.ready)
+  const connected = connection === 'online'
+  const offline = offlineNote(engineOfSession(sessionId), t)
   const prepared = usePanePreparation((state) => state.bySession[sessionId])
   const availability = useMemo<PaneAvailability>(
     () => (offline !== null ? { state: 'offline', message: offline } : prepared ?? LOADING),
     [offline, prepared],
   )
   useEffect(
-    () => (reachable ? wantPrepared(sessionId, commands.ensureSessionReady, data.engineGeneration) : undefined),
-    [commands, sessionId, reachable, data.engineGeneration],
+    () => (connected ? wantPrepared(sessionId, commands.ensureSessionReady, data.engineGeneration) : undefined),
+    [commands, sessionId, connected, data.engineGeneration],
   )
   // Its server came back and what had been read of it was forgotten: only that
   // step asks again, so one that cannot be read does not ask forever.
@@ -161,24 +164,17 @@ export function usePaneSession(sessionId: string): PaneSession {
   const attention = useBoardAttentionStore((state) => state.sessions[sessionId])
   const markTurnSeen = useBoardAttentionStore((state) => state.markTurnSeen)
   const markSessionResultsSeen = useBoardAttentionStore((state) => state.markSessionResultsSeen)
+  const marks = useSessionReads((state) => state.marks[sessionId])
   const unread = useMemo(() => unreadTurnIds(attention), [attention])
-  const availabilityState: PaneAvailabilityState = !data.ready || availability.state === 'offline'
-    ? 'disconnected'
-    : availability.state === 'loading' ? 'loading' : availability.state === 'ready' ? 'ready' : 'error'
   const previousStatus = useRef<PaneStatus | null>(null)
   const status = useMemo(() => {
     const next = derivePaneStatus({
-      sessionId,
-      timelines,
-      pendingApprovals: approvals.length,
-      pendingQuestions: questions.length,
-      unreadResultCount: unreadResultCount(attention),
-      availability: availabilityState,
+      sessionId, row: record ?? undefined, timelines, approvals, questions, receipts: attention, marks, queued, connection, prepared, historyPhase,
     })
     if (samePaneStatus(previousStatus.current, next)) return previousStatus.current as PaneStatus
     previousStatus.current = next
     return next
-  }, [sessionId, timelines, approvals.length, questions.length, attention, availabilityState])
+  }, [sessionId, record, timelines, approvals, questions, attention, marks, queued, connection, prepared, historyPhase])
   const markSeen = useCallback((turnId: string) => markTurnSeen(sessionId, turnId), [markTurnSeen, sessionId])
   const markAllSeen = useCallback(() => {
     const ids = unreadTurnIds(useBoardAttentionStore.getState().sessions[sessionId])
@@ -194,8 +190,8 @@ export function usePaneSession(sessionId: string): PaneSession {
     messages,
     timelines,
     busy,
+    connected,
     approvals,
-    pendingQuestions: questions.length,
     activeModel,
     gitStatus,
     gitError,
@@ -218,7 +214,7 @@ export function usePaneSession(sessionId: string): PaneSession {
     resolveApproval,
     retryPreparation,
   }), [
-    sessionId, record, project, projectRoot, messages, timelines, busy, approvals, questions.length,
+    sessionId, record, project, projectRoot, messages, timelines, busy, connected, approvals,
     activeModel, gitStatus, gitError, availability, status, unread, markSeen, markAllSeen, reasoningEffort, setReasoningEffort,
     send, stop, setMode, setPermission, useModel, searchFiles, prepareAttachments,
     cancelAttachmentPreparation, implementPlan, resolveApproval, retryPreparation,

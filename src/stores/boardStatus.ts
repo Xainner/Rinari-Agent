@@ -24,11 +24,6 @@ export interface BoardAttentionCounts {
   unreadResultPaneCount: number
   /** Unión de las categorías de atención: una sesión cuenta una sola vez. */
   attentionPaneCount: number
-  unreadResultCount: number
-}
-
-const EMPTY_COUNTS: BoardAttentionCounts = {
-  workingPaneCount: 0, needsYouPaneCount: 0, unreadResultPaneCount: 0, attentionPaneCount: 0, unreadResultCount: 0,
 }
 
 /**
@@ -39,23 +34,15 @@ export function attentionCounts(statuses: readonly PaneStatus[]): BoardAttention
   const working = new Set<string>()
   const needsYou = new Set<string>()
   const unread = new Set<string>()
-  const seenSessions = new Set<string>()
-  let unreadResultCount = 0
   for (const status of statuses) {
     if (status.kind === 'working' || status.kind === 'cancelling') working.add(status.sessionId)
     if (status.kind === 'needs_you') needsYou.add(status.sessionId)
-    if (status.unreadResultCount > 0) unread.add(status.sessionId)
-    if (!seenSessions.has(status.sessionId)) {
-      seenSessions.add(status.sessionId)
-      unreadResultCount += status.unreadResultCount
-    }
+    if (status.unread) unread.add(status.sessionId)
   }
-  if (seenSessions.size === 0) return EMPTY_COUNTS
   return {
     workingPaneCount: working.size,
     needsYouPaneCount: needsYou.size,
     unreadResultPaneCount: unread.size,
     attentionPaneCount: new Set([...needsYou, ...unread]).size,
-    unreadResultCount,
   }
 }

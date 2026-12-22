@@ -11,7 +11,7 @@ import {
 } from '../../components/ui/dropdown-menu'
 import type { ProviderSummary } from '../../services/engine'
 import { cn } from '../../lib/utils'
-import { paneFace, paneStatusKey } from './PaneHeader'
+import { interventionsOf, paneFace, paneStatusHint, paneStatusKey, paneTitle, unreadLabel, verdictOf } from './paneState'
 import type { PaneSession } from './usePaneSession'
 import { TitleSwap } from '../../components/TitleSwap'
 import { RinariAvatar } from '../rinari/RinariAvatar'
@@ -21,7 +21,7 @@ import { projectDisplayName } from '../projects/workspaceModel'
 import { formatTokens } from '../activity/tokenUsage'
 import { shortElapsed } from '../activity/TurnStatusCard'
 import { firstLine, paneDigest, pendingLabel } from './paneDigest'
-import { NeedsYouActions, PanePeek, usePeek } from './PanePeek'
+import { asksHere, NeedsYouActions, PanePeek, usePeek } from './PanePeek'
 import { PANE_PEEK_EVENT } from './useBoardNavigation'
 
 export const STRIP_WIDTH = 48
@@ -82,15 +82,17 @@ function StepsRing({ done, total }: { done: number; total: number }) {
  */
 function CollapsedPaneStrip({ paneId, session, focused, providers, variant = 'strip', onExpand, onOpenSingle, onRemove, foldFrom, onFoldEnd }: CollapsedPaneStripProps) {
   const { t, lang } = useI18n()
-  const { record, project, projectRoot, activeModel, status, approvals, pendingQuestions, gitStatus } = session
-  const title = record?.title || t('sidebar.newChat')
+  const { record, project, projectRoot, activeModel, status, gitStatus } = session
+  const title = paneTitle(record, t)
   const projectName = project?.name ?? projectRoot ?? null
   const statusLabel = t(paneStatusKey(status))
-  const interventions = approvals.length + pendingQuestions
+  const statusHint = paneStatusHint(session, t)
+  const interventions = interventionsOf(status)
+  const asking = asksHere(session)
   const providerAlias = activeModel?.provider ?? null
   const providerRecord = providers.find((provider) => provider.id === activeModel?.provider_id) ?? providers.find((provider) => provider.alias === providerAlias)
   const modelLabel = activeModel ? `${activeModel.provider} › ${activeModel.alias}` : record?.model_id ?? t('board.pane.modelMissing')
-  const summary = [title, projectName, modelLabel, statusLabel].filter(Boolean).join(' · ')
+  const summary = [title, projectName, modelLabel, statusLabel, statusHint === statusLabel ? null : statusHint].filter(Boolean).join(' · ')
   const working = status.kind === 'working' || status.kind === 'cancelling'
   const checklist = useChecklistStore((state) => state.bySession[session.sessionId]?.checklist ?? null)
   const children = useChildrenStore((state) => state.byParent?.[session.sessionId])
@@ -104,8 +106,8 @@ function CollapsedPaneStrip({ paneId, session, focused, providers, variant = 'st
   })
   const now = useSecondClock(working)
   const digest = useMemo(
-    () => paneDigest({ sessionId: session.sessionId, timelines: session.timelines, checklist, children: children ?? [], now, t }),
-    [session.sessionId, session.timelines, checklist, children, now, t],
+    () => paneDigest({ status, timelines: session.timelines, checklist, children: children ?? [], now, t }),
+    [status, session.timelines, checklist, children, now, t],
   )
   const face = useMemo(() => paneFace(status.kind, session.timelines), [status.kind, session.timelines])
   const peek = usePeek()
@@ -124,7 +126,9 @@ function CollapsedPaneStrip({ paneId, session, focused, providers, variant = 'st
   const width = column ? COLUMN_WIDTH : STRIP_WIDTH
   const branch = ownChild?.branch ?? gitStatus?.status.branch ?? null
   const worktree = ownChild?.isolation === 'worktree'
-  const resultLine = !digest.live && (status.kind === 'done' || status.kind === 'failed' || status.kind === 'stopped' || status.kind === 'cancelled') ? firstLine(digest.lastResponse) : null
+  const resultLine = digest.cause ?? firstLine(digest.answer)
+  // Only a check that passed says it is verified: a turn that finished only finished.
+  const verified = status.kind === 'done' && verdictOf(status.turnId ? session.timelines[status.turnId] : undefined)?.outcome === 'DONE'
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     // Espacio abre el vistazo; Enter despliega el panel (el clic del botón).
@@ -144,7 +148,7 @@ function CollapsedPaneStrip({ paneId, session, focused, providers, variant = 'st
       data-collapsed="true"
       data-variant={variant}
       data-status={status.kind}
-      data-unread={status.unreadResultCount > 0 || undefined}
+      data-unread={status.unread || undefined}
       data-focused={focused || undefined}
       className={cn(column ? 'pane-column' : 'pane-strip', focused && 'is-focused', working && 'is-working')}
       data-motion={foldFrom ? 'collapse' : undefined}
@@ -195,19 +199,19 @@ function CollapsedPaneStrip({ paneId, session, focused, providers, variant = 'st
             {!digest.action && digest.children && (
               <span className="pane-column-now">{t('board.column.waitingChildren', { done: digest.children.done, total: digest.children.total })}</span>
             )}
-            {/* Sin pasos, acción ni resultado, la columna dice al menos en qué está. */}
-            {!digest.steps && !digest.action && !digest.children && !resultLine && interventions === 0 && (
+            {/* Sin acción ni resultado, la columna dice al menos en qué está. */}
+            {!digest.action && !resultLine && !asking && (!digest.children || status.availability !== 'ready') && (
               <span className="pane-column-idle" data-kind={status.kind}>{statusLabel}</span>
             )}
             {resultLine && (
-              <span className="pane-column-result" data-kind={status.kind} data-testid="pane-column-result">
-                {status.kind === 'done' ? <Check size={12} aria-hidden="true" /> : null}
+              <span className="pane-column-result" data-kind={status.kind} data-testid="pane-column-result" title={statusHint}>
+                {verified && <Check size={12} aria-hidden="true" />}
                 <span className="truncate">{resultLine}</span>
-                {status.unreadResultCount > 0 && <span className="pane-column-new">{t('board.status.new')}</span>}
+                {status.unread && <span className="pane-column-new">{t('board.status.new')}</span>}
               </span>
             )}
           </button>
-          {interventions > 0 && <NeedsYouActions session={session} onAnswer={onExpand} />}
+          {asking && <NeedsYouActions session={session} onAnswer={onExpand} />}
           <div className="pane-column-foot">
             <ProviderLogo productId={providerRecord?.product_id} alias={providerAlias} endpoint={providerRecord?.endpoint} size={12} />
             <span className="truncate" title={modelLabel}>{activeModel?.alias ?? modelLabel}</span>
@@ -247,13 +251,13 @@ function CollapsedPaneStrip({ paneId, session, focused, providers, variant = 'st
             {working && <LoaderCircle size={12} aria-hidden="true" className="text-[var(--accent-2)] motion-safe:animate-spin" />}
             {interventions > 0 && (
               <span className="pane-strip-badge is-needs-you" role="status" aria-label={pendingLabel(t, interventions)} title={pendingLabel(t, interventions)}>
-                {approvals.length > 0 ? <ShieldAlert size={11} aria-hidden="true" /> : <CircleHelp size={11} aria-hidden="true" />}
+                {status.pendingApprovals > 0 ? <ShieldAlert size={11} aria-hidden="true" /> : <CircleHelp size={11} aria-hidden="true" />}
                 {interventions}
               </span>
             )}
-            {status.unreadResultCount > 0 && (
-              <span className="pane-strip-badge is-unread" role="status" aria-label={t('board.status.unreadCount', { n: status.unreadResultCount })} title={t('board.status.unreadCount', { n: status.unreadResultCount })}>
-                {status.unreadResultCount}
+            {status.unread && (
+              <span className="pane-strip-badge is-unread" role="status" aria-label={unreadLabel(status, t)} title={unreadLabel(status, t)}>
+                {status.unreadResultCount ?? '•'}
               </span>
             )}
           </div>
@@ -263,7 +267,7 @@ function CollapsedPaneStrip({ paneId, session, focused, providers, variant = 'st
     </section>
   )
 
-  return <PanePeek title={title} face={face} session={session} digest={digest} peek={peek} anchor={section} onExpand={onExpand} />
+  return <PanePeek title={title} face={face} session={session} digest={digest} statusHint={statusHint} peek={peek} anchor={section} onExpand={onExpand} />
 }
 
 function PaneMenu({ onExpand, onOpenSingle, onRemove, session, side }: { onExpand: () => void; onOpenSingle: () => void; onRemove: () => void; session: PaneSession; side: 'right' | 'bottom' }) {
@@ -278,7 +282,7 @@ function PaneMenu({ onExpand, onOpenSingle, onRemove, session, side }: { onExpan
       <DropdownMenuContent align="start" side={side} className="w-56">
         <DropdownMenuItem onSelect={onExpand}><ChevronsRight size={13} /> {t('board.pane.expand')}</DropdownMenuItem>
         <DropdownMenuItem onSelect={onOpenSingle}>{t('board.pane.openSingle')}</DropdownMenuItem>
-        <DropdownMenuItem disabled={session.status.unreadResultCount === 0} onSelect={session.markAllSeen}><CheckCheck size={13} /> {t('board.pane.markRead')}</DropdownMenuItem>
+        <DropdownMenuItem disabled={!session.status.unread || !session.connected} onSelect={session.markAllSeen}><CheckCheck size={13} /> {t('board.pane.markRead')}</DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={onRemove}><X size={13} /> {t('board.pane.remove')}</DropdownMenuItem>
       </DropdownMenuContent>

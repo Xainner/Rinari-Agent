@@ -1,8 +1,13 @@
 import { useStore } from 'zustand'
 import type { ChatMessage, PendingApproval, TurnStopReason } from '../../types'
 import type { ModelSummary, SessionSummary } from '../../services/engine'
+import { unreadResults, type SessionAttention } from '../../stores/boardAttention'
+import type { ReadMarks } from '../../stores/sessionReads'
 import type { TurnTimeline, TurnTimelineState } from '../activity/types'
+import type { PaneAvailability } from '../board/panePreparation'
+import type { SessionConnection } from './findSession'
 import type { RuntimeStore } from './runtimeStore'
+import type { HistoryPhase } from './useSessionList'
 
 /**
  * Selectores por sesión sobre la proyección del runtime.
@@ -159,9 +164,10 @@ export function useAllApprovals(store: RuntimeStore): PendingApproval[] {
 
 export type TerminalOutcome = 'completed' | 'failed' | 'cancelled' | 'stopped'
 export type PaneStatusKind =
-  | 'loading' | 'unavailable' | 'needs_you' | 'working' | 'cancelling'
+  | 'loading' | 'unavailable' | 'offline' | 'unconfirmed' | 'needs_you' | 'working' | 'cancelling'
   | 'done' | 'failed' | 'cancelled' | 'stopped' | 'idle'
-export type PaneAvailabilityState = 'loading' | 'ready' | 'disconnected' | 'recovering' | 'error'
+/** Whether what is known of a conversation is all there is to know now. */
+export type PaneAvailabilityState = 'loading' | 'ready' | 'disconnected' | 'error'
 
 /**
  * Proyección compacta de una sesión para header, tira, toolbar, sidebar y
@@ -177,10 +183,14 @@ export interface PaneStatus {
   latestTerminalTurnId: string | null
   latestOutcome: TerminalOutcome | null
   unread: boolean
-  unreadResultCount: number
-  /** `null` = colección no reconciliada (no afirmar cero). */
-  pendingApprovals: number | null
+  /** `null`: something is unread and this window does not know how much. */
+  unreadResultCount: number | null
+  /** The ones waiting for an answer: one being answered no longer does. */
+  pendingApprovals: number
+  /** `null`: nobody has said yet (never «none»). */
   pendingQuestions: number | null
+  /** Messages waiting for its turn to end; `null`, not known. */
+  queued: number | null
   startedAt?: number
   completedAt?: number
   error?: string
@@ -230,50 +240,82 @@ export function selectTurnFinalText(timeline: TurnTimeline | null | undefined): 
   return null
 }
 
-export interface PaneStatusInput {
+/**
+ * What is known of a conversation. Whoever shows or counts it (its pane, open
+ * or folded, the bar, the bell, the shortcuts) says the same because it is read
+ * from here: the open pane with its own subscriptions, the rest in
+ * `BoardActivityController`.
+ */
+export interface PaneFacts {
   sessionId: string
+  /** Its row in the lists: what its Engine said the last time it was asked. */
+  row: SessionSummary | undefined
   timelines: Record<string, TurnTimeline>
-  /** Aprobaciones pendientes autoritativas; `null` si no se pudo reconciliar. */
-  pendingApprovals: number | null
-  pendingQuestions: number | null
-  unreadResultCount: number
-  availability: PaneAvailabilityState
+  approvals: readonly PendingApproval[]
+  /** `null`: nobody has answered yet. */
+  questions: readonly unknown[] | null
+  receipts: SessionAttention | undefined
+  marks: ReadMarks | undefined
+  queued: number | null
+  connection: SessionConnection
+  prepared: PaneAvailability | undefined
+  /** Without one it has not been read, as the conversation itself shows it. */
+  historyPhase: HistoryPhase | undefined
+}
+
+/** Preparing it failed: it is closed, archived, deleted or did not open. */
+const notPrepared = ({ prepared }: PaneFacts) => prepared !== undefined && prepared.state !== 'ready' && prepared.state !== 'loading'
+
+function availabilityOf(facts: PaneFacts): PaneAvailabilityState {
+  if (facts.connection !== 'online') return 'disconnected'
+  if (notPrepared(facts) || facts.historyPhase === 'error') return 'error'
+  return facts.prepared?.state === 'ready' && facts.historyPhase === 'loaded' ? 'ready' : 'loading'
 }
 
 /**
  * Deriva el estado con la precedencia de §8.5. Función pura; la estabilidad
- * de referencia la aporta `useStablePaneStatus`.
+ * de referencia la aporta quien la guarda (`samePaneStatus`).
+ *
+ * What is known of its turns is said even while the rest is being read; what is
+ * not known is never said to be «no activity». Without its Engine a live turn
+ * is not confirmed: it neither works nor failed.
  */
-export function derivePaneStatus(input: PaneStatusInput): PaneStatus {
-  const source = { timelines: input.timelines }
-  const active = selectActiveTurn(source, input.sessionId)
-  const terminal = selectLatestTerminalTurn(source, input.sessionId)
+export function derivePaneStatus(facts: PaneFacts): PaneStatus {
+  const source = { timelines: facts.timelines }
+  const active = selectActiveTurn(source, facts.sessionId)
+  const terminal = selectLatestTerminalTurn(source, facts.sessionId)
   const latestOutcome = terminal ? terminalOutcomeOf(terminal) : null
-  const interventions = (input.pendingApprovals ?? 0) + (input.pendingQuestions ?? 0)
+  const { unread, count } = unreadResults(facts.receipts, facts.marks)
+  const pendingApprovals = facts.approvals.filter((item) => item.status !== 'resolving').length
+  const pendingQuestions = facts.questions?.length ?? facts.row?.waiting?.questions ?? null
+  const availability = availabilityOf(facts)
   const base = {
-    sessionId: input.sessionId,
+    sessionId: facts.sessionId,
     latestTerminalTurnId: terminal?.turnId ?? null,
     latestOutcome,
-    unread: input.unreadResultCount > 0,
-    unreadResultCount: input.unreadResultCount,
-    pendingApprovals: input.pendingApprovals,
-    pendingQuestions: input.pendingQuestions,
-    availability: input.availability,
+    unread,
+    unreadResultCount: count,
+    pendingApprovals,
+    pendingQuestions,
+    queued: facts.queued,
+    availability,
   }
-  if (input.availability === 'loading') {
-    return { ...base, kind: 'loading', turnId: active?.turnId ?? terminal?.turnId ?? null }
-  }
-  if (input.availability !== 'ready') {
-    return { ...base, kind: 'unavailable', turnId: active?.turnId ?? terminal?.turnId ?? null }
+  if (availability === 'disconnected') {
+    return { ...base, kind: active ? 'unconfirmed' : facts.connection === 'offline' ? 'offline' : 'loading', turnId: active?.turnId ?? terminal?.turnId ?? null }
   }
   if (active?.status === 'cancelling') {
     return { ...base, kind: 'cancelling', turnId: active.turnId, startedAt: active.startedAt }
   }
-  if (interventions > 0 || active?.status === 'approval') {
+  // A turn stopped at a request nobody here knows still waits; one whose only
+  // request is being answered goes on.
+  if (pendingApprovals + (pendingQuestions ?? 0) > 0 || (active?.status === 'approval' && facts.approvals.length === 0)) {
     return { ...base, kind: 'needs_you', turnId: active?.turnId ?? null, startedAt: active?.startedAt }
   }
   if (active) {
     return { ...base, kind: 'working', turnId: active.turnId, startedAt: active.startedAt }
+  }
+  if (notPrepared(facts)) {
+    return { ...base, kind: 'unavailable', turnId: terminal?.turnId ?? null }
   }
   if (terminal && latestOutcome) {
     const kind: PaneStatusKind = latestOutcome === 'completed' ? 'done' : latestOutcome
@@ -287,7 +329,7 @@ export function derivePaneStatus(input: PaneStatusInput): PaneStatus {
       stopReason: latestOutcome === 'stopped' ? terminal.stopReason : undefined,
     }
   }
-  return { ...base, kind: 'idle', turnId: null }
+  return { ...base, kind: availability === 'ready' ? 'idle' : availability === 'error' ? 'unavailable' : 'loading', turnId: null }
 }
 
 export function samePaneStatus(a: PaneStatus | null, b: PaneStatus): boolean {
@@ -296,7 +338,7 @@ export function samePaneStatus(a: PaneStatus | null, b: PaneStatus): boolean {
     a.kind === b.kind && a.sessionId === b.sessionId && a.turnId === b.turnId &&
     a.latestTerminalTurnId === b.latestTerminalTurnId && a.latestOutcome === b.latestOutcome &&
     a.unread === b.unread && a.unreadResultCount === b.unreadResultCount &&
-    a.pendingApprovals === b.pendingApprovals && a.pendingQuestions === b.pendingQuestions &&
+    a.pendingApprovals === b.pendingApprovals && a.pendingQuestions === b.pendingQuestions && a.queued === b.queued &&
     a.startedAt === b.startedAt && a.completedAt === b.completedAt &&
     a.error === b.error && a.availability === b.availability &&
     a.stopReason?.code === b.stopReason?.code && a.stopReason?.message === b.stopReason?.message

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { useEngineData, useOptionalEngineCommands, useRuntimeStore } from '../engine/EngineContext'
-import { findSession } from '../engine/findSession'
+import { findSession, sessionConnection } from '../engine/findSession'
+import { queuedMessages, subscribeSessionQueue } from '../engine/sessionQueue'
 import { onNotificationActivated, onNotificationReplied, sendSystemNotification } from '../../services/notifications'
 import { useComposerStore } from '../../stores/composer'
 import { useAgencyStore } from '../../stores/agency'
@@ -17,10 +18,11 @@ import {
 } from '../engine/sessionSelectors'
 import type { TurnTimeline } from '../activity/types'
 import { isDraftPane, useBoardStore } from '../../stores/board'
-import { unreadResultCount, useBoardAttentionStore, type TerminalSource } from '../../stores/boardAttention'
+import { useBoardAttentionStore, type TerminalSource } from '../../stores/boardAttention'
 import { useBoardStatusStore } from '../../stores/boardStatus'
 import { useEnvironments } from '../../stores/environments'
-import { getPendingQuestions, subscribePendingQuestions } from '../questions/usePendingQuestions'
+import { readMarksOf, useSessionReads } from '../../stores/sessionReads'
+import { knownPendingQuestions, subscribePendingQuestions } from '../questions/usePendingQuestions'
 import { useAttentionIndicators } from '../notifications/attentionIndicators'
 import { useUIStore } from '../../stores/ui'
 import { getWindowAttention } from '../../hooks/useWindowAttention'
@@ -31,6 +33,7 @@ import { useWindowTitle } from '../../hooks/useWindowTitle'
 import { projectDisplayName } from '../projects/workspaceModel'
 import { useI18n } from '../../i18n'
 import { useBoardNotifications, type ConversationTarget } from './useBoardNotifications'
+import { usePanePreparation } from './panePreparation'
 import { useCallback } from 'react'
 
 const ACTIVE = new Set(['running', 'approval', 'cancelling'])
@@ -186,42 +189,56 @@ export default function BoardActivityController() {
   }, [data.ready, data.sessionsLoaded, data.sessionsError, data.sessionsById, places, t])
 
   // -- estado derivado central por panel (toolbar, barra superior, título) ----
+  // With the same facts the open pane reads (`usePaneSession`), so they agree.
   const memberKey = members.map((pane) => `${pane.paneId}:${pane.sessionId}`).join('|')
+  const known = useRef(data)
+  known.current = data
+  const publishStatus = useRef<() => void>(() => undefined)
   useEffect(() => {
     const panes = memberKey ? memberKey.split('|').map((item) => { const [paneId, sessionId] = item.split(':'); return { paneId, sessionId } }) : []
     const sessionIds = [...new Set(panes.map((pane) => pane.sessionId))]
     const publish = () => {
       const runtime = store.getState()
       const attention = useBoardAttentionStore.getState().sessions
+      const prepared = usePanePreparation.getState().bySession
+      const { ready, sessionsById, historyPhases } = known.current
       const previous = useBoardStatusStore.getState().byPane
       const next: Record<string, PaneStatus> = {}
       let changed = Object.keys(previous).length !== panes.length
-      for (const pane of panes) {
-        const receipts = attention[pane.sessionId]
+      for (const { paneId, sessionId } of panes) {
         const status = derivePaneStatus({
-          sessionId: pane.sessionId,
-          timelines: selectSessionTimelines(runtime, pane.sessionId),
-          pendingApprovals: selectSessionApprovals(runtime, pane.sessionId).length,
-          pendingQuestions: getPendingQuestions(pane.sessionId).length,
-          unreadResultCount: unreadResultCount(receipts),
-          availability: !data.ready ? 'disconnected' : data.sessionsById[pane.sessionId] ? 'ready' : 'loading',
+          sessionId,
+          row: sessionsById[sessionId],
+          timelines: selectSessionTimelines(runtime, sessionId),
+          approvals: selectSessionApprovals(runtime, sessionId),
+          questions: knownPendingQuestions(sessionId),
+          receipts: attention[sessionId],
+          marks: readMarksOf(sessionId),
+          queued: queuedMessages(sessionId),
+          connection: sessionConnection(sessionId, ready),
+          prepared: prepared[sessionId],
+          historyPhase: historyPhases?.[sessionId],
         })
-        const before = previous[pane.paneId] ?? null
-        if (samePaneStatus(before, status)) next[pane.paneId] = before as PaneStatus
-        else { next[pane.paneId] = status; changed = true }
+        const before = previous[paneId] ?? null
+        if (samePaneStatus(before, status)) next[paneId] = before as PaneStatus
+        else { next[paneId] = status; changed = true }
       }
       if (changed) useBoardStatusStore.getState().publish(next)
     }
-    publish()
+    publishStatus.current = publish
     const unsubscribers = [
       store.subscribe(publish),
       useBoardAttentionStore.subscribe(publish),
-      ...sessionIds.map((sessionId) => subscribePendingQuestions(sessionId, publish)),
+      useSessionReads.subscribe(publish),
+      useEnvironments.subscribe(publish),
+      usePanePreparation.subscribe(publish),
+      ...sessionIds.flatMap((sessionId) => [subscribePendingQuestions(sessionId, publish), subscribeSessionQueue(sessionId, publish)]),
     ]
     return () => {
       for (const stop of unsubscribers) stop()
     }
-  }, [store, memberKey, data.ready, data.sessionsById])
+  }, [store, memberKey])
+  useEffect(() => publishStatus.current(), [memberKey, data.ready, data.sessionsById, data.historyPhases])
 
   // -- avisos y título de ventana -------------------------------------------------
   // Avisos de todas las conversaciones (#33): nombre de cualquiera, preguntas

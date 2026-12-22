@@ -501,7 +501,7 @@ function App() {
     const record = session.sessionsById[id]
     // Las conversaciones de la Agency no están en la lista de Rinari.
     if (!record && useAgencyStore.getState().sessionLabels[id]) return useAgencyStore.getState().sessionLabels[id]
-    return record?.title || (record?.project_root ? projectDisplayName(record.project_root) : null) || translate(lang, 'sidebar.newChat')
+    return record?.title || (record?.project_root ? projectDisplayName(record.project_root) : null) || translate(lang, record ? 'sidebar.newChat' : 'board.pane.untitled')
   }
   const focusedBoardPane = boardPanes.find((pane) => pane.paneId === boardFocusedPaneId) ?? null
 

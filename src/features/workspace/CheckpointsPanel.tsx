@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { commandMessage, engineApi } from '../../services/engine'
-import { useI18n } from '../../i18n'
+import { useI18n, type I18nKey } from '../../i18n'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -17,6 +17,37 @@ type Checkpoint = Record<string, unknown>
 
 function str(value: unknown): string {
   return typeof value === 'string' ? value : ''
+}
+
+function rows(value: unknown): Checkpoint[] {
+  return Array.isArray(value) ? (value as Checkpoint[]) : []
+}
+
+/** Qué haría una restauración con cada archivo (`operations`: `action` y, si no lo cambia, `code`). */
+const OUTCOME: Record<string, I18nKey> = {
+  restore: 'workspace.point.restore',
+  delete: 'workspace.point.delete',
+  same: 'workspace.point.same',
+  user: 'workspace.point.user',
+  mixed: 'workspace.point.mixed',
+  not_kept: 'workspace.point.notKept',
+}
+
+/** Lo que hay que saber de un archivo del punto antes de restaurar; nada en el caso normal. */
+function noteOf(file: Checkpoint): I18nKey | null {
+  if (file['ownership'] === 'user' || file['ownership'] === 'mixed') return OUTCOME[file['ownership']]
+  if (file['prior_source'] === 'unstored') return OUTCOME.not_kept
+  return file['exists'] === false ? 'workspace.point.gone' : null
+}
+
+/** Un archivo y lo que hay que saber de él: debajo cuando no caben juntos, nunca cortado. */
+function PointFile({ path, note, className }: { path: string; note: string | null; className: string }) {
+  return (
+    <li className="flex flex-wrap items-baseline gap-x-2 text-[12px]">
+      <span className={`max-w-full truncate font-mono ${className}`} title={path}>{path}</span>
+      {note && <span className="text-[var(--text-subtle)]">{note}</span>}
+    </li>
+  )
 }
 
 /**
@@ -94,8 +125,12 @@ export default function CheckpointsPanel({ path }: { path: string }) {
     if (!openId) return
     setWorking(true)
     try {
-      await engineApi.checkpointRestore({ path, checkpoint_id: openId })
-      toast.success(t('workspace.restored'))
+      const { result } = await engineApi.checkpointRestore({ path, checkpoint_id: openId })
+      const restored = rows(result['applied']).length
+      const failed = rows(result['skipped']).filter(row => row['code'] === 'failed').map(row => str(row['path']))
+      if (failed.length > 0) toast.error(t('workspace.point.failed', { files: failed.join(', ') }))
+      if (restored > 0) toast.success(restored === 1 ? t('workspace.point.doneOne') : t('workspace.point.done', { n: restored }))
+      else if (failed.length === 0) toast.success(t('workspace.point.nothing'))
       setConfirming(false)
       setPreview(null)
     } catch (err) {
@@ -105,11 +140,10 @@ export default function CheckpointsPanel({ path }: { path: string }) {
     }
   }
 
-  function previewFiles(): string[] {
-    const value = preview?.['restored'] ?? preview?.['files'] ?? []
-    return Array.isArray(value)
-      ? value.map((v) => (typeof v === 'string' ? v : str((v as Checkpoint)['path'])))
-      : []
+  const operations = rows(preview?.['operations'])
+  const outcomeOf = (row: Checkpoint) => {
+    const known = OUTCOME[str(row['action'])] ?? OUTCOME[str(row['code'])]
+    return known ? t(known) : str(row['reason'])
   }
 
   if (loading) return <p role="status" className="text-sm text-[var(--text-subtle)]">{t('workspace.loadingCheckpoints')}</p>
@@ -128,9 +162,7 @@ export default function CheckpointsPanel({ path }: { path: string }) {
       {points.map((point, i) => {
         const id = str(point['id'])
         const isOpen = openId === id
-        const files = Array.isArray(detail?.['files'])
-          ? (detail?.['files'] as Array<Record<string, unknown>>)
-          : []
+        const files = rows(detail?.['files'])
         return (
           <div key={id || i} className="overflow-hidden rounded-xl border border-[var(--border)]">
             <button
@@ -149,15 +181,10 @@ export default function CheckpointsPanel({ path }: { path: string }) {
               <div className="space-y-2 border-t border-[var(--border)] px-3 py-2.5">
                 {files.length > 0 && (
                   <ul className="space-y-0.5">
-                    {files.map((file, j) => (
-                      <li
-                        key={j}
-                        className="truncate font-mono text-[12px] text-[var(--text-muted)]"
-                      >
-                        {str(file['path'])}
-                        {str(file['status']) !== '' && ` · ${str(file['status'])}`}
-                      </li>
-                    ))}
+                    {files.map((file) => {
+                      const note = noteOf(file)
+                      return <PointFile key={str(file['path'])} path={str(file['path'])} note={note && t(note)} className="text-[var(--text-muted)]" />
+                    })}
                   </ul>
                 )}
                 <div className="flex gap-2">
@@ -183,11 +210,12 @@ export default function CheckpointsPanel({ path }: { path: string }) {
                     <p className="text-[11px] font-semibold text-[var(--text-subtle)] uppercase">
                       {t('workspace.preview')}
                     </p>
+                    {operations.length === 0 && (
+                      <p className="mt-1 text-[12px] text-[var(--text-muted)]">{t('workspace.point.nothing')}</p>
+                    )}
                     <ul className="mt-1 space-y-0.5">
-                      {previewFiles().map((file) => (
-                        <li key={file} className="truncate font-mono text-[12px] text-[var(--text)]">
-                          {file}
-                        </li>
+                      {operations.map((row) => (
+                        <PointFile key={str(row['path'])} path={str(row['path'])} note={outcomeOf(row)} className="text-[var(--text)]" />
                       ))}
                     </ul>
                   </div>

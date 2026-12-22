@@ -43,11 +43,23 @@ const CODES: Record<string, I18nKey> = {
   'no changes in the folder': 'schedules.reason.no_changes',
 }
 
+/** Lo que hace un comando que Rinari no ejecuta en ningún modo, como lo dice el Engine. */
+const NEVER_RUNS = /^Not run: on the catastrophic list: the command (.+); Rinari never runs it$/
+const NEVER: Record<string, I18nKey> = {
+  'deletes the system root, a whole drive or the home folder': 'schedules.reason.never.wipes',
+  'formats a disk': 'schedules.reason.never.formats',
+  'formats a drive': 'schedules.reason.never.formats',
+  'repartitions disks': 'schedules.reason.never.repartitions',
+  'writes straight to a physical disk': 'schedules.reason.never.raw_disk',
+  'is a fork bomb': 'schedules.reason.never.fork_bomb',
+}
+
 const PHRASES: readonly EnginePhrase[] = [
   // Pidió un permiso que nadie respondió: siguió sin ese paso y quedó bloqueada.
   [/^nobody answered in time: (?<value>.+)$/s, 'schedules.reason.unanswered'],
   [/^exit code (?<value>-?\d+)$/, 'schedules.reason.exit_code'],
   [/^timed out after (?<value>\d+(?:\.\d+)?)s$/, 'schedules.reason.timed_out'],
+  [/^Not run: command targets private restoration data$/, 'schedules.reason.undo_data'],
   [/^Not run: (?<value>.+)$/s, 'schedules.reason.not_run'],
   // Su conversación no la deja correr.
   [/^Session .+ is closed; resume it before starting turns\.$/, 'schedules.reason.conversation_closed'],
@@ -97,6 +109,8 @@ export function reasonText(reason: string, t: Translate): string {
   }
   const alone = phraseText(NOTES, reason, t)
   if (alone) return sentence(alone)
+  const never = NEVER[NEVER_RUNS.exec(reason)?.[1] ?? '']
+  if (never) return t('schedules.reason.never', { value: t(never) })
   const said = phraseText(PHRASES, reason, t)
   if (said) return said
   const unwoken = NOT_WOKEN.exec(reason)?.[1]

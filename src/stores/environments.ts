@@ -46,7 +46,10 @@ interface EnvironmentsState {
   defaultEngine: string
   /** El elegido en el composer para la conversación que aún no existe. */
   draftEngine: string | null
-  /** El que se edita en Ajustes mientras están abiertos; `null` fuera de Ajustes. */
+  /**
+   * El que se edita en Ajustes mientras están abiertos; `null` fuera de
+   * Ajustes. Lo suelta `ui.ts` al cambiar de vista.
+   */
   settingsEngine: string | null
   /** Une lo que dice main: los servidores emparejados y el estado de cada Engine. */
   applyView(view: EnginesView): void

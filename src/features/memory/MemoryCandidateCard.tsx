@@ -36,7 +36,9 @@ function initialPlace(candidate: CandidateView): Place {
  * aprobar con el texto corregido) o Descartar. La misma tarjeta vive en el
  * chat y en Ajustes → Memoria; el estado lo decide el Engine.
  */
-export function MemoryCandidateCard({ candidate, status, variant = 'chat' }: {
+export function MemoryCandidateCard({ engine, candidate, status, variant = 'chat' }: {
+  /** Whose memory it would enter: the conversation's environment, or the one being edited. */
+  engine: string
   candidate: CandidateView
   status: CandidateStatus
   variant?: 'chat' | 'settings'
@@ -67,7 +69,7 @@ export function MemoryCandidateCard({ candidate, status, variant = 'chat' }: {
       const where = decision === 'allow_once' && place !== initialPlace(candidate)
         ? { place, ...(place === 'project' && candidate.project_root ? { project_root: candidate.project_root } : {}) }
         : {}
-      await resolveCandidate(candidate.id, decision, edits, where)
+      await resolveCandidate(engine, candidate.id, decision, edits, where)
       setEditing(false)
     } catch (e) {
       toast.error(memoryErrorMessage(e, t))

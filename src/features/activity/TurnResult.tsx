@@ -5,6 +5,7 @@ import { hasTranslation, useI18n, type I18nKey } from '../../i18n'
 import { commandMessage, engineApi, errorText } from '../../services/engine'
 import { copyText } from '../../lib/clipboard'
 import { cn } from '../../lib/utils'
+import { contextEngine, engineOfSession } from '../../platform/environments'
 import { useUIStore } from '../../stores/ui'
 import PlanCard from '../plan/PlanCard'
 import MessageBubble from '../../components/MessageBubble'
@@ -281,6 +282,8 @@ function FailureDiagnostics({ details, code }: { details: Record<string, unknown
 
 function FailureCause({ timeline }: { timeline: TurnTimeline }) {
   const { t } = useI18n()
+  // Two environments can have a provider of the same name: this is about the one that failed.
+  const environment = engineOfSession(timeline.sessionId) ?? contextEngine()
   const openProvider = useUIStore((s) => s.openProvider)
   const requestModelPicker = useUIStore((s) => s.requestModelPicker)
   const cause = turnFailure(timeline.errorDetails, timeline.errorCode)
@@ -325,7 +328,7 @@ function FailureCause({ timeline }: { timeline: TurnTimeline }) {
           {tab && (
             <button
               type="button"
-              onClick={() => openProvider({ providerId: cause.providerId, alias: cause.providerAlias, tab })}
+              onClick={() => openProvider({ providerId: cause.providerId, alias: cause.providerAlias, tab }, environment)}
               className="btn btn-secondary btn-xs"
             >
               {cause.kind === 'key' ? t('failure.action.key', { provider }) : t(`failure.action.${tab}` as I18nKey)}
@@ -337,7 +340,7 @@ function FailureCause({ timeline }: { timeline: TurnTimeline }) {
               data-testid="failure-enable-provider"
               onClick={() => {
                 const alias = cause.providerAlias!
-                void engineApi.providerUpdate(alias, { enabled: true })
+                void engineApi.providerUpdate(alias, { enabled: true }, environment)
                   .then(() => {
                     toast.success(t('providers.enabledToast', { name: alias }))
                     return commands?.refreshCatalog(false)

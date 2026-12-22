@@ -56,7 +56,7 @@ it('tells once when a connector needs to sign in again, also with the app in the
   status('gmail', 'reauth_required')
   expect(sendSystemNotification).toHaveBeenCalledTimes(1)
   expect(sendSystemNotification).toHaveBeenCalledWith(expect.objectContaining({ title: 'Hay que reconectar gmail', needsYou: true }))
-  expect(useNotificationCenter.getState().items).toEqual([expect.objectContaining({ id: 'reauth:gmail', tone: 'warning', target: { kind: 'connector', name: 'gmail' } })])
+  expect(useNotificationCenter.getState().items).toEqual([expect.objectContaining({ id: 'reauth:gmail', tone: 'warning', target: { kind: 'connector', name: 'gmail', engine: 'local' } })])
   status('gmail', 'connected')
   status('gmail', 'reauth_required')
   expect(sendSystemNotification).toHaveBeenCalledTimes(2)
@@ -85,6 +85,10 @@ it('the connector of the same name in another environment is another one', async
   status('gmail', 'reauth_required', 'srv')
   expect(sendSystemNotification).toHaveBeenCalledTimes(2)
   expect(bell()).toEqual(['reauth:gmail', 'reauth:srv:gmail'])
+  // Each row opens the one it talks about.
+  expect(useNotificationCenter.getState().items.map((item) => item.target)).toEqual([
+    { kind: 'connector', name: 'gmail', engine: 'srv' }, { kind: 'connector', name: 'gmail', engine: 'local' },
+  ])
   status('gmail', 'connected', 'srv')
   expect(bell()).toEqual(['reauth:gmail'])
 })

@@ -34,6 +34,8 @@ type OpenFile = (path: string, turnId?: string, from?: string) => void
  * dentro de un documento abierto, los relativos parten de su carpeta.
  */
 interface FileActions {
+  /** Con qué conversación se leen. */
+  sessionId: string
   /** Qué es el archivo y, si es imagen, audio o video, su URL servida por el host. */
   media: (path: string, turnId?: string, from?: string) => Promise<WorkspaceMedia>
   open: OpenFile
@@ -171,7 +173,7 @@ export function PathCode({ text, className }: { text: string; className?: string
   useEffect(() => {
     if (!actions || !looksLikeLocalPath(text)) return
     let live = true
-    const key = `${turnId ?? ''}|${text}`
+    const key = `${actions.sessionId}|${turnId ?? ''}|${text}`
     let check = pathChecks.get(key)
     if (!check) {
       check = actions.media(text, turnId).then(() => true, () => false)
@@ -779,6 +781,7 @@ export function FileViewer({ onClose, className = '' }: { onClose?: () => void; 
               <FileTurnContext.Provider value={selected.turnId}>
                 <FileContext.Provider
                   value={{
+                    sessionId: selected.readAs ?? selected.sessionId,
                     open: (path) => open(nested(path), selected.turnId, selected.readAs),
                     media: (path) => controller.media(nested(path), selected.turnId, selected.readAs),
                     reveal: (path) => reveal(nested(path), selected.turnId, selected.readAs),

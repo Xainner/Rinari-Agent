@@ -12,6 +12,9 @@ vi.mock('../../services/engine', async (original) => ({
   engineApi: { projectInitStart, goalSet, contextStatus, contextSettingsGet, contextSettingsSet },
 }))
 
+import { rememberSessionEngine, resetEnvironmentsForTests } from '../../platform/environments'
+import { useEnvironments } from '../../stores/environments'
+import { useUIStore } from '../../stores/ui'
 import { runUiCommand, type UiCommandDeps } from './slashUi'
 
 const deps = (patch: Partial<UiCommandDeps> = {}): UiCommandDeps => ({
@@ -52,6 +55,15 @@ describe('/init (#81)', () => {
     expect(projectInitStart).not.toHaveBeenCalled()
     expect(toast).toHaveBeenCalledTimes(1)
   })
+})
+
+it('/skills opens the library of the environment its conversation lives in', async () => {
+  rememberSessionEngine('ses_far', 'srv')
+  expect(await runUiCommand('skills', '', deps({ sessionId: 'ses_far' }))).toBe(true)
+  expect(useUIStore.getState()).toMatchObject({ view: 'settings', settingsSection: 'skills' })
+  expect(useEnvironments.getState().settingsEngine).toBe('srv')
+  useUIStore.getState().goChat()
+  resetEnvironmentsForTests()
 })
 
 describe('/goal in a new conversation', () => {

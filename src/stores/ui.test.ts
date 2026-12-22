@@ -1,10 +1,41 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest'
+import { useEnvironments } from './environments'
 import { DEFAULT_FLOW_HOME, DEFAULT_SHORTCUT_BINDINGS, readFlowScopes, useUIStore } from './ui'
 
 beforeEach(() => {
   window.localStorage.clear()
   useUIStore.setState({ view: 'chat', lastWorkspaceView: 'chat', projectRoot: null, sidebarOpen: true })
+})
+
+describe('what is opened by its name, in the environment that has it', () => {
+  const editing = () => useEnvironments.getState().settingsEngine
+
+  it('Settings opens there, and lets it go on leaving', () => {
+    const ui = useUIStore.getState()
+    ui.openConnector('notion', 'srv')
+    expect(useUIStore.getState()).toMatchObject({ view: 'settings', settingsSection: 'mcp', connectorFocus: 'notion' })
+    expect(editing()).toBe('srv')
+    // From one of its notices to another one, without leaving Settings.
+    ui.openSkill('release-notes', 'local')
+    expect(editing()).toBe('local')
+    ui.openProvider({ alias: 'openai', tab: 'usage' }, 'srv')
+    expect(editing()).toBe('srv')
+    // Left before the page got to load: nothing keeps asking the server.
+    ui.goBackToWork()
+    expect(editing()).toBeNull()
+  })
+
+  it('without one, Settings decides as it opens', () => {
+    useUIStore.getState().goSettings('memory')
+    expect(editing()).toBeNull()
+    useUIStore.getState().goSettings('memory', 'srv')
+    expect(editing()).toBe('srv')
+    // Another section of the Settings already open stays in the one being edited.
+    useUIStore.getState().goSettings('skills')
+    expect(editing()).toBe('srv')
+    useUIStore.getState().goChat()
+  })
 })
 
 describe('Normal / Boards navigation', () => {

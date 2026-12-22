@@ -2039,13 +2039,13 @@ export const engineApi = {
     platform().command<{ skill: SkillDetail }>('skill_write', { name, content }),
   skillImportScan: () => platform().command<{ candidates: SkillCandidate[] }>('skill_import_scan'),
   skillPendingList: () => platform().command<{ pending: SkillProposal[] }>('skill_pending_list'),
-  skillPendingApprove: (name: string) =>
-    platform().command<{ skill: SkillDetail; turned_off?: string[] }>('skill_pending_approve', { name }),
-  skillPendingReject: (name: string) =>
-    platform().command<{ rejected: boolean }>('skill_pending_reject', { name }),
+  skillPendingApprove: (name: string, engine?: string) =>
+    platform().command<{ skill: SkillDetail; turned_off?: string[] }>('skill_pending_approve', { name }, engine ? { engine } : undefined),
+  skillPendingReject: (name: string, engine?: string) =>
+    platform().command<{ rejected: boolean }>('skill_pending_reject', { name }, engine ? { engine } : undefined),
   /** Deshacer una skill aprendida: su versión anterior, o fuera si era nueva. */
-  skillRevert: (name: string) =>
-    platform().command<{ name: string; restored: string | null; removed: boolean; turned_on?: string[] }>('skill_revert', { name }),
+  skillRevert: (name: string, engine?: string) =>
+    platform().command<{ name: string; restored: string | null; removed: boolean; turned_on?: string[] }>('skill_revert', { name }, engine ? { engine } : undefined),
   /** Pares de skills del dueño que parecen la misma tarea. */
   skillDuplicatesList: () => platform().command<{ pairs: SkillDuplicatePair[] }>('skill_duplicates_list'),
   /** «No son duplicados»: el par deja de aparecer. */
@@ -2111,13 +2111,13 @@ export const engineApi = {
     platform().command<{ pty_id: string; alive: boolean; exit_code: number | null }>('pty_terminate', { pty_id: ptyId }),
   // Tareas programadas: las corre el Engine, con la app abierta o en la bandeja.
   // Rinari Agency (agency_agents_v1): agentes del perfil activo y su tarjeta.
-  agencyAgents: (options?: { includeArchived?: boolean }) =>
+  agencyAgents: (options?: { includeArchived?: boolean }, engine?: string) =>
     platform().command<{ agents: AgencyAgent[] }>('agency_agent_list', {
       rinari_profile_id: 'active',
       include_archived: options?.includeArchived ?? null,
-    }),
-  agencyAgent: (agentId: string) =>
-    platform().command<{ agent: AgencyAgent; sessions: Array<SessionSummary & AgencyAgentSession> }>('agency_agent_get', { agent_id: agentId }),
+    }, engine ? { engine } : undefined),
+  agencyAgent: (agentId: string, engine?: string) =>
+    platform().command<{ agent: AgencyAgent; sessions: Array<SessionSummary & AgencyAgentSession> }>('agency_agent_get', { agent_id: agentId }, engine ? { engine } : undefined),
   agencyCreateAgent: (agent: AgencyAgentInput) =>
     platform().command<{ agent: AgencyAgent }>('agency_agent_create', {
       agent: agent as unknown as Record<string, unknown>,
@@ -2157,12 +2157,12 @@ export const engineApi = {
   /** Crea el equipo de una plantilla con agentes nuevos; `model`: el de todos ellos (null: el de siempre). */
   agencyTeamFromTemplate: (templateId: string, model: string | null, language?: string) =>
     platform().command<{ team: AgencyTeam; agents: AgencyAgent[] }>('agency_team_from_template', { template_id: templateId, model, ...(language ? { language } : {}) }),
-  agencyStatus: () => platform().command<AgencyStatus>('agency_status', { rinari_profile_id: 'active' }),
+  agencyStatus: (engine?: string) => platform().command<AgencyStatus>('agency_status', { rinari_profile_id: 'active' }, engine ? { engine } : undefined),
   /** «Detener a todos»: corta los turnos de los agentes y pausa sus reglas activas. */
-  agencyStopAll: () =>
-    platform().command<{ cancelled_turns: number; paused_rules: number; blocked_errands?: number }>('agency_stop_all', { rinari_profile_id: 'active' }),
+  agencyStopAll: (engine?: string) =>
+    platform().command<{ cancelled_turns: number; paused_rules: number; blocked_errands?: number }>('agency_stop_all', { rinari_profile_id: 'active' }, engine ? { engine } : undefined),
   /** Después de «Detener a todos»: el tablero vuelve a trabajar (lo trabado sigue trabado). */
-  agencyResume: () => platform().command<{ resumed: boolean; resumed_rules?: number; restored_errands?: number }>('agency_resume', { rinari_profile_id: 'active' }),
+  agencyResume: (engine?: string) => platform().command<{ resumed: boolean; resumed_rules?: number; restored_errands?: number }>('agency_resume', { rinari_profile_id: 'active' }, engine ? { engine } : undefined),
   /** La memoria propia de un agente (D-24); se edita y olvida con memoryApi. */
   agencyAgentMemory: (agentId: string) =>
     platform().command<{ records: MemoryRecord[]; count: number }>('agency_agent_memory_list', { agent_id: agentId }),
@@ -2218,8 +2218,8 @@ export const engineApi = {
       ...(connector ? { connector } : {}),
     }),
   // Rinari Agency A2 (agency_teams_v1): equipos, oficina, pizarra y ajustes.
-  agencyTeams: () =>
-    platform().command<{ teams: AgencyTeam[] }>('agency_team_list', { rinari_profile_id: 'active' }),
+  agencyTeams: (engine?: string) =>
+    platform().command<{ teams: AgencyTeam[] }>('agency_team_list', { rinari_profile_id: 'active' }, engine ? { engine } : undefined),
   agencyTeam: (teamId: string) =>
     platform().command<{ team: AgencyTeam; errands: Errand[]; messages: OfficeMessage[] }>('agency_team_get', { team_id: teamId }),
   agencyCreateTeam: (team: AgencyTeamInput) =>
@@ -2302,7 +2302,7 @@ export const engineApi = {
     platform().command<{ errand: Errand }>('agency_errand_cancel', { errand_id: errandId }),
   agencyRetryErrand: (errandId: string) =>
     platform().command<{ errand: Errand }>('agency_errand_retry', { errand_id: errandId }),
-  agencySettings: () => platform().command<AgencySettingsData>('agency_settings_get'),
+  agencySettings: (engine?: string) => platform().command<AgencySettingsData>('agency_settings_get', undefined, engine ? { engine } : undefined),
   agencySetSettings: (patch: { budget?: AgentBudget; errand_mode?: ErrandMode }) =>
     platform().command<AgencySettingsData>('agency_settings_set', {
       budget: patch.budget ?? null,
@@ -2315,10 +2315,10 @@ export const engineApi = {
     platform().command<{ task: ScheduledTask; runs: ScheduledRun[] }>('schedule_get', { task_id: taskId }, engine ? { engine } : undefined),
   scheduleCreate: (task: ScheduledTaskInput) =>
     platform().command<{ task: ScheduledTask }>('schedule_create', { task: task as unknown as Record<string, unknown> }),
-  scheduleUpdate: (taskId: string, patch: Partial<ScheduledTaskInput>) =>
-    platform().command<{ task: ScheduledTask }>('schedule_update', { task_id: taskId, patch: patch as unknown as Record<string, unknown> }),
-  scheduleDelete: (taskId: string) =>
-    platform().command<{ deleted: boolean }>('schedule_delete', { task_id: taskId }),
+  scheduleUpdate: (taskId: string, patch: Partial<ScheduledTaskInput>, engine?: string) =>
+    platform().command<{ task: ScheduledTask }>('schedule_update', { task_id: taskId, patch: patch as unknown as Record<string, unknown> }, engine ? { engine } : undefined),
+  scheduleDelete: (taskId: string, engine?: string) =>
+    platform().command<{ deleted: boolean }>('schedule_delete', { task_id: taskId }, engine ? { engine } : undefined),
   /** «Probar» una regla propuesta: responde con un job; el resultado llega como `schedule.rehearsed`. */
   scheduleRehearse: (task: ScheduledTaskInput) =>
     platform().command<{ status: 'started'; job_id: string }>('schedule_rehearse', { task: task as unknown as Record<string, unknown> }),
@@ -2675,9 +2675,11 @@ export const engineApi = {
       cascade: cascade ?? null,
     }),
 
-  providerList: () =>
+  providerList: (engine?: string) =>
     platform().command<{ providers: ProviderSummary[]; active_alias: string | null }>(
       "provider_list",
+      undefined,
+      engine ? { engine } : undefined,
     ),
   providerCatalog: () => platform().command<{ presets: ProtocolProviderPreset[]; version: string }>('provider_catalog_get'),
   providerUsage: (ref: string, refresh = false) => platform().command<ProviderUsageSnapshot>('provider_usage_get', { ref, refresh }),
@@ -2731,11 +2733,12 @@ export const engineApi = {
       secret_env?: string;
       enabled?: boolean;
     },
+    engine?: string,
   ) =>
     platform().command<{ provider: ProviderSummary }>("provider_update", {
       reference,
       ...patch,
-    }),
+    }, engine ? { engine } : undefined),
   providerRemove: (reference: string, switchTo?: string) =>
     platform().command<{ removed: { id: string; alias: string } }>("provider_remove", {
       reference,
@@ -2753,11 +2756,11 @@ export const engineApi = {
     ),
 
   /** Without `includeDisabled`, a turned-off provider's models are left out (#97). */
-  modelList: (provider?: string, includeDisabled?: boolean) =>
+  modelList: (provider?: string, includeDisabled?: boolean, engine?: string) =>
     platform().command<{ models: ModelSummary[] }>("model_list", {
       provider: provider ?? null,
       include_disabled: includeDisabled ?? null,
-    }),
+    }, engine ? { engine } : undefined),
   modelGet: (reference: string, provider?: string) =>
     platform().command<{ model: ModelSummary }>("model_get", {
       reference,
@@ -2796,7 +2799,7 @@ export const engineApi = {
     platform().command<{ providers: Record<string, DiscoveredModel[]> }>("model_discover", {
       provider: provider ?? null,
     }),
-  modelDiscoveryStart: (provider?: string) =>
+  modelDiscoveryStart: (provider?: string, engine?: string) =>
     platform().command<{
       job_id: string;
       status: 'running' | 'completed';
@@ -2804,7 +2807,7 @@ export const engineApi = {
       providers?: Record<string, DiscoveredModel[]>;
       /** Aliases the Engine saved, per provider (#93). */
       added?: Record<string, string[]>;
-    }>('model_discovery_start', { provider: provider ?? null }),
+    }>('model_discovery_start', { provider: provider ?? null }, engine ? { engine } : undefined),
   /** `addNew` also saves the models a provider started offering (desktop refresh). */
   modelRefresh: (provider?: string, addNew = false) =>
     platform().command<ModelRefreshResult>("model_refresh", { provider: provider ?? null, add_new: addNew }),

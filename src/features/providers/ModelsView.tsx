@@ -5,6 +5,7 @@ import { engineApi, onEngineEvent, type ModelSummary, type ProviderSummary } fro
 import { Section } from '../../components/settings/parts'
 import ProviderLogo from '../../components/ProviderLogo'
 import ModelCatalog, { modelMatches } from './ModelCatalog'
+import type { CatalogLists } from './ProvidersView'
 
 /**
  * Ajustes > Modelos: un buscador y un grupo plegable por proveedor.
@@ -15,10 +16,12 @@ import ModelCatalog, { modelMatches } from './ModelCatalog'
  */
 export default function ModelsView({
   providers,
+  lists = 'known',
   onChanged,
   onAddProvider,
 }: {
   providers: ProviderSummary[]
+  lists?: CatalogLists
   onChanged: () => void
   onAddProvider: () => void
 }) {
@@ -60,6 +63,7 @@ export default function ModelsView({
     })
   }, [providers, models, needle])
 
+  if (lists !== 'known') return lists === 'loading' ? <div className="h-24 motion-safe:animate-pulse" aria-busy="true" /> : null
   if (providers.length === 0) {
     return (
       <div className="space-y-4">

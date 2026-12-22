@@ -12,6 +12,8 @@ import { inputClass, Section } from '../../components/settings/parts'
 import { SearchField } from '../../components/ui/SearchField'
 import { SegTabPill } from '../../components/ui/SegTabPill'
 import { memoryApi } from '../../services/memory'
+import { LOCAL_ENGINE } from '../../platform/environments'
+import { useShownEngine } from '../../stores/environments'
 import { MemoryCandidateCard } from './MemoryCandidateCard'
 import { MemoryPortability } from './MemoryPortability'
 import { PlaceIcon } from './placeIcon'
@@ -50,7 +52,8 @@ export function isStale(record: MemoryRecord, now = Date.now()): boolean {
 
 export default function MemorySettings({ onOpenSession }: { onOpenSession?: (id: string) => void } = {}) {
   const { t } = useI18n()
-  const memory = useMemoryState()
+  const environment = useShownEngine()
+  const memory = useMemoryState(environment)
   const pending = memory.candidates.filter((candidate) => effectiveCandidateStatus(memory, candidate.id, 'pending').status === 'pending')
 
   return (
@@ -64,7 +67,7 @@ export default function MemorySettings({ onOpenSession }: { onOpenSession?: (id:
         <Section title={t('memory.pending.title')} desc={t('memory.pending.desc')} anchor="memory-pending">
           <div className="space-y-2">
             {pending.map((candidate) => (
-              <MemoryCandidateCard key={candidate.id} variant="settings" status="pending" candidate={candidate} />
+              <MemoryCandidateCard key={candidate.id} engine={environment} variant="settings" status="pending" candidate={candidate} />
             ))}
           </div>
         </Section>
@@ -128,7 +131,8 @@ function AboutYou() {
 
 function LearningMode() {
   const { t } = useI18n()
-  const memory = useMemoryState()
+  const environment = useShownEngine()
+  const memory = useMemoryState(environment)
   const [busy, setBusy] = useState(false)
   const current = memory.settings?.learned_facts
   const unavailable = memory.status === 'ready' && !memory.settings
@@ -137,7 +141,7 @@ function LearningMode() {
     if (mode === current) return
     setBusy(true)
     try {
-      await setLearnedFacts(mode)
+      await setLearnedFacts(environment, mode)
       toast.success(t('memory.learning.saved'))
     } catch (e) {
       toast.error(memoryErrorMessage(e, t))
@@ -177,7 +181,8 @@ function LearningMode() {
 function RecordsSection({ onOpenSession }: { onOpenSession?: (id: string) => void }) {
   const { t } = useI18n()
   const engine = useOptionalEngineData()
-  const memory = useMemoryState()
+  const environment = useShownEngine()
+  const memory = useMemoryState(environment)
   const { ask, dialog } = useConfirm()
   const searchId = useId()
   const [query, setQuery] = useState('')
@@ -195,13 +200,13 @@ function RecordsSection({ onOpenSession }: { onOpenSession?: (id: string) => voi
     let live = true
     setSearching(true)
     const timer = setTimeout(() => {
-      memoryApi.search(trimmed)
+      memoryApi.search(trimmed, environment)
         .then((value) => { if (live) { setResults(value.records ?? []); setSearchError('') } })
         .catch((e) => { if (live) setSearchError(memoryErrorMessage(e, t)) })
         .finally(() => { if (live) setSearching(false) })
     }, 250)
     return () => { live = false; clearTimeout(timer) }
-  }, [query, memory.records, t])
+  }, [query, memory.records, environment, t])
 
   // «Sobre ti» vive en su propia sección.
   const source = (results ?? memory.records).filter((record) => !record.topic.startsWith('about:'))
@@ -228,9 +233,13 @@ function RecordsSection({ onOpenSession }: { onOpenSession?: (id: string) => voi
     }
     return [...roots.entries()]
   }, [memory.records])
+  // The list has the chats of every environment; a memory only moves to one of its own.
   const recentChats = useMemo(
-    () => (engine?.sessions ?? []).slice(0, 6).map((item) => ({ id: item.id, title: item.title ?? '' })),
-    [engine?.sessions],
+    () => (engine?.sessions ?? [])
+      .filter((item) => (item.engine ?? LOCAL_ENGINE) === environment)
+      .slice(0, 6)
+      .map((item) => ({ id: item.id, title: item.title ?? '' })),
+    [engine?.sessions, environment],
   )
   // Con «Todo» y sin búsqueda, agrupadas por categoría (#75).
   const groups = useMemo(() => {
@@ -255,7 +264,7 @@ function RecordsSection({ onOpenSession }: { onOpenSession?: (id: string) => voi
     let moved = 0
     for (const record of chosen) {
       try {
-        await memoryApi.move(record.id, where, where === 'project' ? { project_root: ref } : where === 'profile' || where === 'chat' ? { place_ref: ref } : {})
+        await memoryApi.move(record.id, where, where === 'project' ? { project_root: ref } : where === 'profile' || where === 'chat' ? { place_ref: ref } : {}, environment)
         moved += 1
       } catch (e) {
         toast.error(memoryErrorMessage(e, t))
@@ -263,7 +272,7 @@ function RecordsSection({ onOpenSession }: { onOpenSession?: (id: string) => voi
     }
     setSelected(new Set())
     if (moved) toast.success(t('memory.moved', { n: moved }))
-    void refreshMemory()
+    void refreshMemory(environment)
   }
 
   async function forgetSelected() {
@@ -277,7 +286,7 @@ function RecordsSection({ onOpenSession }: { onOpenSession?: (id: string) => voi
     let done = 0
     for (const record of chosen) {
       try {
-        await forgetMemory(record.id, record.revision)
+        await forgetMemory(environment, record.id, record.revision)
         done += 1
       } catch (e) {
         toast.error(memoryErrorMessage(e, t))
@@ -296,7 +305,7 @@ function RecordsSection({ onOpenSession }: { onOpenSession?: (id: string) => voi
     })
     if (!confirmed) return
     try {
-      await forgetMemory(record.id, record.revision)
+      await forgetMemory(environment, record.id, record.revision)
       toast.success(t('memory.forgotten'))
     } catch (e) {
       toast.error(memoryErrorMessage(e, t))
@@ -357,7 +366,7 @@ function RecordsSection({ onOpenSession }: { onOpenSession?: (id: string) => voi
       {memory.status === 'error' && (
         <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-[var(--danger)]">
           {t('memory.loadError', { error: memory.error })}
-          <Button size="sm" variant="secondary" onClick={() => void refreshMemory()}>{t('memory.retry')}</Button>
+          <Button size="sm" variant="secondary" onClick={() => void refreshMemory(environment)}>{t('memory.retry')}</Button>
         </div>
       )}
       {searchError && <p role="alert" className="text-sm text-[var(--danger)]">{searchError}</p>}
@@ -434,6 +443,7 @@ function RecordsSection({ onOpenSession }: { onOpenSession?: (id: string) => voi
 
 function RecordRow({ record, onForget, selected = false, onSelect, onOpenSession }: { record: MemoryRecord; onForget: () => void; selected?: boolean; onSelect?: () => void; onOpenSession?: (id: string) => void }) {
   const { t, lang } = useI18n()
+  const environment = useShownEngine()
   const [editing, setEditing] = useState(false)
   const [topic, setTopic] = useState(record.topic)
   const [text, setText] = useState(record.text)
@@ -457,7 +467,7 @@ function RecordRow({ record, onForget, selected = false, onSelect, onOpenSession
     setBusy(true)
     setError('')
     try {
-      await updateMemory(record, fields)
+      await updateMemory(environment, record, fields)
       toast.success(t('memory.saved'))
       setEditing(false)
     } catch (e) {

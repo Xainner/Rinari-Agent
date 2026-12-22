@@ -17,12 +17,13 @@ export type NotificationTarget =
   | { kind: 'agency-rules'; agentId: string }
   /** Rinari Agency: la oficina de un equipo (una cadena cortada, un recado entregado). */
   | { kind: 'agency-office'; teamId: string }
-  | { kind: 'skills'; skill?: string }
+  /** `engine`: el entorno donde vive lo que nombra. Sin él (un aviso de antes), el que esté en uso. */
+  | { kind: 'skills'; skill?: string; engine?: string }
   | { kind: 'providers' }
   /** Ajustes > Acerca de, con la versión ofrecida y su acción. */
   | { kind: 'update' }
   /** Ajustes > Conectores con el detalle de ese conector (p. ej. «hay que reconectar»). */
-  | { kind: 'connector'; name: string }
+  | { kind: 'connector'; name: string; engine?: string }
 
 export interface CenterNotification {
   id: string

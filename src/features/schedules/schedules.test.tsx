@@ -14,6 +14,7 @@ vi.mock('../../services/engine', () => ({
     scheduleDelete: vi.fn(async () => ({ deleted: true })),
     scheduleRunNow: vi.fn(async () => ({})),
     scheduleGrant: vi.fn(async () => ({})),
+    agencyAgent: vi.fn(async () => { throw new Error('unknown') }),
     sessionGet: vi.fn(async () => { throw new Error('unknown') }),
   },
   onEngineEvent: vi.fn(async (listener: (event: EngineEventMsg) => void) => {
@@ -408,7 +409,7 @@ it('the ones the Engine recorded as it started, before this window listened, are
 it('a task the owner asked for is created at once, with undo, and lands in the bell', async () => {
   wrap(<ScheduleNotifier onOpenSession={() => {}} />)
   await waitFor(() => expect(emit).toBeTypeOf('function'))
-  act(() => emit({ type: 'event', event: 'schedule.proposed', payload: {
+  act(() => emit({ type: 'event', event: 'schedule.proposed', engine: 'srv', payload: {
     created: true, session_id: 'ses_chat', proposal: { ...emptyDraft(), name: 'Sacar la basura', prompt: 'p' },
     task: task({ id: 'sch_9', name: 'Sacar la basura', kind: 'reminder', schedule: { kind: 'once', at: '2026-09-24T22:23' } }),
   } }))
@@ -417,16 +418,19 @@ it('a task the owner asked for is created at once, with undo, and lands in the b
   expect(useScheduleForm.getState().open).toBeNull()
   await waitFor(() => expect(useNotificationCenter.getState().items[0]).toMatchObject({ module: 'schedules', title: 'Tarea programada: Sacar la basura' }))
   act(() => created?.options?.action?.onClick())
-  await waitFor(() => expect(engineApi.scheduleDelete).toHaveBeenCalledWith('sch_9'))
+  // In the environment that has it, whichever is in use.
+  await waitFor(() => expect(engineApi.scheduleDelete).toHaveBeenCalledWith('sch_9', 'srv'))
   await waitFor(() => expect(useNotificationCenter.getState().items).toHaveLength(0))
 })
 
 it('a rule an agent created is said as created, by whom, with undo, and is one Agency entry in the bell', async () => {
-  const { useAgencyStore } = await import('../../stores/agency')
-  useAgencyStore.setState({ agentNames: { agent_1: 'Emails' } })
+  vi.mocked(engineApi.agencyAgent).mockImplementation(async (_id, engine) => {
+    if (engine !== 'srv') throw new Error('unknown agent')
+    return { agent: { name: 'Emails', rinari_profile_id: 'work' }, sessions: [] } as never
+  })
   wrap(<ScheduleNotifier onOpenSession={() => {}} />)
   await waitFor(() => expect(emit).toBeTypeOf('function'))
-  const created = { type: 'event', event: 'schedule.proposed', payload: {
+  const created = { type: 'event', event: 'schedule.proposed', engine: 'srv', payload: {
     created: true, session_id: 'ses_agent',
     proposal: { ...emptyDraft(), name: 'Correos', prompt: 'p', agent_id: 'agent_1' },
     task: task({ id: 'sch_9', name: 'Correos', agent_id: 'agent_1', project_id: null }),
@@ -437,11 +441,11 @@ it('a rule an agent created is said as created, by whom, with undo, and is one A
   expect(useScheduleForm.getState().open).toBeNull()
   expect(toasts.calls.some((call) => call.title.includes('propone'))).toBe(false)
   await waitFor(() => expect(useNotificationCenter.getState().items).toHaveLength(1))
-  expect(useNotificationCenter.getState().items[0]).toMatchObject({ id: 'created:sch_9', module: 'agency', target: { kind: 'agency-rules', agentId: 'agent_1' } })
+  // Its name and its profile are asked where the agent lives.
+  expect(useNotificationCenter.getState().items[0]).toMatchObject({ id: 'created:sch_9', module: 'agency', profileId: 'work', target: { kind: 'agency-rules', agentId: 'agent_1' } })
   act(() => toasts.calls.find((call) => call.title === 'Emails creó la regla «Correos»')?.options?.action?.onClick())
-  await waitFor(() => expect(engineApi.scheduleDelete).toHaveBeenCalledWith('sch_9'))
+  await waitFor(() => expect(engineApi.scheduleDelete).toHaveBeenCalledWith('sch_9', 'srv'))
   await waitFor(() => expect(useNotificationCenter.getState().items).toHaveLength(0))
-  useAgencyStore.setState({ agentNames: {} })
 })
 
 it('an agent rule from an Engine that only proposed it leaves no card to approve', async () => {
@@ -609,7 +613,7 @@ it('keeps a task quiet as its «Avisos» setting says, and «Silenciar» sets it
   wrap(<ScheduleNotifier onOpenSession={() => {}} />)
   await waitFor(() => expect(emit).toBeTypeOf('function'))
   const before = toasts.calls.length
-  const run = (notify: string, status: string, id: string) => act(() => emit({ type: 'event', event: 'schedule.run.completed', payload: { task_id: 'sch_radar', run_id: id, name: 'Radar', kind: 'agent', status, notify, summary: 'ok' } }))
+  const run = (notify: string, status: string, id: string) => act(() => emit({ type: 'event', event: 'schedule.run.completed', engine: 'srv', payload: { task_id: 'sch_radar', run_id: id, name: 'Radar', kind: 'agent', status, notify, summary: 'ok' } }))
   run('problems', 'completed', 'r1')
   run('none', 'failed', 'r2')
   expect(toasts.calls).toHaveLength(before)
@@ -623,7 +627,7 @@ it('keeps a task quiet as its «Avisos» setting says, and «Silenciar» sets it
   expect(done.kind).toBe('success')
   expect(done.options?.cancel?.label).toBe('Silenciar')
   act(() => done.options?.cancel?.onClick())
-  expect(engineApi.scheduleUpdate).toHaveBeenCalledWith('sch_radar', { notify: 'problems' })
+  expect(engineApi.scheduleUpdate).toHaveBeenCalledWith('sch_radar', { notify: 'problems' }, 'srv')
 })
 
 it('editing a muted task shows its «Avisos» as it is and keeps it', async () => {

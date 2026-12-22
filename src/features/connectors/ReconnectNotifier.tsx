@@ -43,7 +43,8 @@ export default function ReconnectNotifier() {
       const name = typeof payload.name === 'string' ? payload.name : ''
       const status = typeof payload.status === 'string' ? payload.status : ''
       if (!name) return
-      const row = rowOf(name, event.engine ?? LOCAL_ENGINE)
+      const engine = event.engine ?? LOCAL_ENGINE
+      const row = rowOf(name, engine)
       if (SETTLED.has(status)) {
         waiting.current.delete(row)
         useNotificationCenter.getState().dismiss(row)
@@ -61,7 +62,7 @@ export default function ReconnectNotifier() {
         title,
         body,
         tone: 'warning',
-        target: { kind: 'connector', name },
+        target: { kind: 'connector', name, engine },
       })
     }).then((unlisten) => {
       if (disposed) unlisten()

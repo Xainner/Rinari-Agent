@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { useI18n, type I18nKey } from '../../i18n'
 import { memoryApi } from '../../services/memory'
 import { Select } from '../../components/ui/select'
-import { TurnSessionContext } from '../activity/turnSession'
+import { TurnSessionContext, useTurnEngine } from '../activity/turnSession'
 import { useOptionalEngineData } from '../engine/EngineContext'
 import { useProfileStore } from '../profiles/profileStore'
 import { PlaceIcon } from './placeIcon'
@@ -30,7 +30,8 @@ export function MemoryActivityCard({ item, live = true }: { item: MemoryTimeline
 }
 
 function CandidateFromTimeline({ item }: { item: MemoryTimelineItem }) {
-  const memory = useMemoryState()
+  const environment = useTurnEngine()
+  const memory = useMemoryState(environment)
   const id = item.candidateId ?? ''
   const fallback = item.status === 'approved' || item.status === 'denied' ? item.status : 'pending'
   const { status } = effectiveCandidateStatus(memory, id, fallback)
@@ -38,6 +39,7 @@ function CandidateFromTimeline({ item }: { item: MemoryTimelineItem }) {
   const known = memory.candidates.find((candidate) => candidate.id === id)
   return (
     <MemoryCandidateCard
+      engine={environment}
       candidate={{
         id,
         topic: known?.topic || item.topic,
@@ -61,7 +63,8 @@ function RememberedNotice({ item, live }: { item: MemoryTimelineItem; live: bool
   const [open, setOpen] = useState(false)
   // Solo se anima el paso a una línea que se vio pasar, no al reabrir la conversación.
   const [sawLive] = useState(live)
-  const memory = useMemoryState()
+  const environment = useTurnEngine()
+  const memory = useMemoryState(environment)
   const goSettings = useUIStore((s) => s.goSettings)
   const [busy, setBusy] = useState(false)
   const id = item.memoryId ?? ''
@@ -85,10 +88,10 @@ function RememberedNotice({ item, live }: { item: MemoryTimelineItem; live: bool
   async function move(target: string) {
     const [where, ref] = target.split('|')
     try {
-      await memoryApi.move(id, where, where === 'project' ? { project_root: ref } : ref ? { place_ref: ref } : {})
+      await memoryApi.move(id, where, where === 'project' ? { project_root: ref } : ref ? { place_ref: ref } : {}, environment)
       setPlace(where)
       toast.success(t('memory.moved', { n: 1 }))
-      void refreshMemory()
+      void refreshMemory(environment)
     } catch (e) {
       toast.error(memoryErrorMessage(e, t))
     }
@@ -98,7 +101,7 @@ function RememberedNotice({ item, live }: { item: MemoryTimelineItem; live: bool
     setBusy(true)
     try {
       // La revisión que se conozca; si no, `forgetMemory` pide la actual.
-      await forgetMemory(id, memory.records.find((record) => record.id === id)?.revision, { undo: true })
+      await forgetMemory(environment, id, memory.records.find((record) => record.id === id)?.revision, { undo: true })
     } catch (e) {
       toast.error(memoryErrorMessage(e, t))
     } finally {
@@ -194,7 +197,7 @@ function RememberedNotice({ item, live }: { item: MemoryTimelineItem; live: bool
             testId="memory-remembered-move"
           />
         )}
-        <button type="button" onClick={() => goSettings('memory')} className="btn btn-quiet btn-xs">
+        <button type="button" onClick={() => goSettings('memory', environment)} className="btn btn-quiet btn-xs">
           <Settings2 size={12} aria-hidden="true" />{t('memory.openSettings')}
         </button>
       </div>

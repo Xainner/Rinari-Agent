@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { I18nProvider } from '../../i18n'
 import { setPlatformForTests } from '../../platform'
 import { createTestBridge, type TestBridge } from '../../platform/testBridge'
+import { useEnvironments } from '../../stores/environments'
 import MemorySettings from './MemorySettings'
 import { resetMemoryStoreForTests } from './memoryStore'
 import type { MemoryRecord } from './types'
@@ -130,6 +131,38 @@ it('sin recuerdos ni propuestas muestra el estado vacío', async () => {
   view()
   expect(await screen.findByText('Rinari todavía no recuerda nada de ti.')).toBeTruthy()
   expect(screen.queryByRole('heading', { name: 'Propuestas pendientes' })).toBeNull()
+})
+
+it('shows and forgets the memories of the environment being edited, not of the one before', async () => {
+  const there: MemoryRecord[] = [{ id: 'm9', topic: 'Servidor', text: 'Respalda los domingos', kind: 'workflow', scope: 'user', revision: 4 }]
+  bridge.mockCommand('memory_list', (_args, engine) => {
+    const list = engine === 'srv' ? there : stored
+    return { scope: 'user', records: list, count: list.length }
+  })
+  bridge.mockCommand('memory_candidates_list', (_args, engine) => ({ candidates: engine === 'srv' ? [] : candidates, count: 0 }))
+  bridge.mockCommand('memory_forget', (args) => ({ scope: 'user', id: args.id, forgotten: true }))
+  // As Settings does it: another environment mounts the section again, at once.
+  const page = () => <I18nProvider lang="es"><MemorySettings key={useEnvironments.getState().settingsEngine} /></I18nProvider>
+  useEnvironments.setState({ settingsEngine: 'local' })
+  const { rerender } = render(page())
+  expect(await screen.findByText('Responde en español')).toBeTruthy()
+  act(() => { useEnvironments.setState({ settingsEngine: 'srv' }); rerender(page()) })
+  expect(screen.queryByText('Responde en español')).toBeNull()
+  expect(await screen.findByText('Respalda los domingos')).toBeTruthy()
+  expect(screen.queryByRole('heading', { name: 'Propuestas pendientes' })).toBeNull()
+
+  // What changes on this computer says nothing of the server.
+  const asked = () => bridge.calls.filter((call) => call.name === 'memory_list' && call.engine === 'srv').length
+  const before = asked()
+  act(() => bridge.emitEngineEvent({ type: 'event', event: 'memory.changed', engine: 'local', payload: {} }))
+  expect(asked()).toBe(before)
+  act(() => bridge.emitEngineEvent({ type: 'event', event: 'memory.changed', engine: 'srv', payload: {} }))
+  await waitFor(() => expect(asked()).toBe(before + 1))
+
+  await userEvent.click(screen.getByRole('button', { name: 'Olvidar «Servidor»' }))
+  await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Olvidar' }))
+  await waitFor(() => expect(bridge.calls.find((call) => call.name === 'memory_forget')).toMatchObject({ args: { id: 'm9', expected_revision: 4 }, engine: 'srv' }))
+  useEnvironments.setState({ settingsEngine: null })
 })
 
 it('informa un fallo de carga y permite reintentar', async () => {

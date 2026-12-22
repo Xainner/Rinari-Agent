@@ -8,6 +8,7 @@ import { Section } from '../../components/settings/parts'
 import { platform } from '../../platform'
 import { isCommandError } from '../../services/engine'
 import { memoryApi } from '../../services/memory'
+import { useShownEngine } from '../../stores/environments'
 import { refreshMemory } from './memoryStore'
 import { memoryErrorMessage } from './memoryCopy'
 import type { MemoryImportSummary } from './types'
@@ -74,13 +75,14 @@ function SummaryLines({ summary }: { summary: MemoryImportSummary }) {
  */
 export function MemoryPortability() {
   const { t } = useI18n()
+  const engine = useShownEngine()
   const { ask, dialog } = useConfirm()
   const [busy, setBusy] = useState<'export' | 'import' | null>(null)
 
   async function exportMemory() {
     setBusy('export')
     try {
-      const exported = await memoryApi.exportBundle()
+      const exported = await memoryApi.exportBundle(engine)
       const contents = `${JSON.stringify({ bundle: exported.bundle, digest: exported.digest }, null, 2)}\n`
       const result = await platform().dialog.saveJson({
         suggestedName: fileName(),
@@ -105,7 +107,7 @@ export function MemoryPortability() {
         toast.error(t('memory.import.invalid'))
         return
       }
-      const preview = await memoryApi.importBundle(parsed.bundle, parsed.digest, true)
+      const preview = await memoryApi.importBundle(parsed.bundle, parsed.digest, true, engine)
       if (preview.imported === 0) {
         toast.info(t('memory.import.nothing', { name: file.name }), { description: <SummaryLines summary={preview} /> })
         return
@@ -117,9 +119,9 @@ export function MemoryPortability() {
         cancelLabel: t('memory.cancel'),
       })
       if (!confirmed) return
-      const done = await memoryApi.importBundle(parsed.bundle, parsed.digest, false)
+      const done = await memoryApi.importBundle(parsed.bundle, parsed.digest, false, engine)
       toast.success(t('memory.import.done', { count: done.imported }))
-      void refreshMemory()
+      void refreshMemory(engine)
     } catch (error) {
       toast.error(portabilityError(error, t))
     } finally {

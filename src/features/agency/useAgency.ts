@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { LOCAL_ENGINE, contextEngine } from '../../platform/environments'
 import { engineApi, onEngineEvent } from '../../services/engine'
 import { isAgencySession, useAgencyStore } from '../../stores/agency'
 import { useProfileStore } from '../profiles/profileStore'
@@ -27,6 +28,8 @@ export interface AgencyData {
   loaded: boolean
   /** «Detener a todos» paró el tablero de este perfil, hasta reanudarlo (`agency_board_v2`). */
   halted: boolean
+  /** The environment these agents and teams live in: what is done to all of them goes there. */
+  engine: string
   reload: () => Promise<void>
 }
 
@@ -34,6 +37,9 @@ export interface AgencyData {
  * Los agentes del perfil activo y el estado de la tarjeta, al día con los
  * eventos del Engine. Sin la capacidad `agency_agents_v1` no pide nada: la
  * Agency no se ofrece si esta versión de Rinari no la tiene.
+ *
+ * Son los de un entorno: el que estaba en uso al pedirlos. Lo que pase en ese
+ * los vuelve a pedir allí, aunque ahora se use otro.
  */
 export function useAgency(enabled: boolean, teamsEnabled = false, haltEnabled = false): AgencyData {
   const [agents, setAgents] = useState<AgencyAgent[]>([])
@@ -45,12 +51,14 @@ export function useAgency(enabled: boolean, teamsEnabled = false, haltEnabled = 
   const [status, setStatus] = useState<AgencyStatus | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [halted, setHalted] = useState(false)
+  const [listed, setListed] = useState(contextEngine)
+  const listedRef = useRef(listed)
   // Numbered: an older answer arriving late never overwrites a newer one that
   // was shown. If the newest fails, the last good one of the same profile stays.
   const seq = useRef(0)
   const applied = useRef(0)
 
-  const reload = useCallback(async () => {
+  const load = useCallback(async (from: string) => {
     if (!enabled) return
     const mine = ++seq.current
     // The profile the Engine answers for. Unknown (null) while the app still
@@ -59,15 +67,17 @@ export function useAgency(enabled: boolean, teamsEnabled = false, haltEnabled = 
     const asked = useProfileStore.getState().activeId
     try {
       const [list, current, teamList, settings] = await Promise.all([
-        engineApi.agencyAgents(),
-        engineApi.agencyStatus(),
-        teamsEnabled ? engineApi.agencyTeams() : Promise.resolve({ teams: [] as AgencyTeam[] }),
-        haltEnabled ? engineApi.agencySettings() : Promise.resolve(null),
+        engineApi.agencyAgents(undefined, from),
+        engineApi.agencyStatus(from),
+        teamsEnabled ? engineApi.agencyTeams(from) : Promise.resolve({ teams: [] as AgencyTeam[] }),
+        haltEnabled ? engineApi.agencySettings(from) : Promise.resolve(null),
       ])
       const now = useProfileStore.getState().activeId
       if (mine < applied.current || (asked !== null && now !== null && now !== asked)) return
       const profile = now ?? asked ?? 'default'
       applied.current = mine
+      listedRef.current = from
+      setListed(from)
       // `agency_audit_v1` says it in the status too; either one is enough.
       setHalted(Boolean(settings?.stopped_profiles?.includes(profile)) || current?.stopped === true)
       setAgents(list.agents)
@@ -87,6 +97,7 @@ export function useAgency(enabled: boolean, teamsEnabled = false, haltEnabled = 
       if (mine === seq.current || mine === applied.current) setLoaded(true)
     }
   }, [enabled, teamsEnabled, haltEnabled])
+  const reload = useCallback(() => load(contextEngine()), [load])
 
   // A profile switch (or the active profile becoming known) reloads: what was
   // shown belonged to the profile before.
@@ -103,16 +114,19 @@ export function useAgency(enabled: boolean, teamsEnabled = false, haltEnabled = 
     let stop: (() => void) | undefined
     let disposed = false
     let timer: number | undefined
-    const later = () => {
+    const later = (from: string) => {
       window.clearTimeout(timer)
-      timer = window.setTimeout(() => void reload(), RELOAD_DEBOUNCE_MS)
+      timer = window.setTimeout(() => void load(from), RELOAD_DEBOUNCE_MS)
     }
     void onEngineEvent((event) => {
-      if (AGENCY_EVENTS.has(event.event)) later()
+      const from = event.engine ?? LOCAL_ENGINE
+      // What happens elsewhere says nothing of the ones listed, nor of the ones in use.
+      if (from !== listedRef.current && from !== contextEngine()) return
+      if (AGENCY_EVENTS.has(event.event)) later(from)
       else if (SESSION_EVENTS.has(event.event)) {
         const sessionId = (event.payload as { session_id?: unknown } | undefined)?.session_id
         // Any turn of Rinari's own conversations is not the Agency's business.
-        if (typeof sessionId === 'string' && (isAgencySession(sessionId) || postSessions.current.has(sessionId))) later()
+        if (typeof sessionId === 'string' && (isAgencySession(sessionId) || postSessions.current.has(sessionId))) later(from)
       }
     }).then((unlisten) => {
       if (disposed) unlisten()
@@ -123,7 +137,7 @@ export function useAgency(enabled: boolean, teamsEnabled = false, haltEnabled = 
       window.clearTimeout(timer)
       stop?.()
     }
-  }, [enabled, reload])
+  }, [enabled, load, reload])
 
-  return { agents, teams, status, loaded, halted, reload }
+  return { agents, teams, status, loaded, halted, engine: listed, reload }
 }

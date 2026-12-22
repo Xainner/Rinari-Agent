@@ -79,6 +79,8 @@ it('a 0.4.0 snapshot paints its own limits of every provider, context and client
 it('each warning has its one-tap fix: compact, or see the models', async () => {
   const { engineApi } = await import('../../services/engine')
   const { useUIStore } = await import('../../stores/ui')
+  const { rememberSessionEngine, resetEnvironmentsForTests } = await import('../../platform/environments')
+  rememberSessionEngine('ses_a', 'srv')
   const goSettings = vi.spyOn(useUIStore.getState(), 'goSettings').mockImplementation(() => {})
   const warned: UsageReport = { ...REPORT, warnings: [{ kind: 'large_outputs', count: 2, max: 40_000 }, { kind: 'no_cache', count: 6, model: 'Sonnet' }] }
   render(<I18nProvider lang="es"><UsageReportCard report={warned} sessionId="ses_a" /></I18nProvider>)
@@ -87,7 +89,9 @@ it('each warning has its one-tap fix: compact, or see the models', async () => {
   await userEvent.click(within(card.querySelector('[data-warning="large_outputs"]') as HTMLElement).getByRole('button', { name: 'Compactar ahora' }))
   expect(engineApi.contextCompact).toHaveBeenCalledWith('ses_a')
   await userEvent.click(within(card.querySelector('[data-warning="no_cache"]') as HTMLElement).getByRole('button', { name: 'Ver modelos' }))
-  expect(goSettings).toHaveBeenCalledWith('models')
+  // The models of the environment that conversation is in.
+  expect(goSettings).toHaveBeenCalledWith('models', 'srv')
+  resetEnvironmentsForTests()
 })
 
 it('counts the images created and what they cost (plan 0.4.0 #28)', () => {

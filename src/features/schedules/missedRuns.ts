@@ -5,6 +5,8 @@ import { engineApi, type ScheduledRun, type ScheduledTask } from '../../services
 export interface MissedRun {
   run: Pick<ScheduledRun, 'id'> & Partial<ScheduledRun>
   task: Pick<ScheduledTask, 'name'> & Partial<ScheduledTask>
+  /** The environment that missed it. */
+  engine: string
 }
 
 /** Skipped for being late, not because there was nothing to do. The Engine may add a note after the code. */
@@ -40,17 +42,17 @@ export function collectMissedRuns(tell: (missed: MissedRun[]) => void) {
   }
   return {
     /** An event that names it: the time it was for is in its run. */
-    async heard(runId: string, task: MissedRun['task'], engine?: string): Promise<void> {
+    async heard(runId: string, task: MissedRun['task'], engine: string): Promise<void> {
       const known = task.id ? await engineApi.scheduleGet(task.id, engine).catch(() => null) : null
       const run = known?.runs.find((item) => item.id === runId)
-      add({ run: run ?? { id: runId }, task: known?.task ?? task })
+      add({ run: run ?? { id: runId }, task: known?.task ?? task, engine })
     },
     /** The ones this Engine recorded before anybody listened. */
     async read(): Promise<void> {
       const { tasks } = await engineApi.scheduleList(LOCAL_ENGINE)
       for (const task of tasks) {
         const run = task.last_run
-        if (run && wasMissed(run) && (run.finished_at ?? 0) * 1000 >= openedAt()) add({ run, task })
+        if (run && wasMissed(run) && (run.finished_at ?? 0) * 1000 >= openedAt()) add({ run, task, engine: LOCAL_ENGINE })
       }
     },
     stop(): void {

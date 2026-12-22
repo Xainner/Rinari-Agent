@@ -683,9 +683,9 @@ function App() {
     else if (target.kind === 'schedules') goSchedules()
     else if (target.kind === 'providers') goSettings('providers')
     else if (target.kind === 'update') goSettings('about')
-    else if (target.kind === 'connector') useUIStore.getState().openConnector(target.name)
-    else if (target.skill) useUIStore.getState().openSkill(target.skill)
-    else goSettings('skills')
+    else if (target.kind === 'connector') useUIStore.getState().openConnector(target.name, target.engine)
+    else if (target.skill) useUIStore.getState().openSkill(target.skill, target.engine)
+    else goSettings('skills', target.engine)
   }
   // -- Presencia: la conversación continua con Rinari -------------------------------
   const presenceSupported = session.status?.capabilities.presence_v1 === true
@@ -782,7 +782,7 @@ function App() {
     })
     if (!ok) return
     try {
-      const result = await engineApi.agencyStopAll()
+      const result = await engineApi.agencyStopAll(agency.engine)
       toast.success(translate(lang, 'agency.stopAll.done', { turns: result.cancelled_turns, rules: result.paused_rules }), {
         description: translate(lang, 'agency.stopAll.board', { errands: result.blocked_errands ?? 0 }),
       })
@@ -1130,7 +1130,7 @@ function App() {
             settingsOpen={agencyPage.kind === 'settings'}
             onStopAll={session.status?.capabilities.agency_stop_all_v1 === true ? () => void stopAllAgents() : undefined}
             halted={agency.halted}
-            onResume={() => void engineApi.agencyResume().then((result) => {
+            onResume={() => void engineApi.agencyResume(agency.engine).then((result) => {
               toast.success(translate(lang, 'agency.resume.done', { rules: result.resumed_rules ?? 0, errands: result.restored_errands ?? 0 }))
               void agency.reload()
             }).catch((error) => toast.error(commandMessage(error)))}
@@ -1443,6 +1443,7 @@ function App() {
         {view === 'settings' && (
           <Suspense fallback={<div className="settings-loading" aria-busy="true" />}>
             <SettingsView
+              catalogEngine={session.catalogEngine}
               appVersion={APP_VERSION}
               providers={session.providers}
               models={session.models}

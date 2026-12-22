@@ -6,13 +6,18 @@ const api = vi.hoisted(() => ({
   agencyAgents: vi.fn(),
   agencyStatus: vi.fn(async () => null),
 }))
+const events = vi.hoisted(() => ({ emit: (_event: { event: string; engine?: string; payload: unknown }) => {} }))
 vi.mock('../../services/engine', () => ({
   engineApi: api,
-  onEngineEvent: vi.fn(async () => () => {}),
+  onEngineEvent: vi.fn(async (listener: typeof events.emit) => {
+    events.emit = listener
+    return () => {}
+  }),
 }))
 
 import { useAgency } from './useAgency'
 import { useProfileStore } from '../profiles/profileStore'
+import { resetEnvironmentsForTests, setContextEngine } from '../../platform/environments'
 
 const writer = { id: 'w', name: 'Writer', session_id: 'ses_w' }
 
@@ -45,4 +50,26 @@ it('keeps the answer that arrives once the active profile becomes known, and rel
   await waitFor(() => expect(api.agencyAgents.mock.calls.length).toBeGreaterThanOrEqual(2))
   // The first answer is kept (it was for the Engine's active profile, «test»).
   await waitFor(() => expect(result.current.agents).toEqual([writer]))
+})
+
+it('the agents listed belong to one environment: what happens there reads them again there', async () => {
+  api.agencyAgents.mockReset()
+  api.agencyAgents.mockImplementation(async (_options: unknown, engine: string) => ({ agents: [{ ...writer, id: `w-${engine}`, session_id: `ses_${engine}` }] }))
+  const { result } = renderHook(() => useAgency(true))
+  await waitFor(() => expect(result.current).toMatchObject({ engine: 'local', agents: [{ id: 'w-local' }] }))
+  expect(api.agencyStatus).toHaveBeenLastCalledWith('local')
+
+  // The chat in use is now in a server; an agent of this computer changes.
+  setContextEngine('srv')
+  const read = () => api.agencyAgents.mock.calls.length
+  const before = read()
+  act(() => events.emit({ event: 'agency.agent.changed', engine: 'local', payload: {} }))
+  await waitFor(() => expect(read()).toBe(before + 1))
+  await waitFor(() => expect(result.current).toMatchObject({ engine: 'local', agents: [{ id: 'w-local' }] }))
+
+  // One nobody is looking at is no news here.
+  act(() => events.emit({ event: 'agency.agent.changed', engine: 'other', payload: {} }))
+  await new Promise((resolve) => setTimeout(resolve, 500))
+  expect(read()).toBe(before + 1)
+  resetEnvironmentsForTests()
 })

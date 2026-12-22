@@ -9,11 +9,15 @@ import {
   type ProviderSummary,
 } from '../../services/engine'
 import { translate } from '../../i18n'
+import { LOCAL_ENGINE, contextEngine } from '../../platform/environments'
 import { useUIStore } from '../../stores/ui'
 
 /**
  * CatalogState: proveedores y modelos. Degradado independiente — un fallo
  * aquí nunca bloquea el shell; la sección se reintenta por separado.
+ *
+ * Es el catálogo del entorno en uso: dos entornos pueden tener el mismo alias
+ * con otra cuenta o sin clave, así que lo que diga otro no cuenta aquí.
  */
 export function useCatalog() {
   const [providers, setProviders] = useState<ProviderSummary[]>([])
@@ -21,6 +25,9 @@ export function useCatalog() {
   const [catalogLoaded, setCatalogLoaded] = useState(false)
   const [catalogError, setCatalogError] = useState<string | null>(null)
   const providersRef = useRef<ProviderSummary[]>([])
+  /** The environment the lists came from: it can lag behind the one in use. */
+  const [catalogEngine, setCatalogEngine] = useState<string | null>(null)
+  const shownOf = useRef<string | null>(null)
 
   const refreshRef = useRef<(discover?: boolean) => Promise<void>>(async () => {})
   // What a provider offers is saved by the Engine (#93): a discovery that
@@ -30,6 +37,7 @@ export function useCatalog() {
     let disposed = false
     let unlisten: (() => void) | undefined
     void onEngineEvent((event) => {
+      if ((event.engine ?? LOCAL_ENGINE) !== contextEngine()) return
       if (event.event === 'models.changed') void refreshRef.current(false)
       if (event.event === 'model.discovery.completed') {
         const added = event.payload.added as Record<string, string[]> | undefined
@@ -62,8 +70,14 @@ export function useCatalog() {
   }, [])
 
   const refreshCatalog = useCallback(async (discover = true): Promise<void> => {
+    const from = contextEngine()
+    // The one in use may change while it answers: that answer is not about it.
+    const inUse = () => contextEngine() === from
     try {
-      const [p, m] = await Promise.all([engineApi.providerList(), engineApi.modelList()])
+      const [p, m] = await Promise.all([engineApi.providerList(from), engineApi.modelList(undefined, undefined, from)])
+      if (!inUse()) return
+      shownOf.current = from
+      setCatalogEngine(from)
       providersRef.current = p.providers
       setProviders(p.providers)
       setModels(m.models.map((model) => ({ ...model, saved: true })))
@@ -71,18 +85,28 @@ export function useCatalog() {
       if (discover) {
         // A turned-off provider gets no call at all (#97).
         for (const provider of p.providers.filter((item) => item.enabled !== false)) {
-          void engineApi.modelDiscoveryStart(provider.alias).then((job) => {
+          void engineApi.modelDiscoveryStart(provider.alias, from).then((job) => {
             if (job.added && Object.keys(job.added).length > 0) void refreshRef.current(false)
-          }).catch((err: unknown) => setCatalogError(commandMessage(err)))
+          }).catch((err: unknown) => { if (inUse()) setCatalogError(commandMessage(err)) })
         }
       }
     } catch (err) {
+      if (!inUse()) return
       // Catálogo degradado, nunca bloqueo del shell: el engine sigue usable
       // y la sección se puede reintentar de forma independiente.
       setCatalogError(commandMessage(err))
       toast.error(commandMessage(err))
+      // What was on screen stays, unless it belongs to another environment:
+      // its models cannot be picked here.
+      if (shownOf.current !== null && shownOf.current !== from) {
+        shownOf.current = null
+        setCatalogEngine(null)
+        providersRef.current = []
+        setProviders([])
+        setModels([])
+      }
     } finally {
-      setCatalogLoaded(true)
+      if (inUse()) setCatalogLoaded(true)
     }
   }, [])
   refreshRef.current = refreshCatalog
@@ -101,6 +125,7 @@ export function useCatalog() {
   return {
     providers,
     models,
+    catalogEngine,
     catalogLoaded,
     catalogError,
     refreshCatalog,

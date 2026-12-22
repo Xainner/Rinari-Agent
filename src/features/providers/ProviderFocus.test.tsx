@@ -15,13 +15,16 @@ vi.mock('../../services/engine', () => ({
     modelList: vi.fn(async () => []),
     modelRefresh: vi.fn(),
     providerSettingsGet: vi.fn(async () => ({ external_runtimes: false })),
+    providerUpdate: vi.fn(async () => ({})),
   },
   commandMessage: String,
 }))
 
 import { I18nProvider } from '../../i18n'
+import { rememberSessionEngine, resetEnvironmentsForTests } from '../../platform/environments'
+import { useEnvironments } from '../../stores/environments'
 import { useUIStore } from '../../stores/ui'
-import type { ProviderSummary } from '../../services/engine'
+import { engineApi, type ProviderSummary } from '../../services/engine'
 import ProvidersView from './ProvidersView'
 import TurnResult from '../activity/TurnResult'
 import type { TurnTimeline } from '../activity/types'
@@ -67,6 +70,24 @@ it('a quota failure leads to that provider\'s usage tab, then back to Boards', a
 
   useUIStore.getState().goBackToWork()
   expect(useUIStore.getState().view).toBe('board')
+})
+
+it('a turn that failed in another environment is looked into and fixed there, not in the one in use', async () => {
+  rememberSessionEngine('ses_far', 'srv')
+  const failed = (errorCode: string, details: Record<string, unknown> = {}): TurnTimeline => ({
+    turnId: 't3', sessionId: 'ses_far', status: 'failed', startedAt: 1, userMessage: 'hola', items: [],
+    error: 'x', errorCode, errorRetryable: false,
+    errorDetails: { provider_id: 'prv_go', provider_alias: 'go', model: 'glm-5', ...details },
+  })
+  const { rerender } = render(<I18nProvider lang="es"><TurnResult timeline={failed('PROVIDER_MODEL_FAILURE', { provider_error_code: 'QUOTA_EXHAUSTED', limit_kind: 'quota', http_status: 429 })} /></I18nProvider>)
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Revisar uso y límites' }))
+  expect(useEnvironments.getState().settingsEngine).toBe('srv')
+  useUIStore.getState().goChat()
+
+  rerender(<I18nProvider lang="es"><TurnResult timeline={failed('PROVIDER_DISABLED')} /></I18nProvider>)
+  await userEvent.setup().click(screen.getByTestId('failure-enable-provider'))
+  expect(engineApi.providerUpdate).toHaveBeenCalledWith('go', { enabled: true }, 'srv')
+  resetEnvironmentsForTests()
 })
 
 it('a provider that no longer exists is said, not replaced', async () => {

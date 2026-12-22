@@ -43,14 +43,16 @@ import type {
   HostSettings,
   ReviewExportRequest,
 } from './contract'
+import { LOCAL_ENGINE, engineForCall } from './environments'
 
-export type CommandHandler = (args: Record<string, unknown>) => unknown
+/** `engine`: el entorno al que iría la llamada, con el mismo enrutado que el puente de verdad. */
+export type CommandHandler = (args: Record<string, unknown>, engine: string) => unknown
 
 export interface TestBridge extends DesktopBridge {
   /** Registra la respuesta de un comando. Reemplaza la anterior. */
   mockCommand(name: DesktopCommand, handler: CommandHandler): void
-  /** Llamadas hechas, en orden. */
-  readonly calls: Array<{ name: DesktopCommand; args: Record<string, unknown> }>
+  /** Llamadas hechas, en orden. `engine` solo cuando no la decide main. */
+  readonly calls: Array<{ name: DesktopCommand; args: Record<string, unknown>; engine?: string }>
   /** Empuja un evento del Engine a los suscriptores. */
   emitEngineEvent(event: EngineEventMessage): void
   /** Empuja un cambio de estado del Engine, como el que manda main sin que el renderer lo pida. */
@@ -347,15 +349,16 @@ function emptyFlow(scope: FlowScopeRequest): FlowResult {
       handlers.set(name, handler)
     },
 
-    async command<T>(name: EngineBackedCommand, args: Record<string, unknown> = {}): Promise<T> {
-      bridge.calls.push({ name, args })
+    async command<T>(name: EngineBackedCommand, args: Record<string, unknown> = {}, options?: { engine?: string }): Promise<T> {
+      const engine = engineForCall(args, options?.engine)
+      bridge.calls.push({ name, args, ...(engine ? { engine } : {}) })
       const handler = handlers.get(name)
       if (!handler) {
         throw new Error(
           `testBridge: el comando '${name}' no está preparado. Regístralo con mockCommand('${name}', …).`,
         )
       }
-      return handler(args) as T
+      return handler(args, engine ?? LOCAL_ENGINE) as T
     },
 
     engine: {

@@ -5,6 +5,7 @@ import { useI18n } from '../../i18n'
 import { cn } from '../../lib/utils'
 import { commandMessage, engineApi, type ArtifactSummary, type ScheduledTask, type SessionSummary } from '../../services/engine'
 import type { ContextStatus } from '../../types/protocol.generated'
+import { engineOfSession } from '../../platform/environments'
 import { useSessionDockStore } from '../../stores/sessionDock'
 import { useBranchNoticeStore } from '../../stores/branchNotice'
 import { useUIStore } from '../../stores/ui'
@@ -288,7 +289,7 @@ function Panel({ sessionId, record, timelines, onClose }: { sessionId: string; r
               const state = connectorSummaryState(server)
               return (
                 <li key={server.name} data-live={state === 'connected' || undefined} data-off={state !== 'connected' || undefined} data-state={state}>
-                  <button type="button" className="summary-link" aria-label={t('summary.connectors.open', { name: server.name })} onClick={() => openConnector(server.name)}>{server.name}</button>
+                  <button type="button" className="summary-link" aria-label={t('summary.connectors.open', { name: server.name })} onClick={() => openConnector(server.name, engineOfSession(sessionId))}>{server.name}</button>
                   {state !== 'connected' && <span className="summary-line-inline"> · {t(STATE_LABEL[state])}</span>}
                 </li>
               )

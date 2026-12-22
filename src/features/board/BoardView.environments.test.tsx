@@ -3,7 +3,7 @@
 // that it is gone.
 import { installMockPlatform } from '../../test/mockPlatform'
 installMockPlatform()
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 vi.mock('../../services/desktop', () => ({
@@ -24,6 +24,7 @@ import { resetSessionDockForTests } from '../../stores/sessionDock'
 import { resetPendingQuestionsForTests } from '../questions/usePendingQuestions'
 import { useProfileStore } from '../profiles/profileStore'
 import BoardView from './BoardView'
+import { resetPanePreparationForTests } from './panePreparation'
 import { visiblePanes } from './profilePanes'
 import { BoardHarness, engineFixture, sessionFixture } from './testUtils'
 
@@ -43,6 +44,7 @@ beforeEach(() => {
   resetSessionDockForTests()
   resetPendingQuestionsForTests()
   resetEnvironmentsForTests()
+  resetPanePreparationForTests()
   sessionGet.mockReset()
   toastInfo.mockClear()
 })
@@ -60,7 +62,7 @@ it('one that lives in a server without connection stays and says so; nobody else
   layout({ paneId: 'p1', sessionId: 'ses_a' }, { paneId: 'p2', sessionId: 'ses_far', engine: 'srv_1' })
   sessionGet.mockRejectedValue(notFound)
   render(board())
-  expect((await screen.findByText('En Taller, sin conexión ahora')).closest('[role="alert"]')).toBeTruthy()
+  expect((await screen.findByText('En Taller, sin conexión ahora')).closest('[role="status"]')).toBeTruthy()
   expect(sessionGet).not.toHaveBeenCalled()
   expect(paneIds()).toEqual(['p1', 'p2'])
   // Whatever is asked about it goes to its server.
@@ -128,4 +130,32 @@ it('an environment that takes long does not hold the answer about the others', a
   sessionGet.mockImplementation((id) => (id === 'ses_slow' ? new Promise(() => {}) : Promise.reject(notFound)))
   render(board())
   await waitFor(() => expect(paneIds()).toEqual(['p1', 'p3']))
+})
+
+it('one of a server without connection is not prepared: it is when the server comes back, by itself', async () => {
+  withServer('failed')
+  layout({ paneId: 'p1', sessionId: 'ses_a' }, { paneId: 'p2', sessionId: 'ses_far', engine: 'srv_1' })
+  const engine = engineFixture({ sessions: [sessionFixture('ses_a', 'Informe'), sessionFixture('ses_far', 'Lejos')] })
+  const view = render(<BoardHarness engine={engine}><BoardView /></BoardHarness>)
+  await waitFor(() => expect(engine.ensureSessionReady).toHaveBeenCalledWith('ses_a'))
+  const far = screen.getByRole('region', { name: 'Lejos' })
+  expect(within(far).getByText('En Taller, sin conexión ahora')).toBeTruthy()
+  // Nothing to retry by hand, and it is not said to be preparing.
+  expect(within(far).queryByRole('button', { name: 'Reintentar' })).toBeNull()
+  expect(within(far).queryByText('Preparando sesión…')).toBeNull()
+  expect(engine.ensureSessionReady).toHaveBeenCalledTimes(1)
+
+  act(() => withServer('ready'))
+  await waitFor(() => expect(engine.ensureSessionReady).toHaveBeenLastCalledWith('ses_far'))
+  await waitFor(() => expect(within(far).queryByText('Preparando sesión…')).toBeNull())
+  expect(within(far).queryByText('En Taller, sin conexión ahora')).toBeNull()
+  expect(engine.ensureSessionReady).toHaveBeenCalledTimes(2)
+
+  // The cut may have lost something: what was read there is forgotten, and read again.
+  view.rerender(<BoardHarness engine={{ ...engine, historyPhases: { ses_a: 'loaded', ses_far: 'unloaded' } }}><BoardView /></BoardHarness>)
+  await waitFor(() => expect(engine.ensureSessionReady).toHaveBeenCalledTimes(3))
+  expect(engine.ensureSessionReady).toHaveBeenLastCalledWith('ses_far')
+  // Once: a history that still cannot be read does not ask forever.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 30)))
+  expect(engine.ensureSessionReady).toHaveBeenCalledTimes(3)
 })

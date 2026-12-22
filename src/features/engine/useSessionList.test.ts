@@ -6,6 +6,8 @@ import { useSessionList } from './useSessionList'
 import type { SessionSummary } from '../../services/engine'
 import { useProjectExpansionStore } from '../../stores/projectExpansion'
 import { useAgencyStore } from '../../stores/agency'
+import { useEnvironments, type EnvironmentView } from '../../stores/environments'
+import { rememberSessionEngine, resetEnvironmentsForTests } from '../../platform/environments'
 
 vi.mock('sonner', () => ({
   toast: { error: vi.fn(), warning: vi.fn(), success: vi.fn() },
@@ -333,6 +335,62 @@ describe('useSessionList session visibility', () => {
     expect(prepared).toMatchObject({ ok: false, reason: 'missing' })
     expect(result.current.sessionsById.gone).toBeUndefined()
     expect(result.current.sessionsById.a).toBeDefined()
+  })
+
+  it('while the server it may live in does not answer, nobody says it was deleted', async () => {
+    const { result } = setup()
+    const remote = (state: EnvironmentView['state']): EnvironmentView => ({ engine: 'srv_1', name: 'Taller', machineName: null, kind: 'remote', state, environmentId: null, capabilities: {} })
+    const local = useEnvironments.getState().environments
+    useEnvironments.setState({ environments: [...local, remote('failed')] })
+    sessions.mockResolvedValue({ sessions: [summary('far')] })
+    await act(async () => { await result.current.refreshSessions() })
+    sessionGet.mockRejectedValue({ code: 'NOT_FOUND', message: 'Session not found: far' })
+    let prepared!: Awaited<ReturnType<typeof result.current.prepareSession>>
+    await act(async () => { prepared = await result.current.prepareSession('far') })
+    expect(prepared).toEqual({ ok: false, reason: 'unavailable', message: 'En Taller, sin conexión ahora' })
+    expect(result.current.sessionsById.far).toBeDefined()
+
+    // There it is: from now on it is asked only there, and its row says so.
+    act(() => useEnvironments.setState({ environments: [...local, remote('ready')] }))
+    sessionGet.mockImplementation(async (id: string, engine: string) => {
+      if (engine !== 'srv_1') throw { code: 'NOT_FOUND', message: 'Session not found' }
+      return { session: summary(id) }
+    })
+    openSession.mockResolvedValue({ session: summary('far'), created: false, warnings: [] })
+    await act(async () => { prepared = await result.current.prepareSession('far') })
+    expect(prepared).toMatchObject({ ok: true })
+    // `session.open` does not say where it lives, and the row does not lose it.
+    expect(result.current.sessionsById.far.engine).toBe('srv_1')
+    sessionGet.mockClear()
+    await act(async () => { await result.current.prepareSession('far') })
+    expect(sessionGet.mock.calls).toEqual([['far', 'srv_1']])
+
+    // A complete list of this computer says nothing about that server's.
+    sessions.mockResolvedValue({ sessions: [summary('a')] })
+    await act(async () => { await result.current.refreshSessions() })
+    expect(result.current.sessionsById.far).toBeDefined()
+    useEnvironments.setState({ environments: local })
+    resetEnvironmentsForTests()
+  })
+
+  it('a server that comes back: what was read there is to be read again, not empty', async () => {
+    const { result } = setup()
+    rememberSessionEngine('far', 'srv_1')
+    sessions.mockResolvedValue({ sessions: [summary('a'), summary('far')] })
+    sessionGet.mockImplementation(async (id: string) => ({ session: summary(id) }))
+    openSession.mockImplementation(async (id: string) => ({ session: summary(id), created: false, warnings: [] }))
+    await act(async () => {
+      await result.current.prepareSession('a')
+      await result.current.prepareSession('far')
+    })
+    expect(result.current.historyPhases).toMatchObject({ a: 'loaded', far: 'loaded' })
+    act(() => result.current.forgetHistoryOf('srv_1'))
+    expect(result.current.historyPhases).toMatchObject({ a: 'loaded', far: 'unloaded' })
+    sessionHistory.mockClear()
+    await act(async () => { await result.current.prepareSession('far') })
+    expect(sessionHistory.mock.calls.map(([id]) => id)).toEqual(['far'])
+    expect(result.current.historyPhases.far).toBe('loaded')
+    resetEnvironmentsForTests()
   })
 
   it('does not invent an active session when openSession fails', async () => {

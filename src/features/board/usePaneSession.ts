@@ -1,5 +1,5 @@
 import type { SendOptions } from '../engine/useEngineSession'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import type { AttachmentRef, ChatMessage, PendingApproval } from '../../types'
 import type { ModelSummary, ProjectSummary, ProjectStatus, SessionSummary } from '../../services/engine'
 import type { ReasoningEffort } from '../../lib/reasoning'
@@ -22,12 +22,13 @@ import { workRoot } from '../projects/workRoot'
 import { readAllUnread } from '../notifications/readMarks'
 import { usePendingQuestions } from '../questions/usePendingQuestions'
 import { selectReasoning, useSessionUiStore } from '../../stores/sessionUi'
-import type { PrepareSessionResult } from '../engine/useSessionList'
+import { useI18n } from '../../i18n'
+import { LOCAL_ENGINE, engineOfSession } from '../../platform/environments'
+import { useEnvironments } from '../../stores/environments'
+import { offlineNote } from '../engine/findSession'
+import { prepareAgain, usePanePreparation, wantPrepared, type PaneAvailability } from './panePreparation'
 
-export type PaneAvailability =
-  | { state: 'loading' }
-  | { state: 'ready' }
-  | { state: 'closed' | 'archived' | 'missing' | 'unavailable'; message: string }
+const LOADING: PaneAvailability = { state: 'loading' }
 
 export interface PaneSession {
   sessionId: string
@@ -66,22 +67,13 @@ export interface PaneSession {
   retryPreparation: () => void
 }
 
-// Restauración coordinada: las sesiones del board se resuelven de una en una
-// contra el loop stdio del Engine; `prepareSession` deduplica además las
-// llamadas concurrentes para el mismo id.
-let preparationChain: Promise<unknown> = Promise.resolve()
-function enqueuePreparation<T>(job: () => Promise<T>): Promise<T> {
-  const next = preparationChain.then(job, job)
-  preparationChain = next.then(() => undefined, () => undefined)
-  return next
-}
-
 /**
  * Proyección y callbacks de **una** sesión para un panel del board. Consume
  * el store del runtime con selectores estables y los comandos por sesión del
  * Engine; nunca usa la sesión Normal activa como fallback.
  */
 export function usePaneSession(sessionId: string): PaneSession {
+  const { t } = useI18n()
   const commands = useEngineCommands()
   const data = useEngineData()
   const store = useRuntimeStore()
@@ -93,21 +85,33 @@ export function usePaneSession(sessionId: string): PaneSession {
   const questions = usePendingQuestions(sessionId)
   const reasoningEffort = useSessionUiStore(selectReasoning(sessionId))
   const setReasoningFor = useSessionUiStore((state) => state.setReasoningFor)
-  const [availability, setAvailability] = useState<PaneAvailability>({ state: 'loading' })
-  const [attempt, setAttempt] = useState(0)
 
+  // Its environment decides if there is anybody to ask: this computer's Rinari,
+  // or the server it lives in.
+  useEnvironments((state) => state.environments)
+  const engine = engineOfSession(sessionId)
+  const offline = offlineNote(engine, t)
+  const reachable = engine === null || engine === LOCAL_ENGINE ? data.ready : offline === null
+  const prepared = usePanePreparation((state) => state.bySession[sessionId])
+  const availability = useMemo<PaneAvailability>(
+    () => (offline !== null ? { state: 'offline', message: offline } : prepared ?? LOADING),
+    [offline, prepared],
+  )
+  useEffect(
+    () => (reachable ? wantPrepared(sessionId, commands.ensureSessionReady, data.engineGeneration) : undefined),
+    [commands, sessionId, reachable, data.engineGeneration],
+  )
+  // Its server came back and what had been read of it was forgotten: only that
+  // step asks again, so one that cannot be read does not ask forever.
+  const historyPhase = data.historyPhases?.[sessionId]
+  const read = useRef<string | null>(null)
   useEffect(() => {
-    let cancelled = false
-    setAvailability({ state: 'loading' })
-    void enqueuePreparation(() => commands.ensureSessionReady(sessionId)).then((result: PrepareSessionResult) => {
-      if (cancelled) return
-      if (result.ok) setAvailability({ state: 'ready' })
-      else setAvailability({ state: result.reason, message: result.message })
-    })
-    return () => {
-      cancelled = true
+    if (historyPhase === 'loaded') read.current = sessionId
+    else if (historyPhase === 'unloaded' && read.current === sessionId) {
+      read.current = null
+      prepareAgain(sessionId)
     }
-  }, [commands, sessionId, attempt, data.engineGeneration])
+  }, [historyPhase, sessionId])
 
   const projectRoot = record?.kind === 'PROJECT' ? (record.project_root ?? null) : null
   const gitRoot = record?.kind === 'PROJECT' ? workRoot(record) : null
@@ -151,14 +155,14 @@ export function usePaneSession(sessionId: string): PaneSession {
     (effort: ReasoningEffort) => setReasoningFor(sessionId, effort),
     [sessionId, setReasoningFor],
   )
-  const retryPreparation = useCallback(() => setAttempt((value) => value + 1), [])
+  const retryPreparation = useCallback(() => prepareAgain(sessionId), [sessionId])
 
   // -- estado derivado y lectura -------------------------------------------
   const attention = useBoardAttentionStore((state) => state.sessions[sessionId])
   const markTurnSeen = useBoardAttentionStore((state) => state.markTurnSeen)
   const markSessionResultsSeen = useBoardAttentionStore((state) => state.markSessionResultsSeen)
   const unread = useMemo(() => unreadTurnIds(attention), [attention])
-  const availabilityState: PaneAvailabilityState = !data.ready
+  const availabilityState: PaneAvailabilityState = !data.ready || availability.state === 'offline'
     ? 'disconnected'
     : availability.state === 'loading' ? 'loading' : availability.state === 'ready' ? 'ready' : 'error'
   const previousStatus = useRef<PaneStatus | null>(null)

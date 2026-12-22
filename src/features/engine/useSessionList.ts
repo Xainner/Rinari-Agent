@@ -5,7 +5,6 @@ import { toast } from 'sonner'
 import {
   commandMessage,
   engineApi,
-  isCommandError,
   type SessionDeleteResult,
   type SessionSummary,
   type TrustState,
@@ -28,6 +27,7 @@ import { useTitleMotionStore } from '../../stores/titleMotion'
 import { useEnvironments } from '../../stores/environments'
 import { useProfileStore } from '../profiles/profileStore'
 import { LOCAL_ENGINE, engineOfSession } from '../../platform/environments'
+import { findSession } from './findSession'
 
 /** The title each conversation was last renamed to by the Engine (`session.renamed`). */
 const renamedTitles = new Map<string, string>()
@@ -116,6 +116,8 @@ export function useSessionList(options: {
   /** Orden del último listado (visibles), tal como lo devolvió el Engine. */
   const [recentSessionIds, setRecentSessionIds] = useState<string[]>([])
   const [activeSession, setActiveSession] = useState<string>('')
+  const activeSessionRef = useRef(activeSession)
+  activeSessionRef.current = activeSession
   const [sessionsLoaded, setSessionsLoaded] = useState(false)
   const [sessionsError, setSessionsError] = useState<string | null>(null)
   /** Cerradas: ocultas del listado; abrir una la restaura. */
@@ -224,7 +226,9 @@ export function useSessionList(options: {
       let changed = false
       const next = { ...current }
       for (const raw of rows) {
-        const row = withKnownTitle(raw)
+        // A row that answers a call does not say where it lives: it stays where it was.
+        const engine = raw.engine ?? engineOfSession(raw.id) ?? next[raw.id]?.engine
+        const row = withKnownTitle(engine && engine !== raw.engine ? { ...raw, engine } : raw)
         if (next[row.id] !== row) {
           next[row.id] = row
           changed = true
@@ -469,13 +473,22 @@ export function useSessionList(options: {
    */
   const [historyEpoch, setHistoryEpoch] = useState(0)
   const forgetHistoryOf = useCallback((engine: string) => {
-    for (const id of [...historyLoaded.current]) {
-      if ((engineOfSession(id) ?? LOCAL_ENGINE) !== engine) continue
+    const lives = (id: string) => (engineOfSession(id) ?? LOCAL_ENGINE) === engine
+    const forgotten = [...historyLoaded.current].filter(lives)
+    for (const id of forgotten) {
       historyLoaded.current.delete(id)
       historyInFlight.current.delete(id)
       historyRequests.current.delete(id)
       historyMark.current.delete(id)
     }
+    // Una preparación que venía de antes del corte no responde por lo de ahora.
+    for (const id of [...prepareInFlight.current.keys()]) if (lives(id)) prepareInFlight.current.delete(id)
+    // Las demás no están vacías: están por leer (los paneles de Boards las piden otra vez).
+    setHistoryPhases((current) => {
+      const next = { ...current }
+      for (const id of forgotten) if (id !== activeSessionRef.current) next[id] = 'unloaded'
+      return next
+    })
     setHistoryEpoch((value) => value + 1)
   }, [])
 
@@ -543,20 +556,17 @@ export function useSessionList(options: {
       const generation = generationRef.current
       const stale = (): PrepareSessionResult => ({ ok: false, reason: 'unavailable', message: translate(useUIStore.getState().lang, 'engine.restarted') })
       const job = (async (): Promise<PrepareSessionResult> => {
-        let row: SessionSummary
-        try {
-          row = (await engineApi.sessionGet(id)).session
-        } catch (err) {
-          if (isCommandError(err) && (err.code === 'NOT_FOUND' || err.code === 'SESSION_NOT_FOUND')) {
-            // Se borró por fuera de esta lista (el CLI, otra ventana, el
-            // bridge): dejarla como activa conservaba sus paneles de Boards
-            // como «Session not found». Sin ella, Boards la reconcilia.
-            forgetRow(id)
-            return { ok: false, reason: 'missing', message: commandMessage(err) }
-          }
-          return { ok: false, reason: 'unavailable', message: commandMessage(err) }
-        }
+        const found = await findSession(id, (key, vars) => translate(useUIStore.getState().lang, key, vars))
         if (generationRef.current !== generation) return stale()
+        if (found.status === 'not_found') {
+          // Se borró por fuera de esta lista (el CLI, otra ventana, el
+          // bridge): dejarla como activa conservaba sus paneles de Boards
+          // como «Session not found». Sin ella, Boards la reconcilia.
+          forgetRow(id)
+          return { ok: false, reason: 'missing', message: found.message }
+        }
+        if (found.status === 'unknown') return { ok: false, reason: 'unavailable', message: found.message }
+        const row = found.session
         rememberRows([row])
         if (row.state === 'closed') return { ok: false, reason: 'closed', message: row.title ?? row.id }
         if (row.state === 'archived') return { ok: false, reason: 'archived', message: row.title ?? row.id }

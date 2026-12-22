@@ -168,7 +168,12 @@ function LiveSessionPane({
         onRemove={() => onRemove(pane.paneId)}
         onCollapse={() => setCollapsed(pane.paneId, true)}
       />
-      {paneError && (
+      {availability.state === 'offline' && (
+        <div role="status" className="pane-notice">
+          <span className="min-w-0 flex-1 truncate">{availability.message}</span>
+        </div>
+      )}
+      {paneError && availability.state !== 'offline' && (
         <div role="alert" className="pane-notice">
           <span className="min-w-0 flex-1 truncate">{paneError}</span>
           <button type="button" className="pane-notice-action" onClick={session.retryPreparation}>{t('board.pane.retry')}</button>
@@ -180,7 +185,7 @@ function LiveSessionPane({
           <span>{t('board.pane.loading')}</span>
         </div>
       )}
-      {availability.state !== 'loading' && availability.state !== 'ready' && !paneError && (
+      {availability.state !== 'loading' && availability.state !== 'ready' && availability.state !== 'offline' && !paneError && (
         <div role="alert" className="pane-notice">
           <span className="min-w-0 flex-1 truncate">
             {t(`board.pane.unavailable.${availability.state}` as 'board.pane.unavailable.closed')}{availability.message ? ` · ${availability.message}` : ''}

@@ -48,7 +48,7 @@ import ScheduleForm from './ScheduleForm'
 import ScheduleNotifier from './ScheduleNotifier'
 import SchedulesView from './SchedulesView'
 import { resetMissedRunsForTests } from './missedRuns'
-import { describeSchedule, draftProblem, emptyDraft, formatWhen, runTone, useScheduleForm } from './scheduleModel'
+import { describeSchedule, draftProblem, emptyDraft, formatWhen, runOutcome, runTone, useScheduleForm } from './scheduleModel'
 import { resetNotificationCenterForTests, useNotificationCenter } from '../../stores/notificationCenter'
 import { resetNotificationPrefsForTests } from '../../stores/notificationPrefs'
 import { translate } from '../../i18n'
@@ -118,6 +118,25 @@ it('describes schedules in the owner language and checks drafts before sending',
   expect(describeSchedule({ kind: 'interval', seconds: 30 }, t, 'es')).toBe('Cada 30 s')
   expect(describeSchedule({ kind: 'interval', minutes: 1 }, t, 'es')).toBe('Cada 1 min')
   expect(runTone('blocked')).toBe('warn')
+})
+
+it('a run whose result never got where it goes is not «Completada»', async () => {
+  const lost = 'not delivered: its team no longer exists'
+  expect(runOutcome({ status: 'completed', reason: lost })).toBe('undelivered')
+  expect(runOutcome({ status: 'completed', reason: `${lost} (the folder has more than 5000 files: only the first 5000 are watched)` })).toBe('undelivered')
+  // Posted: it got there, though it woke nobody (a text may hold words with «@» that name no one).
+  expect(runOutcome({ status: 'completed', reason: 'not delivered: posted, but not woken: types (unknown_name)' })).toBe('completed')
+  expect(runOutcome({ status: 'completed', reason: null })).toBe('completed')
+  expect(runOutcome({ status: 'failed', reason: lost })).toBe('failed')
+
+  const last = run({ reason: lost })
+  vi.mocked(engineApi.scheduleList).mockResolvedValue({ tasks: [task({ last_run: last })], now: 0 })
+  vi.mocked(engineApi.scheduleGet).mockResolvedValue({ task: task({ last_run: last }), runs: [last, run({ id: 'run_0' })] })
+  wrap(<SchedulesView onOpenSession={() => {}} />)
+  // In the list and in its history, where the one before it did arrive.
+  await waitFor(() => expect(screen.getAllByText('Sin entregar')).toHaveLength(2))
+  expect(screen.getAllByText('Completada')).toHaveLength(1)
+  expect(screen.getByText('No se entregó: su equipo ya no existe.')).toBeTruthy()
 })
 
 it('a reason cut at two lines is whole on hover: the file it asked for is at its end', async () => {
@@ -637,6 +656,38 @@ it('a command that went well and only reports failures stays quiet (#50)', async
   expect(toasts.calls).toHaveLength(0)
   act(() => emit({ type: 'event', event: 'schedule.run.completed', payload: { name: 'Copia', kind: 'command', status: 'failed', reason: 'exit code 3', run_id: 'r2' } }))
   expect(toasts.calls.at(-1)).toMatchObject({ kind: 'error', title: 'Copia: Falló' })
+})
+
+it('a result that never got where it goes is told as a problem, whatever else its task keeps quiet', async () => {
+  wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+  await waitFor(() => expect(emit).toBeTypeOf('function'))
+  const lost = 'not delivered: its team no longer exists'
+  const said = 'No se entregó: su equipo ya no existe.'
+  const ended = (run_id: string, payload: Record<string, unknown>) => act(() => emit({ type: 'event', event: 'schedule.run.completed', payload: { task_id: 'sch_radar', run_id, name: 'Radar', kind: 'tool', status: 'completed', summary: 'Tres correos', ...payload } }))
+  ended('r1', { notify: 'problems', reason: lost })
+  expect(toasts.calls).toMatchObject([{ kind: 'error', title: 'Radar: Sin entregar', options: { description: said } }])
+  expect(sent.notifications).toMatchObject([{ title: 'Radar: Sin entregar', body: said }])
+  // Quiet when it goes well («Solo queda en el registro»): this one did not.
+  ended('r2', { quiet: true, reason: lost })
+  expect(toasts.calls).toHaveLength(2)
+  // Posted, it got there.
+  ended('r3', { quiet: true, reason: 'not delivered: posted, but not woken: Beto (too_many_hops)' })
+  // With no notices, it is in the bell as one that failed is.
+  ended('r4', { notify: 'none', reason: lost })
+  expect(toasts.calls).toHaveLength(2)
+  await waitFor(() => expect(useNotificationCenter.getState().items.map(({ id, tone, body }) => [id, tone, body]).sort()).toEqual([
+    ['run:r1', 'warning', said], ['run:r2', 'warning', said], ['run:r4', 'warning', said],
+  ]))
+})
+
+it('a reminder that was not posted where it says keeps its text, and says it did not arrive', async () => {
+  wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+  await waitFor(() => expect(emit).toBeTypeOf('function'))
+  act(() => emit({ type: 'event', event: 'schedule.run.completed', payload: { task_id: 'sch_2', run_id: 'r1', name: 'Agua', kind: 'reminder', status: 'completed', notify: 'problems', summary: 'Tomar agua', reason: 'not delivered: Ana is no longer in Ventas' } }))
+  const body = 'No se entregó: Ana ya no está en Ventas. «Tomar agua»'
+  expect(toasts.calls).toMatchObject([{ kind: 'warning', title: 'Recordatorio: Agua', options: { description: body } }])
+  expect(sent.notifications).toMatchObject([{ title: 'Agua', body }])
+  await waitFor(() => expect(useNotificationCenter.getState().items).toMatchObject([{ id: 'run:r1', tone: 'warning', body }]))
 })
 
 it('a run blocked because Presencia was off says so in words (presence_off_v1)', async () => {

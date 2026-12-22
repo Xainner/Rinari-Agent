@@ -109,6 +109,7 @@ describe('the words', () => {
     expect(itemText(run('blocked'), t)).toBe('Una tarea programada quedó bloqueada: «Resumen diario»')
     expect(itemText(run('cancelled'), t)).toBe('Se canceló una tarea programada: «Resumen diario»')
     expect(itemText(run('skipped'), t)).toBe('Una tarea programada no corrió: «Resumen diario»')
+    expect(itemText(run('completed', 'not delivered: its team no longer exists'), t)).toBe('Una tarea programada no entregó su resultado: «Resumen diario»')
     // Un Engine de antes no dice cómo acabó.
     expect(itemText(run(undefined), t)).toBe('Terminó una tarea programada: «Resumen diario»')
     const item = run('blocked', 'nobody answered in time: fs.write: D:/nota.md')

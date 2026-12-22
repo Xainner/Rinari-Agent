@@ -25,6 +25,7 @@ import {
   SCHEDULES_CHANGED_EVENT,
   describeSchedule,
   formatWhen,
+  runOutcome,
   runTone,
   runsHere,
   useScheduleForm,
@@ -68,9 +69,10 @@ interface History {
 
 function StatusBadge({ run }: { run: ScheduledRun }) {
   const { t } = useI18n()
+  const outcome = runOutcome(run)
   return (
-    <span className={cn('inline-flex shrink-0 items-center rounded-md border px-1.5 py-0.5 text-[11px] font-medium', TONE_CLASS[runTone(run.status)])}>
-      {t(RUN_STATUS_KEYS[run.status])}
+    <span className={cn('inline-flex shrink-0 items-center rounded-md border px-1.5 py-0.5 text-[11px] font-medium', TONE_CLASS[runTone(outcome)])}>
+      {t(RUN_STATUS_KEYS[outcome])}
     </span>
   )
 }

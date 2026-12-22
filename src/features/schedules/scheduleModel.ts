@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { I18nKey } from '../../i18n'
 import type { ScheduleSpec, ScheduledCommand, ScheduledRunStatus, ScheduledTask, ScheduledTaskInput } from '../../services/engine'
+import { wasUndelivered } from './runReason'
 
 type Translate = (key: I18nKey, vars?: Record<string, string | number>) => string
 
@@ -15,11 +16,19 @@ export const WEEKDAY_KEYS: readonly I18nKey[] = [
   'schedules.day.sun',
 ]
 
-export const RUN_STATUS_KEYS: Record<ScheduledRunStatus, I18nKey> = {
+export type RunOutcome = ScheduledRunStatus | 'undelivered'
+
+/** How a run ended for whoever reads it: the Engine calls one completed also when its result never got where it goes. */
+export function runOutcome(run: { status: ScheduledRunStatus; reason?: string | null }): RunOutcome {
+  return run.status === 'completed' && wasUndelivered(run.reason) ? 'undelivered' : run.status
+}
+
+export const RUN_STATUS_KEYS: Record<RunOutcome, I18nKey> = {
   queued: 'schedules.status.queued',
   running: 'schedules.status.running',
   needs_you: 'schedules.status.needs_you',
   completed: 'schedules.status.completed',
+  undelivered: 'schedules.status.undelivered',
   failed: 'schedules.status.failed',
   cancelled: 'schedules.status.cancelled',
   blocked: 'schedules.status.blocked',
@@ -27,9 +36,9 @@ export const RUN_STATUS_KEYS: Record<ScheduledRunStatus, I18nKey> = {
 }
 
 /** Tono del estado: la verdad del resultado, sin maquillaje. */
-export function runTone(status: ScheduledRunStatus): 'ok' | 'warn' | 'bad' | 'muted' | 'live' {
+export function runTone(status: RunOutcome): 'ok' | 'warn' | 'bad' | 'muted' | 'live' {
   if (status === 'completed') return 'ok'
-  if (status === 'needs_you' || status === 'blocked') return 'warn'
+  if (status === 'needs_you' || status === 'blocked' || status === 'undelivered') return 'warn'
   if (status === 'failed') return 'bad'
   if (status === 'running' || status === 'queued') return 'live'
   return 'muted'

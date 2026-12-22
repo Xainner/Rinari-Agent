@@ -2,7 +2,7 @@ import type { I18nKey } from '../../i18n'
 import type { PresenceAction, PresenceInboxItem, PresenceOrder, PresenceReply } from '../../services/engine'
 import { numberFormat } from '../../lib/numberFormat'
 import { CHAIN_MAX_HOPS, chainReasonKey, isChainReason } from '../agency/chainStop'
-import { reasonText, summaryText } from '../schedules/runReason'
+import { reasonText, summaryText, wasUndelivered } from '../schedules/runReason'
 
 /**
  * La autonomía de Presencia contada en la app (`presence_autonomy_v1`,
@@ -46,9 +46,10 @@ export function eventLabel(event: string, t: Translate): string {
   return t(EVENTS.has(event) ? (`presence.auto.event.${event}` as I18nKey) : 'presence.auto.event.other')
 }
 
-/** «No se pudo abrir un PR: «Panel»». Una tarea programada dice cómo acabó: su evento es el mismo si falló. */
-export function itemText(item: Pick<PresenceInboxItem, 'event' | 'title' | 'outcome'>, t: Translate): string {
-  const label = item.outcome && item.outcome !== 'completed' ? t(`presence.auto.run.${item.outcome}`) : eventLabel(item.event, t)
+/** «No se pudo abrir un PR: «Panel»». Una tarea programada dice cómo acabó: su evento es el mismo si falló o si su resultado no llegó. */
+export function itemText(item: Pick<PresenceInboxItem, 'event' | 'title' | 'outcome' | 'detail'>, t: Translate): string {
+  const outcome = item.outcome === 'completed' && wasUndelivered(item.detail) ? 'undelivered' : item.outcome
+  const label = outcome && outcome !== 'completed' ? t(`presence.auto.run.${outcome}`) : eventLabel(item.event, t)
   return item.title ? t('presence.auto.eventIn', { label, title: item.title }) : label
 }
 

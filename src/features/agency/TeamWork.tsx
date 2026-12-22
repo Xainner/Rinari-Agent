@@ -5,7 +5,8 @@ import { useI18n, type I18nKey } from '../../i18n'
 import { Select } from '../../components/ui/select'
 import { commandMessage, engineApi, onEngineEvent, type ScheduleSpec } from '../../services/engine'
 import ScheduleSpecField from '../schedules/ScheduleSpecField'
-import { describeSchedule, formatWhen, runTone, RUN_STATUS_KEYS, specProblem } from '../schedules/scheduleModel'
+import { reasonText } from '../schedules/runReason'
+import { describeSchedule, formatWhen, runOutcome, runTone, RUN_STATUS_KEYS, specProblem } from '../schedules/scheduleModel'
 import AgentAvatar from './AgentAvatar'
 import { useAgencyData } from './AgencyData'
 import { useTeamEvents } from './Board'
@@ -223,6 +224,7 @@ function RoutinesSection({ overview, members, onSaved }: { overview: TeamOvervie
             const agent = routine.agent_id ? byId.get(routine.agent_id) ?? null : null
             // A routine that starts a flow (no model): edited from its flow, not as an agent's task.
             const startsFlow = routine.kind === 'flow'
+            const ended = routine.last && runOutcome(routine.last)
             return (
               <li key={routine.id} className="agency-work-item" data-testid="agency-routine">
                 <div className="agency-work-item-head">
@@ -231,7 +233,7 @@ function RoutinesSection({ overview, members, onSaved }: { overview: TeamOvervie
                   {!routine.enabled && (routine.paused_by === 'setup'
                     ? <span className="r-chip" data-tone="warning" title={t('agency.setup.hint')}>{t('agency.work.routine.waitsSetup')}</span>
                     : <span className="r-chip">{t('agency.work.routine.paused')}</span>)}
-                  {routine.last && <span className="r-chip" data-tone={toneOf(runTone(routine.last.status))}>{t(RUN_STATUS_KEYS[routine.last.status])}</span>}
+                  {ended && <span className="r-chip" data-tone={toneOf(runTone(ended))} title={routine.last?.reason ? reasonText(routine.last.reason, t) : undefined}>{t(RUN_STATUS_KEYS[ended])}</span>}
                   {!startsFlow && (
                     <button
                       type="button"

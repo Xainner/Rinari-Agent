@@ -11,7 +11,7 @@ import { notificationPrefs } from '../../stores/notificationPrefs'
 import { useUIStore } from '../../stores/ui'
 import { collectMissedRuns, wasMissed, type MissedRun } from './missedRuns'
 import { reasonText, summaryText } from './runReason'
-import { RUN_STATUS_KEYS, SCHEDULES_CHANGED_EVENT, describeSchedule, formatWhen, useScheduleForm } from './scheduleModel'
+import { RUN_STATUS_KEYS, SCHEDULES_CHANGED_EVENT, describeSchedule, formatWhen, runOutcome, useScheduleForm, type RunOutcome } from './scheduleModel'
 import { scheduleProfileOf, type ScheduleOwnerHint } from './scheduleProfile'
 import { LOCAL_ENGINE } from '../../platform/environments'
 import { quietReminder, runNotifies } from './NotifyField'
@@ -25,8 +25,9 @@ async function agentName(agentId: string, engine: string): Promise<string | null
 
 const windowAway = () => typeof document !== 'undefined' && (document.hidden || !document.hasFocus())
 
-const TONE: Partial<Record<ScheduledRunStatus, CenterNotification['tone']>> = {
+const TONE: Partial<Record<RunOutcome, CenterNotification['tone']>> = {
   completed: 'success',
+  undelivered: 'warning',
   failed: 'error',
   blocked: 'warning',
   cancelled: 'info',
@@ -45,14 +46,16 @@ const TONE: Partial<Record<ScheduledRunStatus, CenterNotification['tone']>> = {
  * - un recordatorio es una notificación del sistema: es su razón de ser;
  * - el resultado de un turno programado avisa por el sistema si la ventana
  *   no está a la vista (la app puede estar en la bandeja);
- * - a run whose time went by with Rinari not running is a problem too: it is
- *   told with the time it was for. The other skipped ones (nothing new, the
- *   one before still going) stay in the history.
+ * - una vuelta cuya hora pasó con Rinari sin estar en marcha también es un
+ *   problema: se cuenta con la hora que le tocaba. Las demás omitidas (nada
+ *   nuevo, la anterior seguía en curso) quedan en el historial;
+ * - y otro, la que hizo su trabajo pero cuyo resultado no llegó a la oficina
+ *   o al compañero a quien iba: ni «Completada» ni callada.
  *
- * Settings → Notifications rules all of it as it does for conversations: the
- * switch for the ones inside the app, the one for the system's, and «Avisar
- * cuando Rinari te necesita». The bell keeps them whatever they say. A toast
- * that answers a click, or that carries «Deshacer», always shows.
+ * Ajustes → Notificaciones manda sobre todo esto igual que sobre las
+ * conversaciones: el interruptor de los avisos dentro de la app, el de los del
+ * sistema y «Avisar cuando Rinari te necesita». La campana los guarda digan lo
+ * que digan. Un aviso que responde a un clic, o que lleva «Deshacer», sale siempre.
  *
  * Lo que se le hace a una tarea desde su aviso («Silenciar», «Deshacer») va al
  * entorno que la tiene, no al que esté en uso.
@@ -254,33 +257,37 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
       }
       if (event.event !== 'schedule.run.completed') return
       const runEntry = `run:${payload.run_id}`
+      const status = String(payload.status ?? '') as ScheduledRunStatus
+      const reason = typeof payload.reason === 'string' ? payload.reason : ''
+      const outcome = runOutcome({ status, reason })
+      const undelivered = outcome === 'undelivered'
       // Un comando que salió bien y solo avisa si falla: queda en el historial (#50).
       // Si esa vuelta pidió algo antes, su «te necesita» ya no espera.
-      if (payload.quiet === true) return settle(runEntry)
-      const status = String(payload.status ?? '') as ScheduledRunStatus
+      if (payload.quiet === true && !undelivered) return settle(runEntry)
       if (status === 'skipped') {
         settle(runEntry)
-        if (wasMissed({ status, reason: String(payload.reason ?? '') })) {
+        if (wasMissed({ status, reason })) {
           void missed.heard(String(payload.run_id), { id: taskId ?? undefined, name, notify: notifyLevel }, engine)
         }
         return
       }
       if (payload.kind === 'reminder') {
-        const text = plainExcerpt(String(payload.summary ?? ''), 600)
+        const said = plainExcerpt(String(payload.summary ?? ''), 600)
+        // The one of an agent is also posted where it says. If it was not, that goes first: a row shows one line.
+        const text = undelivered ? `${reasonText(reason, tr)} «${said}»` : said
         const title = tr('schedules.reminderToast', { name })
-        if (runNotifies(notifyLevel, false)) {
-          if (prefs.toasts) toast(title, { id: runToast, description: text, duration: 30_000 })
+        if (runNotifies(notifyLevel, undelivered)) {
+          if (prefs.toasts) (undelivered ? toast.warning : toast)(title, { id: runToast, description: text, duration: 30_000 })
           // Recordar es su razón de ser: suena aunque la app esté a la vista.
           requestSound('reminder')
           notify(name, text, { discreet: title, target: taskTarget })
         }
-        record(runHint, { id: runEntry, title, body: text, tone: 'info', target: taskTarget })
+        record(runHint, { id: runEntry, title, body: text, tone: undelivered ? 'warning' : 'info', target: taskTarget })
         return
       }
-      const reason = typeof payload.reason === 'string' ? payload.reason : ''
       const detail = reason ? reasonText(reason, tr) : plainExcerpt(summaryText(String(payload.summary ?? ''), tr), 600)
-      const title = tr('schedules.runFinished', { name, status: RUN_STATUS_KEYS[status] ? tr(RUN_STATUS_KEYS[status]) : status })
-      const problem = status !== 'completed'
+      const title = tr('schedules.runFinished', { name, status: RUN_STATUS_KEYS[outcome] ? tr(RUN_STATUS_KEYS[outcome]) : status })
+      const problem = outcome !== 'completed'
       if (runNotifies(notifyLevel, problem)) {
         // Una vuelta que salió bien ofrece «Silenciar» si la tarea avisa de todo.
         if (prefs.toasts) {
@@ -295,7 +302,7 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
       // Mismo id que su «te necesita»: el aviso se actualiza, no se duplica.
       for (const [approvalId, item] of waiting) if (item.entryId === runEntry) waiting.delete(approvalId)
       shownFor.delete(runEntry)
-      record(runHint, { id: runEntry, title, body: detail, tone: TONE[status] ?? 'info', target: runTarget })
+      record(runHint, { id: runEntry, title, body: detail, tone: TONE[outcome] ?? 'info', target: runTarget })
     }).then(keep)
     void missed.read().catch(() => undefined)
 

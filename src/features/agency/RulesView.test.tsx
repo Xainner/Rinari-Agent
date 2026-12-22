@@ -210,6 +210,16 @@ it('a last run skipped for being late says the time it was for', async () => {
   expect((await screen.findByText(/^Última: Omitida/)).textContent).toContain(formatWhen(at, 'es'))
 })
 
+it('a result that never got to its office is «Sin entregar», in the rule and in its history', async () => {
+  const lost = { id: 'run_5', task_id: 'sch_1', status: 'completed', trigger: 'schedule', scheduled_for: null, started_at: 1_760_000_000, finished_at: null, session_id: null, turn_id: null, summary: 'Tres correos', reason: 'not delivered: its team no longer exists' } as const
+  tasks.push(stored({ last_run: lost }))
+  runs.push(lost)
+  render(<I18nProvider lang="es"><RulesView sessionId="ses_1" /></I18nProvider>)
+  expect((await screen.findByText(/^Última: Sin entregar/)).textContent).toMatch(/ · No se entregó: su equipo ya no existe\.$/)
+  await userEvent.click(await screen.findByTestId('agency-rule-history'))
+  expect(within(await screen.findByTestId('agency-rule-runs')).getByText('Sin entregar').dataset.tone).toBe('warning')
+})
+
 it('a new rule with something missing says what and creates nothing', async () => {
   render(<I18nProvider lang="es"><RulesView sessionId="ses_1" /></I18nProvider>)
   await userEvent.click(screen.getByTestId('agency-rule-new'))

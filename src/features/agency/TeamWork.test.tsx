@@ -114,6 +114,17 @@ it('lists the routines in words and creates one for a teammate', async () => {
   expect(api.agencyCreateRoutine).toHaveBeenCalledWith('team_1', 'agent_w', 'Resumen', { kind: 'interval', minutes: 60 }, 'Resume el día')
 })
 
+it('a routine whose result never got here says so and why; one that comes without a reason, as it ended', async () => {
+  const [done] = overview().routines
+  const lost = { ...done, id: 'sch_2', last: { ...done.last!, reason: 'not delivered: Image is no longer in Diseño' } }
+  api.agencyTeamOverview.mockResolvedValueOnce({ ...overview(), routines: [done, lost] })
+  wrap(<TeamWorkPanel teamId="team_1" />)
+  const chip = await screen.findByText('Sin entregar')
+  expect(chip.dataset.tone).toBe('warning')
+  expect(chip.title).toBe('No se entregó: Image ya no está en Diseño.')
+  expect(screen.getByText('Completada').title).toBe('')
+})
+
 it('builds a flow step by step and runs one with what it starts from', async () => {
   wrap(<TeamWorkPanel teamId="team_1" />)
   await screen.findByTestId('agency-flow')

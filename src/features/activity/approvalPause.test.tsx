@@ -102,4 +102,19 @@ describe('a permission nobody answered', () => {
     expect(card).toContain('Se detuvo antes de tu respuesta: ese paso no se hizo.')
     expect(card).not.toContain('hora')
   })
+
+  it('nor when the turn ended with nobody saying what became of its request', () => {
+    // Rinari closed while it waited: the history only has the request.
+    const saved = {
+      turn_id: 't2', session_id: 's1', turn_index: 0, status: 'failed', started_at: '2026-12-21T10:00:00Z', completed_at: '2026-12-21T10:01:00Z',
+      user_message: 'Publícalo', final_response: '',
+      items: [{ event: 'approval.requested', activity_seq: 1, approval_id: 'ap1', capability: 'shell.exec', risk: 'high', description: 'npm publish', target: 'npm publish' }],
+    }
+    const { t2 } = turnTimelineReducer(createInitialTimelineState(), { type: 'timeline/loaded', sessionId: 's1', turns: [saved] }).timelines
+    render(<I18nProvider lang="es"><TurnTimelineView timeline={t2} now={NOW} onResolveApproval={vi.fn()} /></I18nProvider>)
+    fireEvent.click(screen.getByRole('button', { name: /actividad del turno/i }))
+    const card = screen.getByTestId('approval-retry').textContent
+    expect(card).toContain('Se detuvo antes de tu respuesta: ese paso no se hizo.')
+    expect(card).not.toContain('hora')
+  })
 })

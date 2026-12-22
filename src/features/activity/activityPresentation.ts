@@ -112,7 +112,8 @@ export function projectActivity(timeline: TurnTimeline) {
         return selected ? [selected] : []
       }) }
     }
-    if (pendingApproval(item) && !ownerActive) return { ...item, status: 'expired' }
+    // Whoever asked ended before the answer: it did not go on for an hour without it.
+    if (pendingApproval(item) && !ownerActive) return { ...item, status: 'expired', reason: 'turn_cancelled' }
     return item
   }
   for (const item of timeline.items) {

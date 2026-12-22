@@ -150,6 +150,7 @@ export function useTurnRuntime(options: { onSessionsChanged: () => void }) {
       const asked = Date.now()
       // El entorno al que se le pregunta, antes de esperar: el de contexto puede cambiar mientras tanto.
       const target = engine ?? contextEngine()
+      const known = store.getState().approvals.filter((item) => item.session_id && (engineOfSession(item.session_id) ?? LOCAL_ENGINE) === target)
       const result = await engineApi.approvalList(engine)
       const approvals = Array.isArray(result.approvals) ? result.approvals : []
       flush()
@@ -158,6 +159,15 @@ export function useTurnRuntime(options: { onSessionsChanged: () => void }) {
       // reinició mientras tanto) deja de contar.
       const pending = approvals.map((item) => item.approval_id).filter((id): id is string => typeof id === 'string')
       useNotificationCenter.getState().settleWaiting(target, pending, asked)
+      // Nor does one of a conversation: it was answered in another window, or
+      // whoever asked ended. Its history says which, and goes first.
+      const gone = Array.isArray(result.approvals) ? known.filter((item) => !pending.includes(item.approval_id)) : []
+      for (const sessionId of new Set(gone.map((item) => item.session_id as string))) {
+        const { turns } = await engineApi.sessionTimeline(sessionId)
+        flush()
+        store.getState().dispatch({ type: 'timeline/loaded', sessionId, turns })
+        store.getState().dispatch({ type: 'approvals/gone', approvalIds: gone.filter((item) => item.session_id === sessionId).map((item) => item.approval_id) })
+      }
     } catch {
       // An Engine without approval.list still shows them when the turn is opened.
     }
@@ -253,14 +263,18 @@ export function useTurnRuntime(options: { onSessionsChanged: () => void }) {
 
   const resolveApproval = useCallback(async (approvalId: string, decision: string): Promise<void> => {
     dispatch({ type: 'approval/resolving', approvalId })
+    const sessionId = store.getState().approvals.find((item) => item.approval_id === approvalId)?.session_id
     try {
       const result = await engineApi.resolveApproval(approvalId, decision)
-      const sessionId = store.getState().approvals.find((item) => item.approval_id === approvalId)?.session_id
-      if (result.status !== 'resolved') void restoreSnapshot((sessionId && engineOfSession(sessionId)) || undefined)
+      if (result.status === 'resolved') return
+      await restoreSnapshot((sessionId && engineOfSession(sessionId)) || undefined)
     } catch (error) {
       toast.error(commandMessage(error))
-      dispatch({ type: 'approval/pending', approvalId })
+      // Nobody waits for it there any more: what became of it is read first,
+      // so it does not go back to asking for an answer nobody will take.
+      if (isCommandError(error) && error.code === 'APPROVAL_NOT_FOUND') await restoreSnapshot((sessionId && engineOfSession(sessionId)) || undefined)
     }
+    dispatch({ type: 'approval/pending', approvalId })
   }, [restoreSnapshot, store, dispatch])
 
   // Legacy projection for consumers that still read the whole state (tests,

@@ -35,6 +35,8 @@ export type TimelineAction =
   | { type: 'snapshot/restored'; snapshot: unknown; now: number }
   /** Aprobaciones que ya esperaban al conectar (`approval.list`): cuentan como «te espera». */
   | { type: 'approvals/restored'; approvals: unknown[] }
+  /** Requests that list no longer has: nobody waits for their answer any more. */
+  | { type: 'approvals/gone'; approvalIds: readonly string[] }
   | { type: 'approval/resolving'; approvalId: string }
   | { type: 'approval/pending'; approvalId: string }
 
@@ -142,6 +144,21 @@ function pendingApproval(payload: Record<string, unknown>): PendingApproval {
     ...(fields.expiresAt !== undefined ? { expires_at: fields.expiresAt } : {}),
     card: { id: `approval:${fields.approvalId}`, activitySeq: 0, occurredAt: 0, ...fields },
   }
+}
+
+const settledRequest = (item: TimelineItem): item is ApprovalTimelineItem => item.type === 'approval' && item.status !== 'pending' && item.status !== 'resolving'
+
+/** Without these requests; a turn that only waited for them goes on. */
+function withoutApprovals(state: TurnTimelineState, gone: ReadonlySet<string>): TurnTimelineState {
+  const approvals = state.approvals.filter((item) => !gone.has(item.approval_id))
+  if (approvals.length === state.approvals.length) return state
+  let timelines = state.timelines
+  for (const { turn_id: turnId } of state.approvals.filter((item) => gone.has(item.approval_id))) {
+    const turn = turnId ? timelines[turnId] : undefined
+    if (turn?.status !== 'approval' || approvals.some((item) => item.turn_id === turnId)) continue
+    timelines = { ...timelines, [turn.turnId]: { ...turn, status: 'running' } }
+  }
+  return { ...state, timelines, approvals }
 }
 
 /** The request being answered (or open again), also inside a subagent; the same list if it is not there. */
@@ -878,8 +895,11 @@ export function turnTimelineReducer(state: TurnTimelineState, action: TimelineAc
   }
   if (action.type === 'timeline/loaded') {
     const timelines = { ...state.timelines }
+    // Answered in another window without this one hearing it.
+    const settled = new Set<string>()
     for (const row of action.turns) {
       const incoming = normalizePersistedTurn(row)
+      for (const item of incoming.items) if (settledRequest(item)) settled.add(item.approvalId)
       const current = timelines[incoming.turnId]
       if (!current) timelines[incoming.turnId] = incoming
       else {
@@ -905,7 +925,7 @@ export function turnTimelineReducer(state: TurnTimelineState, action: TimelineAc
         for (const item of current.items) {
           const existing = merged.items.findIndex((value) => value.id === item.id)
           merged.items = existing >= 0
-            ? merged.items.map((value, index) => index === existing ? { ...value, ...item } as TimelineItem : value)
+            ? merged.items.map((value, index) => index !== existing || (settledRequest(value) && !settledRequest(item)) ? value : { ...value, ...item } as TimelineItem)
             : [...merged.items, item]
         }
         merged.items.sort((a, b) => a.activitySeq - b.activitySeq)
@@ -917,7 +937,7 @@ export function turnTimelineReducer(state: TurnTimelineState, action: TimelineAc
       if (!Object.values(timelines).some((turn) => turn.sessionId === row.session_id &&
         ['running', 'approval', 'cancelling'].includes(turn.status))) busySessions.delete(row.session_id)
     }
-    return { ...state, timelines, busySessions }
+    return withoutApprovals({ ...state, timelines, busySessions }, settled)
   }
   if (action.type === 'turn/ack') {
     const current = state.timelines[action.turnId] ?? defaultTimeline(action.turnId, action.sessionId, action.now)
@@ -999,6 +1019,7 @@ export function turnTimelineReducer(state: TurnTimelineState, action: TimelineAc
     }
     return added.length === 0 ? state : { ...state, approvals: [...state.approvals, ...added] }
   }
+  if (action.type === 'approvals/gone') return withoutApprovals(state, new Set(action.approvalIds))
   if (action.type === 'snapshot/restored') {
     const snapshot = action.snapshot && typeof action.snapshot === 'object'
       ? action.snapshot as Record<string, unknown>

@@ -132,6 +132,31 @@ describe('narrative activity timeline', () => {
     expect(later.approvals[0]).toMatchObject({ approval_id: 'p1', session_id: 's1', turn_id: 't1', status: 'pending', card: asked })
   })
 
+  it('a request answered where this window did not hear it stops waiting when its history says so', () => {
+    const asked = (approval_id: string, activity_seq: number) => event('approval.requested', { turn_id: 't1', session_id: 's1', approval_id, activity_seq, capability: 'shell.exec' })
+    const row = (items: unknown[], status = 'running') => ({ turn_id: 't1', session_id: 's1', turn_index: 0, status, items }) as never
+    const requested = { event: 'approval.requested', approval_id: 'p1', activity_seq: 1, capability: 'shell.exec' }
+    const answered = { event: 'approval.resolved', approval_id: 'p1', activity_seq: 1, decision: 'deny' }
+    let state = turnTimelineReducer(createInitialTimelineState(), asked('p1', 1))
+    state = turnTimelineReducer(state, asked('p2', 2))
+    const statusOf = (from: typeof state) => from.timelines.t1.items.map((item) => (item as { status?: string }).status)
+
+    // The history is behind: it does not close what is waiting.
+    const behind = turnTimelineReducer(state, { type: 'timeline/loaded', sessionId: 's1', turns: [row([requested])] })
+    expect(statusOf(behind)).toEqual(['pending', 'pending'])
+    expect(behind.approvals).toBe(state.approvals)
+
+    const one = turnTimelineReducer(state, { type: 'timeline/loaded', sessionId: 's1', turns: [row([requested, answered])] })
+    expect(statusOf(one)).toEqual(['denied', 'pending'])
+    expect(one.approvals.map((item) => item.approval_id)).toEqual(['p2'])
+    expect(one.timelines.t1.status).toBe('approval')
+    // With the last one gone, the turn goes on.
+    const none = turnTimelineReducer(one, { type: 'approvals/gone', approvalIds: ['p2'] })
+    expect(none.approvals).toEqual([])
+    expect(none.timelines.t1.status).toBe('running')
+    expect(turnTimelineReducer(none, { type: 'approvals/gone', approvalIds: ['p2'] })).toBe(none)
+  })
+
   it('an answer on its way shows in the list and inside a subagent, and only touches its turn', () => {
     let state = turnTimelineReducer(createInitialTimelineState(), event('approval.requested', { turn_id: 't1', session_id: 's1', approval_id: 'p1', activity_seq: 1, capability: 'shell.exec' }))
     state = turnTimelineReducer(state, event('approval.requested', { turn_id: 't2', session_id: 's2', approval_id: 'p2', activity_seq: 1, capability: 'shell.exec' }))

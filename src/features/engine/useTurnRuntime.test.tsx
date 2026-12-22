@@ -126,6 +126,46 @@ it('reading again what an Engine waits for closes the «te necesita» whose perm
   resetNotificationCenterForTests()
 })
 
+it('an answer nobody waits for any more: the request says what became of it, and stops asking', async () => {
+  cleanup()
+  const commands = host.invoke.getMockImplementation()
+  const turn = (items: unknown[]) => ({ turn_id: 't1', session_id: 'ses_1', turn_index: 0, status: 'running', items })
+  const requested = { event: 'approval.requested', approval_id: 'apr_1', activity_seq: 1, capability: 'shell.exec' }
+  let reachable = false
+  let answer: () => unknown = () => { throw { code: 'APPROVAL_NOT_FOUND', message: 'Unknown approval: apr_1.' } }
+  host.invoke.mockImplementation(async (name: string) => {
+    if (name === 'approval_resolve') return answer()
+    if (name === 'approval_list' && !reachable) throw { code: 'ENGINE_UNAVAILABLE', message: 'offline' }
+    if (name === 'approval_list') return { approvals: [] }
+    if (name === 'session_timeline') return { session_id: 'ses_1', turns: [turn([requested, { event: 'approval.resolved', approval_id: 'apr_1', activity_seq: 1, decision: 'allow_once' }])] }
+    return {}
+  })
+  const { result } = renderHook(() => useTurnRuntime({ onSessionsChanged: () => {} }))
+  await act(async () => { await Promise.resolve() })
+  const ask = () => act(() => emit('approval.requested', { turn_id: 't1', session_id: 'ses_1', approval_id: 'apr_1', activity_seq: 1, capability: 'shell.exec' }))
+  const shown = () => ({
+    waiting: result.current.store.getState().approvals.map((item) => item.status),
+    card: result.current.store.getState().timelines.t1.items.map((item) => (item as { status?: string }).status),
+    turn: result.current.store.getState().timelines.t1.status,
+  })
+  ask()
+  // Nothing says what became of it: it can be answered again.
+  await act(async () => { await result.current.resolveApproval('apr_1', 'deny') })
+  expect(shown()).toEqual({ waiting: ['pending'], card: ['pending'], turn: 'approval' })
+
+  reachable = true
+  await act(async () => { await result.current.resolveApproval('apr_1', 'deny') })
+  expect(shown()).toEqual({ waiting: [], card: ['allowed'], turn: 'running' })
+
+  // It lapsed while the answer was on its way.
+  act(() => result.current.store.getState().reset())
+  ask()
+  answer = () => ({ status: 'expired', approval_id: 'apr_1', decision: 'deny' })
+  await act(async () => { await result.current.resolveApproval('apr_1', 'allow_once') })
+  expect(shown().waiting).toEqual([])
+  host.invoke.mockImplementation(commands ?? (async () => ({})))
+})
+
 it('settles the «te necesita» of the Engine it asked, also when the one in view changes meanwhile', async () => {
   resetNotificationCenterForTests()
   resetEnvironmentsForTests()

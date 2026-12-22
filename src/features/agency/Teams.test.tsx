@@ -223,6 +223,17 @@ it('shows the board as a queue and retries a blocked errand', async () => {
   expect(api.agencyRetryErrand).toHaveBeenCalledWith('e2')
 })
 
+it('says in words why an errand was left blocked by the turn that did it', async () => {
+  errands = [
+    errand({ id: 'e1', title: 'Vuelta tras vuelta', status: 'blocked', result: null, return_reason: 'loop' }),
+    errand({ id: 'e2', title: 'Cortado', status: 'blocked', result: null, return_reason: 'turn.cancelled' }),
+  ]
+  wrap(<BoardPanel teamId="team_1" />)
+  const waiting = await screen.findByRole('region', { name: 'Pendientes' })
+  await waitFor(() => expect(waiting.textContent).toContain('Trabado: se repetía sin avanzar'))
+  expect(waiting.textContent).toContain('Trabado: se detuvo antes de terminar')
+})
+
 it('creates a team with up to eight agents and its chief', async () => {
   const onSaved = vi.fn()
   wrap(<TeamForm agents={[writer, video]} onSaved={onSaved} onCancel={() => {}} />)

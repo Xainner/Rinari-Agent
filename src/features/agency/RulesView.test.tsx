@@ -191,6 +191,16 @@ it('its history lists the runs and opens the conversation of one', async () => {
   window.removeEventListener(AGENCY_OPEN_RUN_EVENT, opened)
 })
 
+it('why a rule had nothing to do is told in the owner’s language', async () => {
+  const idle = { id: 'run_3', task_id: 'sch_1', status: 'skipped', trigger: 'schedule', scheduled_for: null, started_at: 1_760_000_000, finished_at: null, session_id: null, turn_id: null, summary: null, reason: 'condition not met' } as const
+  tasks.push({ ...stored(), last_run: { ...idle, reason: 'no changes in the folder' } })
+  runs.push(idle)
+  render(<I18nProvider lang="es"><RulesView sessionId="ses_1" /></I18nProvider>)
+  expect(await screen.findByText(/· La carpeta no tenía cambios\.$/)).toBeTruthy()
+  await userEvent.click(await screen.findByTestId('agency-rule-history'))
+  expect((await screen.findByTestId('agency-rule-runs')).textContent).toContain('No se cumplió su condición.')
+})
+
 it('a new rule with something missing says what and creates nothing', async () => {
   render(<I18nProvider lang="es"><RulesView sessionId="ses_1" /></I18nProvider>)
   await userEvent.click(screen.getByTestId('agency-rule-new'))

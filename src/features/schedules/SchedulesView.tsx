@@ -20,9 +20,9 @@ import { useEngineData } from '../engine/EngineContext'
 import {
   RUN_STATUS_KEYS,
   SCHEDULES_CHANGED_EVENT,
-  SKIP_REASON_KEYS,
   describeSchedule,
   formatWhen,
+  reasonText,
   runTone,
   runsHere,
   useScheduleForm,
@@ -269,13 +269,13 @@ export default function SchedulesView({ onOpenSession }: { onOpenSession: (sessi
                         {selected.kind === 'command' && run.summary ? (
                           <details className="schedule-output">
                             <summary>
-                              {run.reason ? (SKIP_REASON_KEYS[run.reason] ? t(SKIP_REASON_KEYS[run.reason]) : run.reason) : t('schedules.output')}
+                              {run.reason ? reasonText(run.reason, t) : t('schedules.output')}
                             </summary>
                             <pre>{run.summary}</pre>
                           </details>
                         ) : (
                           <span className="line-clamp-2">
-                            {run.reason ? (SKIP_REASON_KEYS[run.reason] ? t(SKIP_REASON_KEYS[run.reason]) : run.reason) : run.summary ?? ''}
+                            {run.reason ? reasonText(run.reason, t) : run.summary ?? ''}
                           </span>
                         )}
                       </span>

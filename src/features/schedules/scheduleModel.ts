@@ -35,7 +35,7 @@ export function runTone(status: ScheduledRunStatus): 'ok' | 'warn' | 'bad' | 'mu
   return 'muted'
 }
 
-export const SKIP_REASON_KEYS: Record<string, I18nKey> = {
+const REASON_KEYS: Record<string, I18nKey> = {
   missed: 'schedules.reason.missed',
   previous_run_active: 'schedules.reason.previous_run_active',
   engine_restarted: 'schedules.reason.engine_restarted',
@@ -44,6 +44,31 @@ export const SKIP_REASON_KEYS: Record<string, I18nKey> = {
   task_deleted: 'schedules.reason.task_deleted',
   // Engine `presence_off_v1`: a run in Presencia's conversation while she is off.
   presence_off: 'schedules.reason.presence_off',
+  // Su turno se detuvo solo (`turn.stopped`): nadie la canceló.
+  loop: 'schedules.reason.loop',
+  stagnation: 'schedules.reason.stagnation',
+  emergency_limit: 'schedules.reason.emergency_limit',
+  empty_response: 'schedules.reason.empty_response',
+  // Una regla o una carpeta vigilada que esta vez no tenía nada que hacer.
+  'nothing new': 'schedules.reason.nothing_new',
+  'condition not met': 'schedules.reason.condition_not_met',
+  'daily limit reached': 'schedules.reason.daily_limit',
+  'watching the folder from now': 'schedules.reason.watching',
+  'no changes in the folder': 'schedules.reason.no_changes',
+}
+/** Los que llevan un dato dentro. El último va entre paréntesis detrás del motivo. */
+const REASON_PATTERNS: readonly [RegExp, I18nKey][] = [
+  // Pidió un permiso que nadie respondió: siguió sin ese paso y quedó bloqueada.
+  [/^nobody answered in time: (.+)$/s, 'schedules.reason.unanswered'],
+  [/^exit code (-?\d+)(?=$| \()/, 'schedules.reason.exit_code'],
+  [/failed (\d+) times on this change of the folder: it waits for the next one/, 'schedules.reason.gave_up'],
+]
+
+/** Por qué una ejecución terminó así, en el idioma del dueño. Un error se dice como llegó. */
+export function reasonText(reason: string, t: Translate): string {
+  const key = REASON_KEYS[reason]
+  if (key) return t(key)
+  return REASON_PATTERNS.reduce((text, [pattern, name]) => text.replace(pattern, (_, value: string) => t(name, { value })), reason)
 }
 
 /** Lo que el programador no puede sostener: revisa lo pendiente cada 5 s (Engine). */

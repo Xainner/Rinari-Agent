@@ -45,7 +45,7 @@ import { useUIStore } from '../../stores/ui'
 import ScheduleForm from './ScheduleForm'
 import ScheduleNotifier from './ScheduleNotifier'
 import SchedulesView from './SchedulesView'
-import { describeSchedule, draftProblem, emptyDraft, runTone, useScheduleForm } from './scheduleModel'
+import { describeSchedule, draftProblem, emptyDraft, reasonText, runTone, useScheduleForm } from './scheduleModel'
 import { resetNotificationCenterForTests, useNotificationCenter } from '../../stores/notificationCenter'
 import { translate } from '../../i18n'
 
@@ -335,7 +335,7 @@ it('a command task runs a command with a cron schedule, and its runs show the ou
   vi.mocked(engineApi.scheduleGet).mockResolvedValue({ task: commandTask, runs: [run({ status: 'failed', reason: 'exit code 3', summary: 'npm ERR! missing script', session_id: null })] })
   wrap(<SchedulesView onOpenSession={() => {}} />)
   expect(await screen.findByText('npm run backup')).toBeTruthy()
-  fireEvent.click(await screen.findByText('exit code 3'))
+  fireEvent.click(await screen.findByText('Código de salida 3'))
   expect(screen.getByText('npm ERR! missing script')).toBeTruthy()
 })
 
@@ -355,6 +355,30 @@ it('a run blocked because Presencia was off says so in words (presence_off_v1)',
   const call = toasts.calls.at(-1) as { title: string; options?: { description?: string } } | undefined
   expect(call?.options?.description).toBe(t('schedules.reason.presence_off'))
   expect(t('schedules.reason.presence_off')).toContain('Presencia')
+})
+
+it('a run that stopped on its own is a failure told in words, not one somebody cancelled', async () => {
+  wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+  await waitFor(() => expect(emit).toBeTypeOf('function'))
+  act(() => emit({ type: 'event', event: 'schedule.run.completed', payload: { name: 'Resumen', kind: 'agent', status: 'failed', reason: 'loop', run_id: 'r10' } }))
+  expect(toasts.calls.at(-1)).toMatchObject({ kind: 'error', title: 'Resumen: Falló', options: { description: 'Se detuvo sola: se repetía sin avanzar.' } })
+})
+
+it('the reasons the Engine gives are told in the owner’s language, and an error as it came', () => {
+  for (const reason of [
+    'missed', 'previous_run_active', 'engine_restarted', 'conversation_deleted', 'cancelled_by_owner', 'task_deleted', 'presence_off',
+    'loop', 'stagnation', 'emergency_limit', 'empty_response',
+    'nothing new', 'condition not met', 'daily limit reached', 'watching the folder from now', 'no changes in the folder',
+  ]) {
+    expect(reasonText(reason, t)).toMatch(/^[A-ZÁÉÍÓÚ].*\.$/)
+    expect(reasonText(reason, t)).not.toContain(reason)
+  }
+  const gaveUp = 'failed 3 times on this change of the folder: it waits for the next one'
+  expect(reasonText(`Sin red (${gaveUp})`, t)).toBe('Sin red (falló 3 veces con el mismo cambio de la carpeta: espera al siguiente)')
+  expect(reasonText(`exit code 3 (${gaveUp})`, t)).toBe('Código de salida 3 (falló 3 veces con el mismo cambio de la carpeta: espera al siguiente)')
+  expect(reasonText(gaveUp, t)).toBe('falló 3 veces con el mismo cambio de la carpeta: espera al siguiente')
+  expect(reasonText('nobody answered in time: fs.write: D:/notas/a.md', t)).toBe('Nadie respondió a tiempo el permiso que pedía: fs.write: D:/notas/a.md')
+  expect(reasonText('gmail no respondió', t)).toBe('gmail no respondió')
 })
 
 it('a task that runs in its conversation leaves model, permissions and grants to it, and can move to a new one', async () => {

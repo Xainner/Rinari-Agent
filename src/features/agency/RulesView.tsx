@@ -6,7 +6,7 @@ import { useI18n, type I18nKey } from '../../i18n'
 import { cn } from '../../lib/utils'
 import { JobCancelledError, JobTimeoutError, runJob, useJobSignal } from './jobEvents'
 import { commandMessage, engineApi, onEngineEvent, type ScheduledRun, type ScheduledTask, type ScheduledTaskInput, type ScheduledToolSpec } from '../../services/engine'
-import { describeSchedule, formatWhen, SCHEDULES_CHANGED_EVENT } from '../schedules/scheduleModel'
+import { describeSchedule, formatWhen, reasonText, SCHEDULES_CHANGED_EVENT } from '../schedules/scheduleModel'
 import { useAgencyStore } from '../../stores/agency'
 import { useOptionalEngineData } from '../engine/EngineContext'
 import { useAgencyData } from './AgencyData'
@@ -167,7 +167,7 @@ function RuleRuns({ rule, agentId }: { rule: ScheduledTask; agentId: string }) {
               {formatWhen(run.started_at ?? run.scheduled_for, locale)}
               {run.trigger === 'manual' ? ` · ${t('agency.rules.runManual')}` : ''}
             </span>
-            {(run.reason || run.summary) && <span className="block truncate text-[11.5px] text-[var(--text-subtle)]">{run.reason || run.summary}</span>}
+            {(run.reason || run.summary) && <span className="block truncate text-[11.5px] text-[var(--text-subtle)]">{run.reason ? reasonText(run.reason, t) : run.summary}</span>}
           </span>
           {run.session_id && (
             <button
@@ -358,7 +358,7 @@ export default function RulesView({ sessionId }: RulesViewProps) {
                   status: t(`schedules.status.${rule.last_run.status}` as I18nKey),
                   when: formatWhen(rule.last_run.started_at, locale),
                 })}
-                {rule.last_run.reason ? ` · ${rule.last_run.reason}` : ''}
+                {rule.last_run.reason ? ` · ${reasonText(rule.last_run.reason, t)}` : ''}
               </p>
             )}
             <footer className="agency-rule-actions">

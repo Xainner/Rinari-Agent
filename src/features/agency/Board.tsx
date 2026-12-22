@@ -20,7 +20,11 @@ const TONE: Record<ErrandStatus, string> = {
 }
 
 /** Motivos que el Engine da como código: se dicen en el idioma del dueño. */
-const REASON_CODES = new Set(['stopped_by_owner', 'too_many_returns', 'team archived', 'its agent left'])
+const REASON_CODES = new Set([
+  'stopped_by_owner', 'too_many_returns', 'team archived', 'its agent left',
+  // Cómo terminó su turno: alguien lo detuvo, o se detuvo solo (`turn.stopped`).
+  'turn.cancelled', 'loop', 'stagnation', 'emergency_limit', 'empty_response',
+])
 function reasonText(reason: string, t: ReturnType<typeof useI18n>['t']): string {
   if (!REASON_CODES.has(reason)) return reason
   return t(`agency.errand.reason.${reason.replace(/ /g, '_')}` as I18nKey)

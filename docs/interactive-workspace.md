@@ -66,7 +66,7 @@ Project headers collapse their sessions. Composer selectors close upon selection
 
 # Boards: paneles, restauración y dock
 
-- Un board persistido (`rinari.board.v1`, schema interno 4) con N paneles en
+- Un board persistido (`rinari.board.v1`, schema interno 5) con N paneles en
   columnas con scroll horizontal. Cada panel referencia exactamente una sesión;
   una misma sesión no se añade dos veces (un segundo intento la enfoca). Se
   persisten orden, anchos de panel, foco, límite suave y preferencias deseadas;
@@ -75,13 +75,22 @@ Project headers collapse their sessions. Composer selectors close upon selection
   guardaba por panel y se migra al cargar sin reescribir layouts existentes.
   Un layout de una versión futura no se reescribe. Las escrituras se agrupan
   (250 ms) y se vuelcan al ocultar la ventana.
+- **Un board por perfil.** El store guarda los paneles de todos los perfiles;
+  `profilePanes` decide cuáles se ven y en qué orden, dentro y fuera de React, y
+  el store se lo pregunta antes de tocar más de un panel. Barra, comandos,
+  atajos, campana, foco y contadores actúan solo sobre los visibles; las
+  sesiones que se siguen (`BoardActivityController`) son las de todos. Cada
+  perfil conserva su foco y su modo foco (`selections`). Cada panel guarda su
+  perfil y el entorno de su conversación: al abrir, el board sabe de quién es
+  antes de que lleguen las listas, y un panel solo se retira por «no existe» si
+  lo dice el entorno donde vive (`resolveSession`).
 - **Ajustar a la vista** reparte el espacio real entre los paneles expandidos,
   descontando los paneles plegados (columnas de 200 px o tiras de 48 px). El layout flex
   responde al tamaño del contenedor, la barra lateral y el zoom; no guarda
   mediciones ni cambia el foco, los borradores o las preferencias del dock.
   Mientras está activo se retiran los separadores manuales. Al apagarlo se
   recuperan los anchos guardados (480–1600 px); el reparto puede superar ese
-  máximo. El modo persiste en schema 4 y los layouts anteriores abren en manual.
+  máximo. El modo persiste desde el schema 4.
   Si no caben todos a una densidad compacta de 320 px, aparece un aviso y scroll
   solo en la fila de paneles; «Añadir panel» sigue en la barra.
   Colapsar todo y el modo foco conservan la preferencia de ajuste.

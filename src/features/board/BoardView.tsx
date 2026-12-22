@@ -1,13 +1,13 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { toast } from 'sonner'
 import { useI18n } from '../../i18n'
-import { commandMessage, engineApi, isCommandError, type SessionSummary } from '../../services/engine'
+import type { SessionSummary } from '../../services/engine'
 import { workRoot } from '../projects/workRoot'
 import { ResizeHandle } from '../../components/ui/resize-handle'
 import { useDragResize } from '../../hooks/useDragResize'
 import { useEngineCommands, useEngineData } from '../engine/EngineContext'
-import { isSessionHidden } from '../engine/sessionVisibility'
 import { focusedPane, useProfilePanes } from './profilePanes'
+import { resolutionForState, resolveSession } from './resolveSession'
 import { useUIStore } from '../../stores/ui'
 import {
   PANE_MAX_WIDTH,
@@ -77,13 +77,6 @@ function PaneResizer({ pane }: { pane: BoardPane }) {
  * reconcile autoritativo de las sesiones persistidas. El runtime no depende
  * de que este componente esté montado.
  */
-/** Un panel solo se retira por un estado de archivo (closed/archived) o por
- * inexistencia. `interrupted`/`stopped` son estados de runtime: la sesión
- * sigue visible y `session.open` la reanuda, igual que en el sidebar. */
-function resolutionForState(state: SessionSummary['state']): SessionResolution {
-  return isSessionHidden({ state }) ? { status: state as 'closed' | 'archived' } : { status: 'active' }
-}
-
 export default function BoardView({ actionsRef }: { actionsRef?: MutableRefObject<BoardActions> }) {
   const { t } = useI18n()
   const commands = useEngineCommands()
@@ -236,26 +229,8 @@ export default function BoardView({ actionsRef }: { actionsRef?: MutableRefObjec
     // La generación del Engine es dependencia del efecto: un cambio cancela
     // esta pasada y arranca otra sobre el proceso nuevo.
     let cancelled = false
-    void (async () => {
-      const resolved: Record<string, SessionResolution> = {}
-      for (const pane of useBoardStore.getState().panes) {
-        // Un borrador aún no tiene sesión que resolver.
-        if (isDraftPane(pane)) continue
-        const known = data.sessionsById[pane.sessionId]
-        if (known) {
-          resolved[pane.sessionId] = resolutionForState(known.state)
-          continue
-        }
-        try {
-          const row = (await engineApi.sessionGet(pane.sessionId)).session
-          resolved[pane.sessionId] = resolutionForState(row.state)
-        } catch (error) {
-          resolved[pane.sessionId] = isCommandError(error) && (error.code === 'NOT_FOUND' || error.code === 'SESSION_NOT_FOUND')
-            ? { status: 'not_found' }
-            : { status: 'unknown', message: commandMessage(error) }
-        }
-        if (cancelled) return
-      }
+    let dropped = 0
+    const settle = (resolved: Record<string, SessionResolution>) => {
       if (cancelled) return
       const outcome = reconcile(resolved)
       // Solo la eliminación autoritativa limpia los recibos de lectura; quitar
@@ -263,10 +238,20 @@ export default function BoardView({ actionsRef }: { actionsRef?: MutableRefObjec
       for (const removed of outcome.removed) {
         if (removed.status === 'not_found') useBoardAttentionStore.getState().forgetSession(removed.sessionId)
       }
-      if (outcome.removed.length > 0) {
-        toast.info(t('board.panesDropped', { n: outcome.removed.length }), { id: 'board-panes-dropped' })
-      }
-    })()
+      if (outcome.removed.length === 0) return
+      dropped += outcome.removed.length
+      toast.info(dropped === 1 ? t('board.panesDroppedOne') : t('board.panesDropped', { n: dropped }), { id: 'board-panes-dropped' })
+    }
+    const known: Record<string, SessionResolution> = {}
+    for (const pane of useBoardStore.getState().panes) {
+      // Un borrador aún no tiene sesión que resolver.
+      if (isDraftPane(pane)) continue
+      const row = data.sessionsById[pane.sessionId]
+      if (row) known[pane.sessionId] = resolutionForState(row.state)
+      // Each on its own: an environment that takes long does not hold the rest.
+      else void resolveSession(pane.sessionId, t).then((resolution) => settle({ [pane.sessionId]: resolution }))
+    }
+    settle(known)
     return () => {
       cancelled = true
     }

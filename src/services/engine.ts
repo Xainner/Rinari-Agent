@@ -1527,9 +1527,12 @@ export const engineApi = {
       "session_open",
       { reference },
     ),
-  /** Fila autoritativa de una sesión (cualquier estado); no la reabre ni la reconcilia. */
-  sessionGet: (reference: string) =>
-    platform().command<{ session: SessionSummary }>('session_get', { reference }),
+  /**
+   * Fila autoritativa de una sesión (cualquier estado); no la reabre ni la
+   * reconcilia. `engine`: to ask one environment, not the one it is known to live in.
+   */
+  sessionGet: (reference: string, engine?: string) =>
+    platform().command<{ session: SessionSummary }>('session_get', { reference }, engine ? { engine } : undefined),
   renameSession: (reference: string, title: string) =>
     platform().command<{ session: SessionSummary }>('session_rename', { reference, title }),
   /** Fija o desfija una conversación (capacidad `session_pins_v1`). */

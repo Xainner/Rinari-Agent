@@ -1,0 +1,131 @@
+// @vitest-environment jsdom
+// A pane whose conversation is in none of the lists: only where it lives can say
+// that it is gone.
+import { installMockPlatform } from '../../test/mockPlatform'
+installMockPlatform()
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+
+vi.mock('../../services/desktop', () => ({
+  desktopApi: { questions: vi.fn(async () => ({ questions: [] })), readFile: vi.fn(), answer: vi.fn() },
+}))
+vi.mock('../workspace/WorkspaceView', () => ({ default: () => null }))
+const toastInfo = vi.fn()
+vi.mock('sonner', async (original) => {
+  const actual = await original<typeof import('sonner')>()
+  return { ...actual, toast: Object.assign(vi.fn(), actual.toast, { info: (...args: unknown[]) => toastInfo(...args) }) }
+})
+
+import { engineApi } from '../../services/engine'
+import { engineOfSession, rememberSessionEngine, resetEnvironmentsForTests } from '../../platform/environments'
+import { useEnvironments, type EnvironmentView } from '../../stores/environments'
+import { BOARD_STORAGE_KEY, defaultBoard, flushBoardPersistence, useBoardStore } from '../../stores/board'
+import { resetSessionDockForTests } from '../../stores/sessionDock'
+import { resetPendingQuestionsForTests } from '../questions/usePendingQuestions'
+import { useProfileStore } from '../profiles/profileStore'
+import BoardView from './BoardView'
+import { visiblePanes } from './profilePanes'
+import { BoardHarness, engineFixture, sessionFixture } from './testUtils'
+
+const environment = (engine: string, state: EnvironmentView['state'], name: string | null = null): EnvironmentView => ({
+  engine, name, machineName: null, kind: engine === 'local' ? 'local' : 'remote', state, environmentId: null, capabilities: {},
+})
+const withServer = (state: EnvironmentView['state']) => useEnvironments.setState({ environments: [environment('local', 'ready'), environment('srv_1', state, 'Taller')] })
+const notFound = Object.assign(new Error('Session not found'), { code: 'NOT_FOUND' })
+const sessionGet = vi.spyOn(engineApi, 'sessionGet')
+const paneIds = () => useBoardStore.getState().panes.map((pane) => pane.paneId)
+const errors = () => useBoardStore.getState().paneErrors
+
+beforeEach(() => {
+  ;(window as unknown as { ResizeObserver: unknown }).ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+  Element.prototype.scrollTo = vi.fn() as unknown as Element['scrollTo']
+  window.localStorage.clear()
+  resetSessionDockForTests()
+  resetPendingQuestionsForTests()
+  resetEnvironmentsForTests()
+  sessionGet.mockReset()
+  toastInfo.mockClear()
+})
+afterEach(() => {
+  cleanup()
+  useProfileStore.setState({ activeId: null })
+  useEnvironments.setState({ environments: [environment('local', 'stopped')] })
+})
+
+const layout = (...panes: Array<{ paneId: string; sessionId: string; engine?: string }>) => useBoardStore.getState().hydrate({ ...defaultBoard(), panes })
+const board = (sessions = [sessionFixture('ses_a', 'Informe')]) => <BoardHarness engine={engineFixture({ sessions })}><BoardView /></BoardHarness>
+
+it('one that lives in a server without connection stays and says so; nobody else is asked about it', async () => {
+  withServer('failed')
+  layout({ paneId: 'p1', sessionId: 'ses_a' }, { paneId: 'p2', sessionId: 'ses_far', engine: 'srv_1' })
+  sessionGet.mockRejectedValue(notFound)
+  render(board())
+  expect((await screen.findByText('En Taller, sin conexión ahora')).closest('[role="alert"]')).toBeTruthy()
+  expect(sessionGet).not.toHaveBeenCalled()
+  expect(paneIds()).toEqual(['p1', 'p2'])
+  // Whatever is asked about it goes to its server.
+  expect(engineOfSession('ses_far')).toBe('srv_1')
+})
+
+it('without knowing where it lives, «not found» here is not enough: every environment has to say it', async () => {
+  withServer('failed')
+  layout({ paneId: 'p1', sessionId: 'ses_a' }, { paneId: 'p2', sessionId: 'ses_far' })
+  sessionGet.mockRejectedValue(notFound)
+  const view = render(board())
+  await waitFor(() => expect(errors()).toEqual({ p2: 'En Taller, sin conexión ahora' }))
+  expect(sessionGet.mock.calls).toEqual([['ses_far', 'local']])
+  expect(paneIds()).toEqual(['p1', 'p2'])
+
+  // It comes back, and its list with it: there the conversation is.
+  sessionGet.mockImplementation(async (id, engine) => { if (engine !== 'srv_1') throw notFound; return { session: sessionFixture(id, 'Lejos') } })
+  act(() => withServer('ready'))
+  view.rerender(board())
+  await waitFor(() => expect(errors()).toEqual({}))
+  expect(engineOfSession('ses_far')).toBe('srv_1')
+
+  // Its own server says it does not exist: now it goes.
+  sessionGet.mockRejectedValue(notFound)
+  view.rerender(board())
+  await waitFor(() => expect(paneIds()).toEqual(['p1']))
+  expect(toastInfo).toHaveBeenLastCalledWith('Un panel retirado: su sesión está cerrada, archivada o eliminada.', expect.anything())
+})
+
+it('keeps whose each pane is and where it lives, so the next start knows it before the lists come', () => {
+  withServer('ready')
+  useProfileStore.setState({ activeId: 'work' })
+  layout({ paneId: 'p1', sessionId: 'ses_a' }, { paneId: 'p2', sessionId: 'ses_far' })
+  rememberSessionEngine('ses_far', 'srv_1')
+  render(board([sessionFixture('ses_a', 'Informe', null, { rinari_profile_id: 'work' }), sessionFixture('ses_far', 'Lejos', null, { rinari_profile_id: 'home' })]))
+  expect(screen.queryByRole('region', { name: 'Lejos' })).toBeNull()
+  cleanup()
+  flushBoardPersistence()
+
+  const saved = JSON.parse(window.localStorage.getItem(BOARD_STORAGE_KEY)!)
+  expect(saved.panes).toMatchObject([{ paneId: 'p1', profileId: 'work' }, { paneId: 'p2', profileId: 'home', engine: 'srv_1' }])
+  resetEnvironmentsForTests()
+  useBoardStore.getState().hydrate(saved)
+  // Nothing is loaded yet, and the pane of the other profile is not on screen.
+  render(<BoardHarness engine={engineFixture({ sessions: [], ready: false, sessionsLoaded: false })}><BoardView /></BoardHarness>)
+  expect(visiblePanes().map((pane) => pane.paneId)).toEqual(['p1'])
+  expect(engineOfSession('ses_far')).toBe('srv_1')
+})
+
+it('a general draft stays on the board it was opened in', () => {
+  useProfileStore.setState({ activeId: 'work' })
+  layout()
+  const { paneId } = useBoardStore.getState().addDraftPane(null)
+  expect(visiblePanes().map((pane) => pane.paneId)).toEqual([paneId])
+  act(() => useProfileStore.setState({ activeId: 'home' }))
+  expect(visiblePanes()).toEqual([])
+  // Asking for one there opens another: the empty one of «work» cannot be seen.
+  expect(useBoardStore.getState().addDraftPane(null).paneId).not.toBe(paneId)
+  expect(visiblePanes()).toHaveLength(1)
+})
+
+it('an environment that takes long does not hold the answer about the others', async () => {
+  withServer('ready')
+  layout({ paneId: 'p1', sessionId: 'ses_slow', engine: 'srv_1' }, { paneId: 'p2', sessionId: 'ses_gone', engine: 'local' }, { paneId: 'p3', sessionId: 'ses_a' })
+  sessionGet.mockImplementation((id) => (id === 'ses_slow' ? new Promise(() => {}) : Promise.reject(notFound)))
+  render(board())
+  await waitFor(() => expect(paneIds()).toEqual(['p1', 'p3']))
+})

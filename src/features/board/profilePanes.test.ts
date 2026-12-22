@@ -20,4 +20,12 @@ describe('one board per profile', () => {
     expect(paneInProfile(pane({ draft: { projectId: null } as BoardPane['draft'] }), data, 'default')).toBe(true)
     expect(paneInProfile(pane({ sessionId: 's_unknown' }), data, 'default')).toBe(true)
   })
+
+  it('until its conversation is loaded, a pane is on the board it was opened in', () => {
+    expect(paneInProfile(pane({ sessionId: 's_unknown', profileId: 'cafe' }), data, 'default')).toBe(false)
+    expect(paneInProfile(pane({ sessionId: 's_unknown', profileId: 'cafe' }), null, 'cafe')).toBe(true)
+    expect(paneInProfile(pane({ draft: { projectId: null } as BoardPane['draft'], profileId: 'cafe' }), data, 'default')).toBe(false)
+    // What the Engine says of the conversation wins over what was kept.
+    expect(paneInProfile(pane({ sessionId: 's_home', profileId: 'cafe' }), data, 'default')).toBe(true)
+  })
 })

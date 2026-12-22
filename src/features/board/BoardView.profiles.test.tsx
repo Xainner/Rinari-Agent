@@ -155,12 +155,12 @@ it('collapses, expands and focuses only the panes on screen', () => {
 
 it('the keyboard never reaches a hidden pane, even when the focus was left on one', () => {
   mount()
+  act(() => { board().setCollapsed(paneOf('ses_w2').paneId, true) })
   act(() => useBoardStore.setState({ focusedPaneId: paneOf('ses_h1').paneId, lastExpandedPaneId: paneOf('ses_h2').paneId }))
   let done
   act(() => { done = collapseFocusedPane() })
   expect(done).toBe(false)
-  expect(collapsed()).toEqual([])
-  act(() => { board().setCollapsed(paneOf('ses_w2').paneId, true) })
+  expect(collapsed()).toEqual(['ses_w2'])
   act(() => { done = expandPaneShortcut() })
   expect(done).toBe(true)
   expect(focusedSession()).toBe('ses_w2')

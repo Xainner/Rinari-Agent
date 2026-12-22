@@ -10,6 +10,7 @@ import {
   defaultBoard,
   flushBoardPersistence,
   normalizeBoard,
+  setBoardScope,
   useBoardStore,
 } from './board'
 import { SESSION_DOCK_STORAGE_KEY, dockNamespaceKey, resetSessionDockForTests, useSessionDockStore } from './sessionDock'
@@ -127,7 +128,7 @@ describe('board layout store', () => {
     expect(useBoardStore.getState().panes[0]).not.toHaveProperty('dockTab')
   })
 
-  it('persists only layout preferences under the v1 key with internal schema 4', () => {
+  it('persists only layout preferences under the v1 key with internal schema 5', () => {
     useBoardStore.getState().addPane('ses_a')
     useBoardStore.getState().setSoftLimit(3)
     flushBoardPersistence()
@@ -226,6 +227,115 @@ describe('board layout store', () => {
     expect(Object.keys(useSessionDockStore.getState().layouts)).toEqual([])
   })
 
+  it('migrates the schema 4: same panes, places and drafts, and its focus goes to the first profile on screen', () => {
+    const store = useBoardStore.getState()
+    store.hydrate({
+      version: 4,
+      boardId: 'board_old',
+      panes: [
+        { paneId: 'p1', sessionId: 'ses_a', width: 700, collapsed: false },
+        { paneId: 'p2', sessionId: '', width: 640, collapsed: true, draft: { projectId: null, mode: 'plan', permissionProfile: 'read-only' } },
+        { paneId: 'p3', sessionId: 'ses_b', width: 900, collapsed: true },
+      ],
+      focusedPaneId: 'p1',
+      lastExpandedPaneId: 'p1',
+      softLimit: 9,
+    })
+    const board = useBoardStore.getState()
+    expect(board.panes.map(({ paneId, sessionId, width, collapsed }) => ({ paneId, sessionId, width, collapsed }))).toEqual([
+      { paneId: 'p1', sessionId: 'ses_a', width: 700, collapsed: false },
+      { paneId: 'p2', sessionId: '', width: 640, collapsed: true },
+      { paneId: 'p3', sessionId: 'ses_b', width: 900, collapsed: true },
+    ])
+    expect(board).toMatchObject({ boardId: 'board_old', softLimit: 9, focusedPaneId: 'p1', selectionProfile: null, selections: {} })
+    expect(board.panes[1].draft).toMatchObject({ mode: 'plan', permissionProfile: 'read-only' })
+    // Nobody wrote down whose they were: that is not known, and it is not made up.
+    expect(board.panes.some((pane) => 'profileId' in pane || 'engine' in pane)).toBe(false)
+    board.showProfile('work')
+    expect(useBoardStore.getState()).toMatchObject({ focusedPaneId: 'p1', selectionProfile: 'work', selections: {} })
+  })
+
+  describe('one selection per profile', () => {
+    // Whose a pane is comes from outside the store; here, from its name.
+    let shown = 'work'
+    beforeEach(() => {
+      shown = 'work'
+      setBoardScope((pane) => pane.sessionId.startsWith(shown))
+    })
+    afterEach(() => setBoardScope(() => true))
+    const show = (profile: string) => { shown = profile; useBoardStore.getState().showProfile(profile) }
+    const collapsed = () => useBoardStore.getState().panes.filter((pane) => pane.collapsed).map((pane) => pane.sessionId)
+    const reload = () => {
+      flushBoardPersistence()
+      useBoardStore.getState().hydrate(JSON.parse(window.localStorage.getItem(BOARD_STORAGE_KEY)!))
+    }
+
+    it('each one comes back to its own focus and its own focus mode, also after a restart', () => {
+      const store = useBoardStore.getState()
+      show('work')
+      const w1 = store.addPane('work_1')
+      store.addPane('work_2')
+      show('home')
+      expect(useBoardStore.getState()).toMatchObject({ focusedPaneId: null, focusMode: false })
+      const h1 = store.addPane('home_1')
+      store.addPane('home_2')
+      expect(h1.profileId).toBe('home')
+
+      show('work')
+      store.focusPane(w1.paneId)
+      store.setFocusMode(true)
+      expect(collapsed()).toEqual(['work_2'])
+
+      // «work» is in focus mode; «home» is as it was left.
+      show('home')
+      expect(useBoardStore.getState()).toMatchObject({ focusMode: false, focusModeSnapshot: null })
+      store.focusPane(h1.paneId)
+      reload()
+      expect(useBoardStore.getState()).toMatchObject({ selectionProfile: 'home', focusedPaneId: h1.paneId, focusMode: false })
+
+      show('work')
+      expect(useBoardStore.getState()).toMatchObject({ focusedPaneId: w1.paneId, focusMode: true })
+      useBoardStore.getState().setFocusMode(false)
+      expect(collapsed()).toEqual([])
+      show('home')
+      expect(useBoardStore.getState().focusedPaneId).toBe(h1.paneId)
+    })
+
+    it('a pane that went while its profile was away does not leave the focus on nothing', () => {
+      const store = useBoardStore.getState()
+      show('work')
+      store.addPane('work_1')
+      const w2 = store.addPane('work_2')
+      store.setFocusMode(true)
+      show('home')
+      store.addPane('home_1')
+      useBoardStore.getState().reconcileResolvedSessions({ work_2: { status: 'not_found' } })
+      show('work')
+      const board = useBoardStore.getState()
+      expect(board.panes.some((pane) => pane.paneId === w2.paneId)).toBe(false)
+      // The only one left takes it, and it is not left folded by the focus mode.
+      expect(board.focusedPaneId).toBe(board.panes.find((pane) => pane.sessionId === 'work_1')?.paneId)
+      expect(collapsed()).toEqual([])
+    })
+
+    it('a focus mode saved for every profile only folds the panes of the one it stays with', () => {
+      const store = useBoardStore.getState()
+      store.hydrate({
+        version: 4,
+        panes: [{ paneId: 'w1', sessionId: 'work_1' }, { paneId: 'h1', sessionId: 'home_1', collapsed: true }, { paneId: 'w2', sessionId: 'work_2', collapsed: true }],
+        focusedPaneId: 'w1',
+        focusMode: true,
+        focusModeSnapshot: { w1: false, h1: false, w2: false },
+      })
+      show('work')
+      expect(collapsed()).toEqual(['home_1', 'work_2'])
+      show('home')
+      expect(collapsed()).toEqual(['work_2'])
+      show('work')
+      expect(useBoardStore.getState().focusMode).toBe(true)
+    })
+  })
+
   it('normalizes focus mode without a snapshot and keeps future versions untouched', () => {
     const layout = normalizeBoard({
       version: 2,
@@ -239,6 +349,18 @@ describe('board layout store', () => {
     expect(future.panes).toEqual([])
     expect(future.boardId).toBe('keep')
     expect(normalizeBoard('garbage').softLimit).toBe(SOFT_LIMIT_DEFAULT)
+  })
+
+  it('an answer about one conversation says nothing of the others', () => {
+    const store = useBoardStore.getState()
+    const a = store.addPane('ses_a')
+    const b = store.addPane('ses_b')
+    store.reconcileResolvedSessions({ ses_a: { status: 'unknown', message: 'offline' }, ses_b: { status: 'unknown', message: 'timeout' } })
+    store.reconcileResolvedSessions({ ses_b: { status: 'active' } })
+    expect(useBoardStore.getState().paneErrors).toEqual({ [a.paneId]: 'offline' })
+    store.reconcileResolvedSessions({ ses_a: { status: 'active' } })
+    expect(useBoardStore.getState().paneErrors).toEqual({})
+    expect(useBoardStore.getState().panes.map((pane) => pane.paneId)).toEqual([a.paneId, b.paneId])
   })
 
   it('reconciles only with authoritative resolutions and keeps unknown panes with an error', () => {

@@ -275,21 +275,17 @@ describe('a reply that came back, or whose send is not known (presence_reply_che
     vi.spyOn(engineApi, 'presenceInbox').mockResolvedValue({ items: [] })
     vi.spyOn(engineApi, 'presenceMessages').mockResolvedValue({ messages: MESSAGES, replies: [] })
     const onOpenReplies = vi.fn()
-    const onOpenSession = vi.fn()
-    wrap(<AutonomyNotifier onOpenReplies={onOpenReplies} onOpenSession={onOpenSession} />)
+    wrap(<AutonomyNotifier onOpenReplies={onOpenReplies} />)
     await waitFor(() => expect(emit).not.toBeNull())
     act(() => emit!({ event: 'presence.attention', payload: { kind: 'proposal', proposal: unconfirmed() } }))
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
-    const notice = send.mock.calls[0][0] as { title: string; body: string; actions?: unknown; reply?: unknown; target?: { proposalId?: string } }
+    const notice = send.mock.calls[0][0]
     expect(notice.title).toBe('¿Salió la respuesta para Ana? · Mi mensajería')
     expect(notice.body).toBe('Sin confirmar: se detuvo mientras la enviaba. «Sí, a las 7 estoy.»')
     expect(notice.actions).toBeUndefined()
     expect(notice.reply).toBeUndefined()
-    expect(notice.target?.proposalId).toBeUndefined()
     // Its click opens the replies that wait, to check it.
-    await waitFor(() => expect(activate).not.toBeNull())
-    act(() => activate!({ sessionId: 'p' }))
-    expect(onOpenReplies).toHaveBeenCalledTimes(1)
+    expect(notice.target).toEqual({ kind: 'replies', engine: 'local' })
     // One that came back says why, and one tap still sends it, saying to whom.
     act(() => emit!({ event: 'presence.attention', payload: { kind: 'proposal', proposal: reply({ error: 'x', reason: 'conversation_changed', seen_who: 'Luis' }) } }))
     await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
@@ -301,12 +297,34 @@ describe('a reply that came back, or whose send is not known (presence_reply_che
     // Something she could not wait to say about another chat: its click opens that chat.
     act(() => emit!({ event: 'presence.attention', payload: { kind: 'event', item: { id: 'it_1', event: 'presence.note', title: 'El deploy terminó', detail: '', session_id: 'ses_deploy' } } }))
     await waitFor(() => expect(send).toHaveBeenCalledTimes(3))
+    const deploy = { kind: 'session', sessionId: 'ses_deploy', engine: 'local' }
+    expect(send.mock.calls[2][0].target).toEqual(deploy)
+    expect(useNotificationCenter.getState().items[0]).toMatchObject({ id: 'presence:it_1', target: deploy })
+    // A conversation is not its to open: whoever sent that notice said where it goes.
+    await waitFor(() => expect(activate).not.toBeNull())
     act(() => activate!({ sessionId: 'ses_deploy' }))
-    expect(onOpenSession).toHaveBeenCalledWith('ses_deploy')
-    // A conversation it never told about is not its to open.
-    act(() => activate!({ sessionId: 'ses_other' }))
-    expect(onOpenSession).toHaveBeenCalledTimes(1)
-    expect(onOpenReplies).toHaveBeenCalledTimes(1)
+    expect(onOpenReplies).not.toHaveBeenCalled()
+  })
+
+  it('what she says goes to the environment where she lives', async () => {
+    let emit: ((event: { event: string; engine?: string; payload: Record<string, unknown> }) => void) | null = null
+    vi.spyOn(engine, 'onEngineEvent').mockImplementation(async (callback) => { emit = callback as never; return () => {} })
+    vi.spyOn(notifications, 'onNotificationActivated').mockResolvedValue(() => {})
+    vi.spyOn(notifications, 'onNotificationReplied').mockResolvedValue(() => {})
+    const send = vi.spyOn(notifications, 'sendSystemNotification').mockResolvedValue(true)
+    vi.spyOn(usePresenceStore.getState(), 'refreshAutonomy').mockResolvedValue()
+    usePresenceStore.setState({ engine: 'srv' })
+    wrap(<AutonomyNotifier onOpenReplies={() => {}} />)
+    await waitFor(() => expect(emit).not.toBeNull())
+    const tell = (payload: Record<string, unknown>) => act(() => emit!({ event: 'presence.attention', engine: 'srv', payload }))
+    tell({ kind: 'action', action: { id: 'act_1', summary: 'Ordené la bandeja.' } })
+    tell({ kind: 'proposal', proposal: reply() })
+    tell({ kind: 'proposal', proposal: unconfirmed() })
+    expect(send.mock.calls.map(([notice]) => notice.target)).toEqual([
+      { kind: 'session', sessionId: 'p', engine: 'srv' },
+      { sessionId: 'p', proposalId: 'rep_1', engine: 'srv' },
+      { kind: 'replies', engine: 'srv' },
+    ])
   })
 })
 
@@ -321,7 +339,7 @@ describe('a proposed reply in the bell', () => {
     const bell = () => useNotificationCenter.getState().items.map((item) => item.id.replace('presence:proposal:', '')).sort()
     // Saved by an earlier window and already sent when this one opens.
     usePresenceStore.setState({ replies: [reply({ id: 'rep_sent', kind: 'sent', status: 'sent', how: 'approved' })] })
-    wrap(<AutonomyNotifier onOpenReplies={() => {}} onOpenSession={() => {}} />)
+    wrap(<AutonomyNotifier onOpenReplies={() => {}} />)
     expect(bell()).toEqual(['rep_check', 'rep_failed', 'rep_gone', 'rep_unknown', 'rep_wait'])
     // Discarded in her conversation, and one whose send failed: nobody has told that yet.
     act(() => usePresenceStore.setState({
@@ -464,7 +482,7 @@ describe('the notice of a proposal', () => {
     vi.spyOn(engineApi, 'presenceMessages').mockResolvedValue({ messages: MESSAGES, replies: [reply()] })
     const resolve = vi.spyOn(engineApi, 'presenceProposalResolve').mockResolvedValue({ proposal: reply({ status: 'approved' }) })
     const onOpenReplies = vi.fn()
-    wrap(<AutonomyNotifier onOpenReplies={onOpenReplies} onOpenSession={vi.fn()} />)
+    wrap(<AutonomyNotifier onOpenReplies={onOpenReplies} />)
     await waitFor(() => expect(emit).not.toBeNull())
     act(() => emit!({ event: 'presence.attention', payload: { kind: 'proposal', proposal: reply() } }))
     await waitFor(() => expect(send).toHaveBeenCalled())

@@ -55,15 +55,9 @@ export default function ReconnectNotifier() {
       const tr = latest.current
       const title = tr('connectors.reauthNotice.title', { name })
       const body = tr('connectors.reauthNotice.body')
-      void sendSystemNotification({ title, body, needsYou: true })
-      useNotificationCenter.getState().push({
-        id: row,
-        module: 'system',
-        title,
-        body,
-        tone: 'warning',
-        target: { kind: 'connector', name, engine },
-      })
+      const target = { kind: 'connector' as const, name, engine }
+      void sendSystemNotification({ title, body, needsYou: true, target })
+      useNotificationCenter.getState().push({ id: row, module: 'system', title, body, tone: 'warning', target })
     }).then((unlisten) => {
       if (disposed) unlisten()
       else stop = unlisten

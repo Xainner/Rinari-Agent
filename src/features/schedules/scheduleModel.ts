@@ -179,21 +179,22 @@ export function specProblem(spec: ScheduleSpec, t: Translate): string | null {
 /**
  * El formulario abierto: nueva tarea, edición o una propuesta de Rinari.
  * Lo abre la página o la tarjeta de propuesta del chat; vive fuera de la
- * página para que una propuesta pueda llegar estando en otra vista.
+ * página para que una propuesta pueda llegar estando en otra vista. `engine`:
+ * el entorno de esa tarea, donde se guarda aunque se cambie de vista mientras.
  */
 interface ScheduleFormState {
-  open: { draft: ScheduledTaskInput; taskId: string | null; proposed: boolean } | null
-  openNew: () => void
-  openEdit: (task: ScheduledTask) => void
-  openProposal: (draft: ScheduledTaskInput) => void
+  open: { draft: ScheduledTaskInput; taskId: string | null; proposed: boolean; engine?: string } | null
+  openNew: (engine?: string) => void
+  openEdit: (task: ScheduledTask, engine?: string) => void
+  openProposal: (draft: ScheduledTaskInput, engine?: string) => void
   close: () => void
 }
 
 export const useScheduleForm = create<ScheduleFormState>((set) => ({
   open: null,
-  openNew: () => set({ open: { draft: emptyDraft(), taskId: null, proposed: false } }),
-  openEdit: (task) => set({ open: { draft: draftFromTask(task), taskId: task.id, proposed: false } }),
-  openProposal: (draft) => set({ open: { draft: { ...emptyDraft(), ...draft, grants: [] }, taskId: null, proposed: true } }),
+  openNew: (engine) => set({ open: { draft: emptyDraft(), taskId: null, proposed: false, engine } }),
+  openEdit: (task, engine) => set({ open: { draft: draftFromTask(task), taskId: task.id, proposed: false, engine } }),
+  openProposal: (draft, engine) => set({ open: { draft: { ...emptyDraft(), ...draft, grants: [] }, taskId: null, proposed: true, engine } }),
   close: () => set({ open: null }),
 }))
 

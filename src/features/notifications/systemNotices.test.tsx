@@ -44,7 +44,7 @@ async function happen() {
     <I18nProvider lang="es">
       <ScheduleNotifier onOpenSession={() => {}} />
       <ReconnectNotifier />
-      <AutonomyNotifier onOpenSession={() => {}} onOpenReplies={() => {}} />
+      <AutonomyNotifier onOpenReplies={() => {}} />
     </I18nProvider>,
   )
   await act(async () => { for (let i = 0; i < 5; i += 1) await Promise.resolve() })
@@ -74,6 +74,21 @@ it('today’s texts stay as they are: each notice carries its content', async ()
   expect(sent).toHaveLength(EVENTS.length)
   expect(sent.filter((notice) => `${notice.title} ${notice.body}`.includes(SECRET))).toHaveLength(EVENTS.length - 1)
   expect(sent.find((notice) => notice.target?.proposalId)?.actions).toEqual([{ id: 'send-reply', label: 'Enviar' }])
+})
+
+it('each one says what its click opens and in which environment: nothing of it is only in memory', async () => {
+  const sent = await happen()
+  const her = { kind: 'bell' }
+  expect(sent.map((notice) => notice.target)).toEqual([
+    { kind: 'schedules', taskId: 'sch_1', engine: 'local' },
+    { kind: 'schedules', taskId: 'sch_2', engine: 'local' },
+    { kind: 'schedules', taskId: 'sch_3', engine: 'local' },
+    { kind: 'connector', name: 'gmail', engine: 'local' },
+    { proposalId: 'rep_1', engine: 'local' },
+    // She has no conversation yet: the bell has what she said.
+    her, her, her,
+    { kind: 'session', sessionId: 'ses_new', engine: 'local' },
+  ])
 })
 
 it('with «Notificaciones del sistema» off none of them goes out, and the bell keeps them all', async () => {

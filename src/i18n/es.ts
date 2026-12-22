@@ -1463,6 +1463,7 @@ export const es = {
   'serverFolder.label': 'Ruta en el servidor',
   'serverFolder.confirm': 'Usar esta carpeta',
   'error.REMOTE_UNPAIRED': 'Este equipo ya no está emparejado con el servidor. Vuelve a emparejarlo en Ajustes → Servidor.',
+  'error.ENGINE_UNKNOWN': 'Este equipo ya no está emparejado con el servidor. Vuelve a emparejarlo en Ajustes → Servidor.',
   'error.REMOTE_LOCAL_FOLDER': 'Las carpetas de este equipo no llegan al servidor: elige una carpeta del servidor.',
   'error.REMOTE_LOCAL_ONLY': 'Eso está en el servidor, no en este equipo.',
   'error.REMOTE_FORBIDDEN': 'Eso solo funciona con Rinari en este equipo.',

@@ -16,7 +16,10 @@ import { Switch } from '../../components/ui/switch'
 import { useI18n, type I18nKey } from '../../i18n'
 import { cn } from '../../lib/utils'
 import { commandMessage, engineApi, onEngineEvent, type ScheduledRun, type ScheduledTask } from '../../services/engine'
+import { useEnvironments, useShownEngine } from '../../stores/environments'
+import { useUIStore } from '../../stores/ui'
 import { useEngineData } from '../engine/EngineContext'
+import { EnvironmentBadge } from '../environments/EnvironmentBadge'
 import {
   RUN_STATUS_KEYS,
   SCHEDULES_CHANGED_EVENT,
@@ -72,12 +75,24 @@ function StatusBadge({ run }: { run: ScheduledRun }) {
   )
 }
 
+interface SchedulesProps {
+  /** A run's conversation, in the environment of its task. */
+  onOpenSession: (sessionId: string, engine: string) => void
+}
+
 /**
  * Tareas programadas: la lista, la ficha de la elegida y su historial. Las
  * corre el Engine mientras Rinari está abierta o en la bandeja; aquí solo se
- * crean, se revisan y se prueban.
+ * crean, se revisan y se prueban. Son las del entorno en uso, o las del que
+ * nombra el aviso que la abrió; un distintivo dice cuál si no es este equipo.
  */
-export default function SchedulesView({ onOpenSession }: { onOpenSession: (sessionId: string) => void }) {
+export default function SchedulesView(props: SchedulesProps) {
+  const engine = useShownEngine()
+  // Nothing of one environment is left on screen for another.
+  return <Schedules key={engine} engine={engine} {...props} />
+}
+
+function Schedules({ engine, onOpenSession }: SchedulesProps & { engine: string }) {
   const { t, lang } = useI18n()
   const locale = lang === 'es' ? 'es' : 'en'
   const data = useEngineData()
@@ -96,7 +111,7 @@ export default function SchedulesView({ onOpenSession }: { onOpenSession: (sessi
 
   const reload = useCallback(async () => {
     try {
-      const result = await engineApi.scheduleList()
+      const result = await engineApi.scheduleList(engine)
       setTasks(result.tasks)
       setError('')
     } catch (err) {
@@ -104,18 +119,37 @@ export default function SchedulesView({ onOpenSession }: { onOpenSession: (sessi
     } finally {
       setLoaded(true)
     }
-  }, [])
+  }, [engine])
 
   // Only the last question counts: a slow answer to an earlier one is dropped.
   const asked = useRef(0)
   const loadRuns = useCallback(async (taskId: string) => {
     const question = (asked.current += 1)
-    const runs = await engineApi.scheduleGet(taskId).then((result) => result.runs, () => null)
+    const runs = await engineApi.scheduleGet(taskId, engine).then((result) => result.runs, () => null)
     if (asked.current !== question) return
     // What was already read stays while it cannot be read again.
     setRead((last) => ({ taskId, runs: runs ?? (last?.taskId === taskId ? last.runs : null), failed: runs === null }))
-  }, [])
+  }, [engine])
 
+  // The task a notice was about. Gone, the list is what is left of it.
+  const focus = useUIStore((state) => state.scheduleFocus)
+  const lookedAgain = useRef<string | null>(null)
+  useEffect(() => {
+    if (!focus) return
+    if (tasks.some((task) => task.id === focus)) setSelectedId(focus)
+    // Not read (yet): nobody knows whether it is still there.
+    else if (!loaded || error) return
+    else if (lookedAgain.current !== focus) {
+      // This list may be from before the task was made.
+      lookedAgain.current = focus
+      void reload()
+      return
+    } else toast.info(t('schedules.reason.task_deleted'))
+    useUIStore.getState().clearScheduleFocus()
+  }, [focus, tasks, loaded, error, reload, t])
+
+  // Its server may answer later than the notice that opened this: read again then.
+  const connected = useEnvironments((state) => state.environments.find((item) => item.engine === engine)?.state === 'ready')
   useEffect(() => {
     void reload()
     const refresh = () => void reload()
@@ -133,7 +167,7 @@ export default function SchedulesView({ onOpenSession }: { onOpenSession: (sessi
       stop?.()
       window.removeEventListener(SCHEDULES_CHANGED_EVENT, refresh)
     }
-  }, [reload])
+  }, [reload, connected])
 
   const selectedKey = selected ? `${selected.id}:${selected.last_run?.id ?? ''}:${selected.last_run?.status ?? ''}` : ''
   useEffect(() => {
@@ -161,10 +195,13 @@ export default function SchedulesView({ onOpenSession }: { onOpenSession: (sessi
     <div className="flex h-full min-h-0 flex-col overflow-hidden" data-testid="schedules-view">
       <header className="flex shrink-0 items-start gap-4 border-b border-[var(--border)] px-6 py-5">
         <div className="min-w-0 flex-1">
-          <h1 className="font-display text-xl font-bold text-[var(--text)]">{t('schedules.title')}</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="font-display text-xl font-bold text-[var(--text)]">{t('schedules.title')}</h1>
+            <EnvironmentBadge engine={engine} />
+          </div>
           <p className="mt-1 text-sm text-[var(--text-muted)]">{t('schedules.subtitle')}</p>
         </div>
-        <button type="button" onClick={openNew} className="btn btn-primary inline-flex items-center gap-1.5">
+        <button type="button" onClick={() => openNew(engine)} className="btn btn-primary inline-flex items-center gap-1.5">
           <Plus size={15} aria-hidden="true" />
           {t('schedules.new')}
         </button>
@@ -177,7 +214,7 @@ export default function SchedulesView({ onOpenSession }: { onOpenSession: (sessi
           <div className="max-w-sm space-y-3">
             <CalendarClock size={28} className="mx-auto text-[var(--text-subtle)]" aria-hidden="true" />
             <p className="text-sm text-[var(--text-muted)]">{t('schedules.empty')}</p>
-            <button type="button" onClick={openNew} className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm text-[var(--text)] hover:bg-[var(--bg-hover)]">{t('schedules.new')}</button>
+            <button type="button" onClick={() => openNew(engine)} className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm text-[var(--text)] hover:bg-[var(--bg-hover)]">{t('schedules.new')}</button>
           </div>
         </div>
       ) : (
@@ -207,7 +244,7 @@ export default function SchedulesView({ onOpenSession }: { onOpenSession: (sessi
                     checked={task.enabled}
                     disabled={busy}
                     aria-label={t('schedules.enabled', { name: task.name })}
-                    onCheckedChange={(enabled) => void act(() => engineApi.scheduleUpdate(task.id, { enabled }))}
+                    onCheckedChange={(enabled) => void act(() => engineApi.scheduleUpdate(task.id, { enabled }, engine))}
                   />
                 </div>
               </li>
@@ -218,10 +255,10 @@ export default function SchedulesView({ onOpenSession }: { onOpenSession: (sessi
             <section className="min-h-0 overflow-y-auto p-6" aria-label={selected.name}>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="min-w-0 flex-1 truncate text-lg font-semibold text-[var(--text)]">{selected.name}</h2>
-                <button type="button" disabled={busy} onClick={() => void act(() => engineApi.scheduleRunNow(selected.id), t('schedules.started'))} className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm text-[var(--text)] hover:bg-[var(--bg-hover)] disabled:opacity-50">
+                <button type="button" disabled={busy} onClick={() => void act(() => engineApi.scheduleRunNow(selected.id, engine), t('schedules.started'))} className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm text-[var(--text)] hover:bg-[var(--bg-hover)] disabled:opacity-50">
                   <Play size={14} aria-hidden="true" /> {t('schedules.runNow')}
                 </button>
-                <button type="button" onClick={() => openEdit(selected)} className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm text-[var(--text)] hover:bg-[var(--bg-hover)]">
+                <button type="button" onClick={() => openEdit(selected, engine)} className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm text-[var(--text)] hover:bg-[var(--bg-hover)]">
                   <Pencil size={14} aria-hidden="true" /> {t('schedules.edit')}
                 </button>
                 <button
@@ -257,7 +294,7 @@ export default function SchedulesView({ onOpenSession }: { onOpenSession: (sessi
                     <dd className="text-[var(--text)]" data-testid="schedule-runs-here">
                       {t('schedules.target.this_conversation')}
                       {' · '}
-                      <button type="button" onClick={() => onOpenSession(selected.session_id!)} className="text-[var(--accent)] hover:underline">
+                      <button type="button" onClick={() => onOpenSession(selected.session_id!, engine)} className="text-[var(--accent)] hover:underline">
                         {t('schedules.openSession')}
                       </button>
                     </dd>
@@ -317,7 +354,7 @@ export default function SchedulesView({ onOpenSession }: { onOpenSession: (sessi
                         )}
                       </span>
                       {run.session_id && (
-                        <button type="button" onClick={() => onOpenSession(run.session_id as string)} className="inline-flex shrink-0 items-center gap-1 text-xs text-[var(--accent)] hover:underline">
+                        <button type="button" onClick={() => onOpenSession(run.session_id as string, engine)} className="inline-flex shrink-0 items-center gap-1 text-xs text-[var(--accent)] hover:underline">
                           {t('schedules.openSession')} <ExternalLink size={11} aria-hidden="true" />
                         </button>
                       )}
@@ -342,7 +379,7 @@ export default function SchedulesView({ onOpenSession }: { onOpenSession: (sessi
               onClick={() => {
                 const target = deleting
                 setDeleting(null)
-                if (target) void act(() => engineApi.scheduleDelete(target.id), t('schedules.deleted'))
+                if (target) void act(() => engineApi.scheduleDelete(target.id, engine), t('schedules.deleted'))
               }}
               className="bg-red-600 text-white hover:bg-red-700"
             >

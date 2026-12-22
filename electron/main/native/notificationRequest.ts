@@ -7,7 +7,7 @@
  * rechazado no se ve, y lo que avisaba se perdía.
  */
 
-import type { NotificationActionId, SystemNotificationRequest } from '../../shared/contracts'
+import { NOTIFICATION_PLACES, type NotificationActionId, type NotificationPlace, type SystemNotificationRequest } from '../../shared/contracts'
 import {
   NOTIFICATION_BODY_MAX,
   NOTIFICATION_LABEL_MAX,
@@ -25,6 +25,13 @@ function text(value: unknown, field: string, max: number): string {
   return clipText(value, max)
 }
 
+/** The place its click opens: one of the known ones, or none. */
+function place(value: unknown): NotificationPlace | undefined {
+  if (value === undefined) return undefined
+  if (!NOTIFICATION_PLACES.includes(value as NotificationPlace)) throw new ValidationError('unknown notification place')
+  return value as NotificationPlace
+}
+
 export function assertNotification(value: unknown): SystemNotificationRequest {
   if (!value || typeof value !== 'object') throw new ValidationError('notification must be an object')
   const raw = value as Record<string, unknown>
@@ -33,6 +40,7 @@ export function assertNotification(value: unknown): SystemNotificationRequest {
     throw new ValidationError('notification target must be an object')
   }
   const entry = (target ?? {}) as Record<string, unknown>
+  const reference = (field: string, max = 128) => (entry[field] === undefined ? undefined : assertString(entry[field], field, max))
   const body = text(raw.body, 'body', NOTIFICATION_BODY_MAX)
   const cut = typeof raw.body === 'string' && body !== raw.body
   const actions = raw.actions === undefined ? undefined : (() => {
@@ -56,10 +64,15 @@ export function assertNotification(value: unknown): SystemNotificationRequest {
     title: text(raw.title, 'title', NOTIFICATION_TITLE_MAX),
     body,
     silent: raw.silent === true,
+    // `earlier` is not read: only main knows who is still listening.
     target: {
-      sessionId: entry.sessionId === undefined ? undefined : assertString(entry.sessionId, 'sessionId', 128),
-      turnId: entry.turnId === undefined ? undefined : assertString(entry.turnId, 'turnId', 128),
-      proposalId: entry.proposalId === undefined ? undefined : assertString(entry.proposalId, 'proposalId', 128),
+      kind: place(entry.kind),
+      sessionId: reference('sessionId'),
+      turnId: reference('turnId'),
+      proposalId: reference('proposalId'),
+      taskId: reference('taskId'),
+      name: reference('name', 256),
+      engine: reference('engine'),
     },
     ...(actions && actions.length > 0 ? { actions } : {}),
     ...(reply ? { reply } : {}),

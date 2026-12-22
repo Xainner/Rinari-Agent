@@ -277,6 +277,14 @@ interface UIState {
   goEngine: () => void
   /** Tareas programadas (`scheduled_tasks_v1`). */
   goSchedules: () => void
+  /** The task that screen opens with (a notice about it); in memory. */
+  scheduleFocus: string | null
+  /** Tareas programadas with that task chosen, or just the list, in the environment `engine`. */
+  openSchedule: (taskId: string | null, engine?: string | null) => void
+  clearScheduleFocus: () => void
+  /** Asks the bell to open: a new number, a new request; in memory. */
+  bellRequest: number
+  openBell: () => void
   goWorkspace: () => void
   goProject: (root: string) => void
   /** `engine`: el entorno cuyos ajustes se abren; sin él, el que esté en uso. */
@@ -370,7 +378,20 @@ export const useUIStore = create<UIState>((set) => ({
     return { view: next, lastWorkspaceView: next, sidebarOpen: false, projectRoot: null }
   }),
   goEngine: () => set({ view: 'engine', sidebarOpen: false, projectRoot: null }),
-  goSchedules: () => set({ view: 'schedules', sidebarOpen: false, projectRoot: null }),
+  goSchedules: () => {
+    set({ view: 'schedules', sidebarOpen: false, projectRoot: null, scheduleFocus: null })
+    // Asked for from the app they are the ones of the environment in use, also
+    // when a notice had left another's on screen.
+    useEnvironments.getState().setSettingsEngine(null)
+  },
+  scheduleFocus: null,
+  openSchedule: (taskId, engine) => {
+    set({ view: 'schedules', sidebarOpen: false, projectRoot: null, scheduleFocus: taskId })
+    editIn(engine)
+  },
+  clearScheduleFocus: () => set({ scheduleFocus: null }),
+  bellRequest: 0,
+  openBell: () => set((s) => ({ bellRequest: s.bellRequest + 1 })),
   goWorkspace: () => set({ view: 'workspace', sidebarOpen: false, projectRoot: null }),
   goProject: (root) => set({ view: 'project', sidebarOpen: false, projectRoot: root }),
   goSettings: (section = 'general', engine) => {

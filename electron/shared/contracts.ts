@@ -85,6 +85,8 @@ export const CHANNEL = {
   notificationsSend: 'rinari:notifications.send',
   /** Ajustes → Notificaciones → «Notificaciones del sistema»: main's own notices follow it too. */
   notificationsSetEnabled: 'rinari:notifications.setEnabled',
+  /** The app can open what a notice talks about: until then its click waits in main. */
+  notificationsSetListening: 'rinari:notifications.setListening',
   updatesCheck: 'rinari:updates.check',
   updatesDownload: 'rinari:updates.download',
   updatesApply: 'rinari:updates.apply',
@@ -421,11 +423,31 @@ export interface NotificationSupport {
   canActivateTarget: boolean
 }
 
+/**
+ * The places of the app a click on a notice opens by itself. Without one,
+ * whoever sent the notice knows what its conversation, turn or reply is for.
+ */
+export const NOTIFICATION_PLACES = ['session', 'schedules', 'connector', 'replies', 'bell'] as const
+export type NotificationPlace = (typeof NOTIFICATION_PLACES)[number]
+
+/** Only references, never text: main keeps them to answer a click made after the app closed. */
 export interface NotificationTarget {
+  kind?: NotificationPlace
   sessionId?: string
   turnId?: string
   /** Una respuesta que Presencia propuso (plan 0.4.6 §11.2). */
   proposalId?: string
+  /** The scheduled task (`schedules`). */
+  taskId?: string
+  /** The connector (`connector`): its name in its environment. */
+  name?: string
+  /** The environment it lives in. */
+  engine?: string
+  /**
+   * Said by main, never by the renderer: the notice went out before this
+   * window loaded, so whoever sent it no longer remembers it.
+   */
+  earlier?: boolean
   /** Botón que se pulsó en la notificación (#64); sin él, fue un clic. */
   action?: NotificationActionId
 }

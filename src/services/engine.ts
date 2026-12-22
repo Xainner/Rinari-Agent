@@ -2313,8 +2313,8 @@ export const engineApi = {
     platform().command<{ tasks: ScheduledTask[]; now: number }>('schedule_list', {}, engine ? { engine } : undefined),
   scheduleGet: (taskId: string, engine?: string) =>
     platform().command<{ task: ScheduledTask; runs: ScheduledRun[] }>('schedule_get', { task_id: taskId }, engine ? { engine } : undefined),
-  scheduleCreate: (task: ScheduledTaskInput) =>
-    platform().command<{ task: ScheduledTask }>('schedule_create', { task: task as unknown as Record<string, unknown> }),
+  scheduleCreate: (task: ScheduledTaskInput, engine?: string) =>
+    platform().command<{ task: ScheduledTask }>('schedule_create', { task: task as unknown as Record<string, unknown> }, engine ? { engine } : undefined),
   scheduleUpdate: (taskId: string, patch: Partial<ScheduledTaskInput>, engine?: string) =>
     platform().command<{ task: ScheduledTask }>('schedule_update', { task_id: taskId, patch: patch as unknown as Record<string, unknown> }, engine ? { engine } : undefined),
   scheduleDelete: (taskId: string, engine?: string) =>
@@ -2325,8 +2325,8 @@ export const engineApi = {
   /** Las últimas ejecuciones de una tarea (o regla), la más reciente primero. */
   scheduleRuns: (taskId: string, limit = 10) =>
     platform().command<{ runs: ScheduledRun[] }>('schedule_runs', { task_id: taskId, limit }),
-  scheduleRunNow: (taskId: string) =>
-    platform().command<{ run: ScheduledRun }>('schedule_run_now', { task_id: taskId }),
+  scheduleRunNow: (taskId: string, engine?: string) =>
+    platform().command<{ run: ScheduledRun }>('schedule_run_now', { task_id: taskId }, engine ? { engine } : undefined),
   /** «Permitir para esta tarea»: por tarea o por la sesión de la ejecución. */
   scheduleGrant: (input: { capability: string; target?: string | null; taskId?: string; sessionId?: string; approvalId?: string }) =>
     platform().command<{ task: ScheduledTask }>('schedule_grant', {

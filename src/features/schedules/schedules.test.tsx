@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EngineEventMsg, ScheduledRun, ScheduledTask } from '../../services/engine'
 import { chooseOption, optionNames } from '../../test/select'
 
@@ -32,17 +32,17 @@ vi.mock('../engine/EngineContext', () => ({
 const toasts = vi.hoisted(() => ({ calls: [] as Array<{ kind: string; title: string; options?: { action?: { label: string; onClick: () => void } } }> }))
 vi.mock('sonner', () => {
   const make = (kind: string) => (title: string, options?: never) => toasts.calls.push({ kind, title, options })
-  return { toast: Object.assign(make('info'), { success: make('success'), error: make('error'), warning: make('warning') }) }
+  return { toast: Object.assign(make('info'), { info: make('info'), success: make('success'), error: make('error'), warning: make('warning') }) }
 })
-const sent = vi.hoisted(() => ({ notifications: [] as Array<{ title: string; body: string; needsYou?: boolean; target?: { sessionId?: string } }>, support: { canSend: true } }))
+const sent = vi.hoisted(() => ({ notifications: [] as Array<{ title: string; body: string; needsYou?: boolean; target?: Record<string, unknown> }>, support: { canSend: true } }))
 vi.mock('../../services/notifications', () => ({
   notificationSupport: sent.support,
   sendSystemNotification: vi.fn(async (notification) => { sent.notifications.push(notification); return true }),
-  onNotificationActivated: vi.fn(async () => () => {}),
 }))
 
 import { I18nProvider } from '../../i18n'
 import { engineApi } from '../../services/engine'
+import { useEnvironments, type EnvironmentView } from '../../stores/environments'
 import { useUIStore } from '../../stores/ui'
 import ScheduleForm from './ScheduleForm'
 import ScheduleNotifier from './ScheduleNotifier'
@@ -99,9 +99,12 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  useUIStore.getState().goChat()
 })
 
 const wrap = (node: React.ReactNode) => render(<I18nProvider lang="es">{node}</I18nProvider>)
+/** Where the task screen stands: the task it goes to, in which environment. */
+const screenAt = () => ({ view: useUIStore.getState().view, task: useUIStore.getState().scheduleFocus, engine: useEnvironments.getState().settingsEngine })
 
 it('describes schedules in the owner language and checks drafts before sending', () => {
   expect(describeSchedule({ kind: 'weekly', days: [0, 1, 2, 3, 4], time: '08:30' }, t, 'es')).toBe('De lunes a viernes a las 08:30')
@@ -133,11 +136,72 @@ it('lists tasks with their history and opens the conversation of a run', async (
   expect(await screen.findByText('Todo en orden.')).toBeTruthy()
   expect(screen.getByText('La app estaba cerrada a esa hora.')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: /Abrir conversación/ }))
-  expect(onOpenSession).toHaveBeenCalledWith('ses_run')
+  expect(onOpenSession).toHaveBeenCalledWith('ses_run', 'local')
   fireEvent.click(screen.getByRole('button', { name: /Probar ahora/ }))
-  await waitFor(() => expect(engineApi.scheduleRunNow).toHaveBeenCalledWith('sch_1'))
+  await waitFor(() => expect(engineApi.scheduleRunNow).toHaveBeenCalledWith('sch_1', 'local'))
   fireEvent.click(screen.getByRole('switch', { name: 'Activar Resumen diario' }))
-  await waitFor(() => expect(engineApi.scheduleUpdate).toHaveBeenCalledWith('sch_1', { enabled: false }))
+  await waitFor(() => expect(engineApi.scheduleUpdate).toHaveBeenCalledWith('sch_1', { enabled: false }, 'local'))
+})
+
+describe('opened from a notice about a task', () => {
+  const environment = (engine: string, name: string | null = null) => ({ engine, name, machineName: null, kind: engine === 'local' ? 'local' : 'remote', state: 'ready', environmentId: null, capabilities: {} }) as EnvironmentView
+  const other = task({ id: 'sch_2', name: 'Copia nocturna' })
+  const heading = (name: string) => screen.findByRole('heading', { level: 2, name })
+  beforeEach(() => useEnvironments.setState({ environments: [environment('local'), environment('srv', 'Estudio')] }))
+  afterEach(() => useEnvironments.setState({ environments: [environment('local')] }))
+
+  it('shows that task, in the environment that has it, and all it does goes there', async () => {
+    vi.mocked(engineApi.scheduleList).mockImplementation(async (engine) => ({ tasks: engine === 'srv' ? [task(), other] : [task({ name: 'La de este equipo' })], now: 0 }))
+    const onOpenSession = vi.fn()
+    useUIStore.getState().openSchedule('sch_2', 'srv')
+    wrap(<><SchedulesView onOpenSession={onOpenSession} /><ScheduleForm /></>)
+    expect(await heading('Copia nocturna')).toBeTruthy()
+    expect(screen.getByTestId('environment-badge').textContent).toBe('Estudio')
+    expect(screen.queryByText('La de este equipo')).toBeNull()
+    expect(engineApi.scheduleGet).toHaveBeenLastCalledWith('sch_2', 'srv')
+    fireEvent.click(await screen.findByRole('button', { name: /Abrir conversación/ }))
+    expect(onOpenSession).toHaveBeenCalledWith('ses_run', 'srv')
+    fireEvent.click(screen.getByRole('button', { name: /Probar ahora/ }))
+    await waitFor(() => expect(engineApi.scheduleRunNow).toHaveBeenCalledWith('sch_2', 'srv'))
+
+    // What is being edited is saved where it lives, whatever is opened meanwhile.
+    fireEvent.click(screen.getByRole('button', { name: 'Editar' }))
+    await screen.findByLabelText('Nombre')
+    act(() => useUIStore.getState().openSchedule('sch_1', 'local'))
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar', hidden: true }))
+    await waitFor(() => expect(engineApi.scheduleUpdate).toHaveBeenCalledWith('sch_2', expect.objectContaining({ name: 'Copia nocturna' }), 'srv'))
+    // That other notice shows its own, and nothing of the server is left.
+    expect(await heading('La de este equipo')).toBeTruthy()
+    expect(screen.queryByTestId('environment-badge')).toBeNull()
+    expect(screen.queryByText('Copia nocturna')).toBeNull()
+    expect(toasts.calls.filter((call) => call.kind === 'info')).toEqual([])
+  })
+
+  it('one that is gone says so on the list, and only after reading it again', async () => {
+    vi.mocked(engineApi.scheduleList).mockResolvedValueOnce({ tasks: [task()], now: 0 }).mockResolvedValueOnce({ tasks: [task(), other], now: 0 })
+    useUIStore.getState().openSchedule('sch_2', 'local')
+    wrap(<SchedulesView onOpenSession={() => {}} />)
+    // Made after the list was asked for: it is there.
+    expect(await heading('Copia nocturna')).toBeTruthy()
+    expect(toasts.calls).toEqual([])
+    act(() => useUIStore.getState().openSchedule('sch_gone', 'local'))
+    await waitFor(() => expect(toasts.calls).toMatchObject([{ kind: 'info', title: 'La tarea ya no existe.' }]))
+    expect(useUIStore.getState().scheduleFocus).toBeNull()
+    expect(await heading('Resumen diario')).toBeTruthy()
+  })
+
+  it('a list that cannot be read does not say it is gone, and is read when its server answers', async () => {
+    useEnvironments.setState({ environments: [environment('local'), { ...environment('srv', 'Estudio'), state: 'handshaking' }] })
+    vi.mocked(engineApi.scheduleList).mockRejectedValueOnce(new Error('El motor no está disponible.'))
+    useUIStore.getState().openSchedule('sch_2', 'srv')
+    wrap(<SchedulesView onOpenSession={() => {}} />)
+    expect((await screen.findByRole('alert')).textContent).toBe('El motor no está disponible.')
+    expect(toasts.calls).toEqual([])
+    vi.mocked(engineApi.scheduleList).mockResolvedValue({ tasks: [task(), other], now: 0 })
+    act(() => useEnvironments.setState({ environments: [environment('local'), environment('srv', 'Estudio')] }))
+    expect(await heading('Copia nocturna')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
 })
 
 it('a history that cannot be read says so and is tried again; what was read stays', async () => {
@@ -205,7 +269,7 @@ it('asks before deleting a task', async () => {
   const dialog = await screen.findByRole('alertdialog')
   expect(engineApi.scheduleDelete).not.toHaveBeenCalled()
   fireEvent.click(within(dialog).getByRole('button', { name: 'Eliminar' }))
-  await waitFor(() => expect(engineApi.scheduleDelete).toHaveBeenCalledWith('sch_1'))
+  await waitFor(() => expect(engineApi.scheduleDelete).toHaveBeenCalledWith('sch_1', 'local'))
 })
 
 it('creates a weekly task with its grants', async () => {
@@ -271,13 +335,35 @@ it('turns engine events into a proposal card, a needs-you alert and a reminder',
 
   act(() => emit({ type: 'event', event: 'schedule.run.needs_you', payload: { name: 'Backup', session_id: 'ses_run', reason: 'shell.exec: backup.ps1' } }))
   expect(toasts.calls.at(-1)).toMatchObject({ kind: 'warning', title: '«Backup» te necesita' })
-  expect(sent.notifications.at(-1)).toMatchObject({ body: 'shell.exec: backup.ps1', target: { sessionId: 'ses_run' } })
+  expect(sent.notifications.at(-1)).toMatchObject({ body: 'shell.exec: backup.ps1', target: { kind: 'session', sessionId: 'ses_run', engine: 'local' } })
 
-  act(() => emit({ type: 'event', event: 'schedule.run.completed', payload: { name: 'Agua', kind: 'reminder', status: 'completed', summary: 'Tomar agua' } }))
-  expect(sent.notifications.at(-1)).toMatchObject({ title: 'Agua', body: 'Tomar agua' })
+  act(() => emit({ type: 'event', event: 'schedule.run.completed', payload: { task_id: 'sch_2', name: 'Agua', kind: 'reminder', status: 'completed', summary: 'Tomar agua' } }))
+  // A reminder has no conversation: its click goes to its task.
+  expect(sent.notifications.at(-1)).toMatchObject({ title: 'Agua', body: 'Tomar agua', target: { kind: 'schedules', taskId: 'sch_2', engine: 'local' } })
   const count = sent.notifications.length
   act(() => emit({ type: 'event', event: 'schedule.run.completed', payload: { name: 'Agua', kind: 'reminder', status: 'skipped' } }))
   expect(sent.notifications).toHaveLength(count)
+})
+
+it('what a notice of a task names opens in its environment: its conversation or, without one, the task', async () => {
+  const onOpenSession = vi.fn()
+  wrap(<ScheduleNotifier onOpenSession={onOpenSession} />)
+  await waitFor(() => expect(emit).toBeTypeOf('function'))
+  const finished = (payload: Record<string, unknown>) => act(() => emit({ type: 'event', engine: 'srv', event: 'schedule.run.completed', payload: { name: 'Informe', kind: 'agent', status: 'failed', reason: 'x', ...payload } }))
+  finished({ task_id: 'sch_a', run_id: 'run_a', session_id: 'ses_a' })
+  finished({ task_id: 'sch_b', run_id: 'run_b' })
+  const chat = { kind: 'session', sessionId: 'ses_a', engine: 'srv' }
+  const itsTask = { kind: 'schedules', taskId: 'sch_b', engine: 'srv' }
+  expect(sent.notifications.map((notice) => notice.target)).toEqual([chat, itsTask])
+  await waitFor(() => expect(useNotificationCenter.getState().items.map((item) => item.target)).toEqual([itsTask, chat]))
+  act(() => toasts.calls[0].options?.action?.onClick())
+  expect(onOpenSession).toHaveBeenCalledWith('ses_a', 'srv')
+
+  // «Ver» of one made in a chat of that environment.
+  act(() => emit({ type: 'event', engine: 'srv', event: 'schedule.proposed', payload: { created: true, proposal: { ...emptyDraft(), name: 'Agua', prompt: 'p' }, task: task({ id: 'sch_c', name: 'Agua' }) } }))
+  act(() => (toasts.calls.at(-1)?.options as { cancel?: { onClick: () => void } } | undefined)?.cancel?.onClick())
+  expect(screenAt()).toEqual({ view: 'schedules', task: 'sch_c', engine: 'srv' })
+  await waitFor(() => expect(useNotificationCenter.getState().items[0].target).toEqual({ kind: 'schedules', taskId: 'sch_c', engine: 'srv' }))
 })
 
 it('Settings → Notifications rules what a task says as it does for conversations; the bell keeps it all', async () => {
@@ -361,10 +447,11 @@ it('a run whose time went by with Rinari closed is told as a problem, with the t
   await waitFor(() => expect(toasts.calls.at(-1)).toMatchObject({ kind: 'warning', title: 'Resumen diario: Omitida', options: { description: missedAt(1_789_900_000) } }), { timeout: 3000 })
   // Its run is asked where it lives.
   expect(engineApi.scheduleGet).toHaveBeenCalledWith('sch_1', 'srv')
-  expect(sent.notifications).toEqual([{ title: 'Resumen diario: Omitida', body: missedAt(1_789_900_000), target: undefined }])
-  await waitFor(() => expect(useNotificationCenter.getState().items).toMatchObject([{ id: 'run:run_late', tone: 'warning', body: missedAt(1_789_900_000), target: { kind: 'schedules' } }]))
+  const target = { kind: 'schedules', taskId: 'sch_1', engine: 'srv' }
+  expect(sent.notifications).toEqual([{ title: 'Resumen diario: Omitida', body: missedAt(1_789_900_000), target }])
+  await waitFor(() => expect(useNotificationCenter.getState().items).toMatchObject([{ id: 'run:run_late', tone: 'warning', body: missedAt(1_789_900_000), target }]))
   act(() => toasts.calls.at(-1)?.options?.action?.onClick())
-  expect(useUIStore.getState().view).toBe('schedules')
+  expect(screenAt()).toEqual({ view: 'schedules', task: 'sch_1', engine: 'srv' })
 })
 
 it('a missed run follows the notices of its task, and the other skipped ones stay in the history', async () => {
@@ -394,7 +481,8 @@ it('the ones the Engine recorded as it started, before this window listened, are
   const view = wrap(<ScheduleNotifier onOpenSession={() => {}} />)
   await waitFor(() => expect(toasts.calls).toHaveLength(1), { timeout: 3000 })
   expect(toasts.calls[0]).toMatchObject({ kind: 'warning', title: '4 tareas no corrieron a su hora', options: { description: 'Resumen, Copia, Informe (+1)' } })
-  expect(sent.notifications).toMatchObject([{ title: '4 tareas no corrieron a su hora' }])
+  // It names no one of them: its click opens the bell, that has them all.
+  expect(sent.notifications).toEqual([{ title: '4 tareas no corrieron a su hora', body: 'Resumen, Copia, Informe (+1)', target: undefined }])
   // Each one has its own entry, with its own time.
   await waitFor(() => expect(useNotificationCenter.getState().items.map((item) => item.id).sort()).toEqual(['run:run_a', 'run:run_b', 'run:run_c', 'run:run_d']))
 
@@ -604,7 +692,7 @@ it('the detail of a task that runs in its conversation opens that conversation',
   const where = await screen.findByTestId('schedule-runs-here')
   expect(where.textContent).toContain('En su conversación')
   fireEvent.click(within(where).getByRole('button', { name: 'Abrir conversación' }))
-  expect(onOpenSession).toHaveBeenCalledWith('ses_chat')
+  expect(onOpenSession).toHaveBeenCalledWith('ses_chat', 'local')
   expect(await screen.findByText('En cola')).toBeTruthy()
   expect(runTone('queued')).toBe('live')
 })

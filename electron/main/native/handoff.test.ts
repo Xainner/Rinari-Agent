@@ -25,6 +25,11 @@ describe('parseOpenRequest', () => {
     })
   })
 
+  it('what Windows adds to start the app from a notice is not a project', () => {
+    expect(parseOpenRequest(['rinari-agent', '-Embedding'])).toEqual({ project: null, session: null })
+    expect(parseOpenRequest(['rinari-agent', '/embedding', 'C:/work/demo'])).toEqual({ project: 'C:/work/demo', session: null })
+  })
+
   it('una bandera sin valor no se lleva el argumento siguiente', () => {
     expect(parseOpenRequest(['rinari-agent', '--session'])).toEqual({ project: null, session: null })
   })

@@ -59,6 +59,7 @@ import { HandoffQueue, openRequestFromData, parseOpenRequest } from './native/ha
 import { runRequestedUpdate, updateRequestFromData, wantsUpdate } from './updates/cliRequest'
 import { markAllReadFromData, markAllReadTask, wantsMarkAllRead } from './native/jumpList'
 import { buildApplicationMenu } from './native/menu'
+import { createNoticeMemory } from './native/noticeMemory'
 import { createNotifications } from './native/notifications'
 import { createMediaRegistry, mediaToken, serveMedia } from './native/mediaFiles'
 import { createContextMenu, createDialogs, createOpener } from './native/services'
@@ -948,9 +949,10 @@ function applyOutside(): void {
 const notifications = createNotifications({
   onActivate: (target) => send(PUSH.notificationActivated, target),
   onReply: (reply) => send(PUSH.notificationReplied, reply),
-  focusWindow: () => {
-    if (mainWindow && !mainWindow.isDestroyed()) presentWindow(mainWindow)
-  },
+  // Also with no window left: the notice outlives it.
+  focusWindow: showMainWindow,
+  memory: createNoticeMemory(join(app.getPath('userData'), 'notices.json')),
+  replyLabel: () => currentHostText().noticeReply,
 })
 
 /** Rutas que el Engine aprobó para verse dentro de la app, tras un token. */
@@ -2048,6 +2050,8 @@ function openWindow(): void {
     // la cadena "null" por no ser un esquema especial.
     if (originOf(url) === TRUSTED_ORIGIN) registry.trust(mainWindow!.webContents.id)
     else registry.revoke()
+    // A click on a notice waits until this page says it can open it.
+    notifications.pageGone()
 
     // El renderer que reservó los slots ya no es el de antes. Una recarga no
     // ejecuta la limpieza de React, así que nadie soltaría esos leases y las
@@ -2057,9 +2061,12 @@ function openWindow(): void {
     for (const lease of layoutCoordinator?.detachAll() ?? []) retirePresentation(lease.sessionId)
   })
 
+  mainWindow.webContents.on('render-process-gone', () => notifications.pageGone())
+
   mainWindow.on('closed', () => {
     registry.revoke()
     handoff.close()
+    notifications.pageGone()
     // Cerrar la ventana no libera las vistas agregadas por sí solo (§6.2,
     // [E8]): se desmontan aquí, y el Engine se entera de que su host se fue.
     inboxWatcher.stop()
@@ -2467,6 +2474,8 @@ if (!app.requestSingleInstanceLock({ handoff: launchRequest, update: launchUpdat
     powerMonitor.on('unlock-screen', () => wakeWord.resume())
     powerMonitor.on('resume', () => wakeWord.resume())
     openWindow()
+    // Behind the window: the click that started Rinari brings that one forward.
+    notifications.start()
     if (launchUpdate) void runRequestedUpdate(updates)
 
     app.on('activate', () => {

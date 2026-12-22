@@ -2,6 +2,8 @@ import { platform, type NotificationReply, type NotificationTarget, type SystemN
 import type { NotificationDeliverySupport, SystemPermission } from './notificationPolicy'
 import { ownSoundsEnabled } from './notificationSounds'
 import { APP_NAME } from '../lib/channel'
+import { LOCAL_ENGINE, engineOfSession, rememberSessionEngine } from '../platform/environments'
+import { environmentOf, useEnvironments } from '../stores/environments'
 import { notificationPrefs, useNotificationPrefs } from '../stores/notificationPrefs'
 
 /**
@@ -70,6 +72,7 @@ export interface NativeNotification {
   discreet?: string
   /** It waits for the owner: it also follows «Avisar cuando Rinari te necesita». */
   needsYou?: boolean
+  /** What its click opens. One about several things names none: the bell has them. */
   target?: NotificationTarget
   actions?: SystemNotification['actions']
   reply?: SystemNotification['reply']
@@ -85,6 +88,9 @@ export interface NativeNotification {
  * que avisa tiene que quedar también en la app.
  */
 export async function sendSystemNotification(notification: NativeNotification): Promise<boolean> {
+  const target: NotificationTarget = notification.target ?? { kind: 'bell' }
+  // Its click may come after Rinari closed: it says by itself where it lives.
+  const engine = target.engine ?? engineOfSession(target.sessionId) ?? undefined
   const prefs = notificationPrefs()
   if (!notificationSupport.canSend || !prefs.system) return false
   if (notification.needsYou && !prefs.needsYou) return false
@@ -95,7 +101,7 @@ export async function sendSystemNotification(notification: NativeNotification): 
   const payload: SystemNotification = {
     title: discreet === undefined ? notification.title : APP_NAME,
     body: discreet ?? notification.body,
-    target: notification.target,
+    target: engine ? { ...target, engine } : target,
     ...(actions?.length ? { actions } : {}),
     ...(notification.reply ? { reply: notification.reply } : {}),
     // Con los tonos de Rinari activos, ellos son el único sonido del aviso.
@@ -108,17 +114,54 @@ export async function sendSystemNotification(notification: NativeNotification): 
   }
 }
 
-/**
- * Clic del usuario en una notificación. Resuelve el destino y nada más: no
- * envía, no reanuda, no aprueba (documento 02 §7).
- */
-/** «Responder» desde la notificación del sistema (#64). */
-export function onNotificationReplied(callback: (reply: NotificationReply) => void): Promise<() => void> {
-  return platform().notifications.onReplied(callback)
+/** A connection still being made: a click that started Rinari may come before its server answers. */
+const CONNECTING = new Set(['stopped', 'starting', 'handshaking', 'restarting'])
+/** Past it, what is opened says by itself that its server does not answer. */
+const CONNECTING_MS = 8_000
+
+/** Where a notice says it lives is known from now on, and waited for while it connects. */
+function onceReachable({ engine, sessionId }: NotificationTarget, run: () => void): void {
+  if (sessionId && engine && engineOfSession(sessionId) === null) rememberSessionEngine(sessionId, engine)
+  const connecting = () => CONNECTING.has(environmentOf(engine)?.state ?? '')
+  if (!engine || engine === LOCAL_ENGINE || !connecting()) return run()
+  const go = () => {
+    clearTimeout(limit)
+    stop()
+    run()
+  }
+  const limit = setTimeout(go, CONNECTING_MS)
+  const stop = useEnvironments.subscribe(() => { if (!connecting()) go() })
 }
 
+/**
+ * It opens a place of the app by itself (`onNoticePlace`). Also one about a
+ * conversation, with nothing else, when who sent it was the window before.
+ */
+function opensPlace(target: NotificationTarget): boolean {
+  return Boolean(target.kind || (target.earlier && target.sessionId && !target.turnId && !target.proposalId))
+}
+
+/** «Responder» desde la notificación del sistema (#64). */
+export function onNotificationReplied(callback: (reply: NotificationReply) => void): Promise<() => void> {
+  return platform().notifications.onReplied((reply) => onceReachable(reply.target, () => callback(reply)))
+}
+
+/**
+ * Clic del usuario en una notificación. Resuelve el destino y nada más: no
+ * envía, no reanuda, no aprueba (documento 02 §7). The ones that open a place
+ * of the app are not told here: only whoever sent these knows what to do.
+ */
 export function onNotificationActivated(
   callback: (target: NotificationTarget) => void,
 ): Promise<() => void> {
-  return platform().notifications.onActivated(callback)
+  return platform().notifications.onActivated((target) => {
+    if (!opensPlace(target)) onceReachable(target, () => callback(target))
+  })
+}
+
+/** A click on a notice that opens a place of the app: a task, a connector, the replies that wait, the bell. */
+export function onNoticePlace(callback: (target: NotificationTarget) => void): Promise<() => void> {
+  return platform().notifications.onActivated((target) => {
+    if (opensPlace(target)) onceReachable(target, () => callback(target))
+  })
 }

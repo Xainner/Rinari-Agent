@@ -3,6 +3,7 @@ import { installMockPlatform } from '../../test/mockPlatform'
 const { bridge } = installMockPlatform()
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { toast } from 'sonner'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { I18nProvider } from '../../i18n'
 import { engineApi, type McpCatalogEntry, type McpServer, type McpToolPermissions } from '../../services/engine'
@@ -61,6 +62,33 @@ it('shows each connector with its chip, its real state and the plain-language hi
   expect(within(notionCard).getByText('Sin sesión iniciada')).toBeTruthy()
   // What asks something of the owner comes first; nothing says «connected».
   expect(document.body.textContent).not.toContain('Conectado')
+})
+
+it('what a notice names opens; one that is gone says so on the list, and an unread list says nothing', async () => {
+  const { useUIStore } = await import('../../stores/ui')
+  const said = vi.spyOn(toast, 'info').mockReturnValue('')
+  useUIStore.getState().openConnector('notion', 'local')
+  mount()
+  expect(await screen.findByTestId('connector-detail')).toBeTruthy()
+  expect(said).not.toHaveBeenCalled()
+  // Another notice, with that one still open: the list is the closest there is.
+  act(() => useUIStore.getState().openConnector('drive', 'local'))
+  await waitFor(() => expect(said).toHaveBeenCalledWith('drive', { description: 'Ya no existe: puede que se haya borrado o cerrado.' }))
+  expect(screen.queryByTestId('connector-detail')).toBeNull()
+  expect(await findCard('files')).toBeTruthy()
+  expect(useUIStore.getState().connectorFocus).toBeNull()
+  cleanup()
+
+  said.mockClear()
+  vi.spyOn(engineApi, 'mcpList').mockRejectedValue(new Error('offline'))
+  act(() => useUIStore.getState().openConnector('drive', 'local'))
+  mount()
+  await waitFor(() => expect(document.body.textContent).toContain('offline'))
+  expect(said).not.toHaveBeenCalled()
+  // Still to be opened when it can be read.
+  expect(useUIStore.getState().connectorFocus).toBe('drive')
+  act(() => useUIStore.getState().goChat())
+  useUIStore.getState().clearConnectorFocus()
 })
 
 it('reconnects and follows the state from the event, not from the click', async () => {

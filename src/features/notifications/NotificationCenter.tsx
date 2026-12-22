@@ -20,6 +20,7 @@ import { markEverythingRead } from './attentionCommands'
 import { useSessionPendingStore } from './attentionIndicators'
 import { canRead } from './readMarks'
 import { useProfileStore } from '../profiles/profileStore'
+import { useUIStore } from '../../stores/ui'
 
 const MODULE_TITLE: Record<NotificationModule, I18nKey> = {
   schedules: 'notifications.module.schedules',
@@ -114,6 +115,14 @@ export default function NotificationCenter({ labelFor, projectFor, goBoard, onOp
     close()
     if (item.target) onOpenTarget(item.target)
   }
+  // A system notice about several things opens it: each one has its row here.
+  const request = useUIStore((state) => state.bellRequest)
+  const attended = useRef(request)
+  useEffect(() => {
+    if (attended.current === request) return
+    attended.current = request
+    setOpen(true)
+  }, [request])
 
   return (
     <Popover

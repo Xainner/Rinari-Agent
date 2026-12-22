@@ -20,9 +20,9 @@ const replyRow = (id: string) => `presence:proposal:${id}`
  * - cuando el Engine dice que cambió algo (`presence.autonomy.changed`), se
  *   vuelven a leer sus encargos, lo que hizo sola y lo que te guardó;
  * - lo que no puede esperar (`presence.attention`) llega a la campana y por
- *   el sistema, también con la app en la bandeja. Pulsarlo abre su
- *   conversación, o el chat del que habla. Una tarea programada que te
- *   necesita ya la avisa la app: no se repite;
+ *   el sistema, también con la app en la bandeja. Pulsarlo (lo atiende
+ *   `NoticeRouter`) abre su conversación, o el chat del que habla. Una tarea
+ *   programada que te necesita ya la avisa la app: no se repite;
  * - una respuesta que propuso (plan 0.4.6 §11.2) llega con su texto entero,
  *   «Enviar» y la caja para cambiarla: lo que sale es lo que leíste. Una que
  *   no se sabe si salió llega sin ellos: enviarla sin mirar la duplicaría.
@@ -33,26 +33,20 @@ const replyRow = (id: string) => `presence:proposal:${id}`
  *
  * Solo escucha el entorno donde vive Presencia.
  */
-export default function AutonomyNotifier({ onOpenSession, onOpenReplies }: {
-  /** Abre una conversación (la suya, o el chat del que habla el aviso). */
-  onOpenSession: (sessionId: string) => void
+export default function AutonomyNotifier({ onOpenReplies }: {
   /** Abre sus respuestas que esperan: su conversación con «Su día». */
   onOpenReplies: () => void
 }) {
   const { t } = useI18n()
   const latest = useRef(t)
   latest.current = t
-  const open = useRef({ onOpenSession, onOpenReplies })
-  open.current = { onOpenSession, onOpenReplies }
+  const openReplies = useRef(onOpenReplies)
+  openReplies.current = onOpenReplies
 
   useEffect(() => {
     let stop: (() => void) | undefined
     let disposed = false
     let timer: ReturnType<typeof setTimeout> | null = null
-    // Lo que avisó por el sistema sin respuesta propia en el destino: al
-    // pulsarlo, las respuestas que esperan o la conversación de la que habla.
-    const replyNotices = new Set<string>()
-    const sessionNotices = new Set<string>()
     const stops: Array<() => void> = []
     const keep = (unlisten: () => void) => { if (disposed) unlisten(); else stops.push(unlisten) }
     const settle = (replies: PresenceReply[]) => {
@@ -74,7 +68,9 @@ export default function AutonomyNotifier({ onOpenSession, onOpenReplies }: {
       }
       const told = attentionText(event.payload, latest.current)
       if (!told) return
+      const { engine } = presence
       const sessionId = told.sessionId ?? presence.sessionId
+      const session = sessionId ? { kind: 'session' as const, sessionId, engine } : undefined
       const proposal = proposalOf(event.payload)
       const key = event.payload.kind === 'action' ? event.payload.action?.id : event.payload.item?.id
       const notice = {
@@ -85,18 +81,16 @@ export default function AutonomyNotifier({ onOpenSession, onOpenReplies }: {
       }
       if (proposal) {
         void usePresenceStore.getState().refreshAutonomy().catch(() => {})
-        if (proposal.status === 'unconfirmed' && sessionId) replyNotices.add(sessionId)
         void sendSystemNotification({
           ...notice,
-          ...(proposal.status === 'unconfirmed' ? { target: sessionId ? { sessionId } : undefined } : {
-            target: { ...(sessionId ? { sessionId } : {}), proposalId: proposal.id },
+          ...(proposal.status === 'unconfirmed' ? { target: { kind: 'replies', engine } } : {
+            target: { ...(sessionId ? { sessionId } : {}), proposalId: proposal.id, engine },
             actions: [{ id: 'send-reply', label: sendLabel(proposal, latest.current) }],
             reply: { placeholder: latest.current('presence.replies.notifyChange') },
           }),
         })
       } else {
-        if (sessionId) sessionNotices.add(sessionId)
-        void sendSystemNotification({ ...notice, target: sessionId ? { sessionId } : undefined })
+        void sendSystemNotification({ ...notice, target: session })
       }
       useNotificationCenter.getState().push({
         id: proposal ? replyRow(proposal.id) : key ? `presence:${key}` : undefined,
@@ -104,7 +98,7 @@ export default function AutonomyNotifier({ onOpenSession, onOpenReplies }: {
         title: told.title,
         body: told.body || undefined,
         tone: 'warning',
-        target: sessionId ? { kind: 'session', sessionId } : undefined,
+        target: session,
       })
     }).then((unlisten) => {
       if (disposed) unlisten()
@@ -117,16 +111,11 @@ export default function AutonomyNotifier({ onOpenSession, onOpenReplies }: {
         .catch((err) => toast.error(commandMessage(err)))
     }
     void onNotificationActivated((target) => {
-      if (target.proposalId) {
-        // «Enviar» la manda; un clic (también en una larga, que llega sin
-        // «Enviar») abre la respuesta para leerla entera.
-        if (target.action === 'send-reply') resolve(target.proposalId)
-        else open.current.onOpenReplies()
-        return
-      }
-      if (!target.sessionId || target.turnId) return
-      if (replyNotices.has(target.sessionId)) open.current.onOpenReplies()
-      else if (sessionNotices.has(target.sessionId)) open.current.onOpenSession(target.sessionId)
+      if (!target.proposalId) return
+      // «Enviar» la manda; un clic (también en una larga, que llega sin
+      // «Enviar») abre la respuesta para leerla entera.
+      if (target.action === 'send-reply') resolve(target.proposalId)
+      else openReplies.current()
     }).then(keep).catch(() => undefined)
     void onNotificationReplied(({ target, text }) => {
       if (target.proposalId && text.trim()) resolve(target.proposalId, text.trim())

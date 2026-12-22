@@ -1446,6 +1446,7 @@ export const en: Record<I18nKey, string> = {
   'serverFolder.label': 'Path on the server',
   'serverFolder.confirm': 'Use this folder',
   'error.REMOTE_UNPAIRED': 'This computer is no longer paired with the server. Pair it again in Settings → Server.',
+  'error.ENGINE_UNKNOWN': 'This computer is no longer paired with the server. Pair it again in Settings → Server.',
   'error.REMOTE_LOCAL_FOLDER': 'Folders on this computer do not reach the server: choose a folder on the server.',
   'error.REMOTE_LOCAL_ONLY': 'That is on the server, not on this computer.',
   'error.REMOTE_FORBIDDEN': 'That only works with Rinari on this computer.',

@@ -81,8 +81,8 @@ export default function ScheduleForm() {
       // Aquí no se ven el proyecto, el modelo, los permisos ni las skills: no
       // se manda lo que quedó de antes en el borrador.
       if (here) Object.assign(payload, { project_id: null, model: null, permission_profile: null, skills: [], grants: [] })
-      if (open.taskId) await engineApi.scheduleUpdate(open.taskId, payload)
-      else await engineApi.scheduleCreate(payload)
+      if (open.taskId) await engineApi.scheduleUpdate(open.taskId, payload, open.engine)
+      else await engineApi.scheduleCreate(payload, open.engine)
       toast.success(open.taskId ? t('schedules.saved') : t('schedules.created', { name: payload.name }))
       window.dispatchEvent(new Event(SCHEDULES_CHANGED_EVENT))
       close()

@@ -31,6 +31,8 @@ import ScheduleNotifier, { AGENCY_REVIEW_RULES_EVENT } from './features/schedule
 import SoundCoordinator from './features/sounds/SoundCoordinator'
 import UpdateNotifier from './features/updates/UpdateNotifier'
 import NotificationCenter from './features/notifications/NotificationCenter'
+import NoticeRouter from './features/notifications/NoticeRouter'
+import { openTarget } from './features/notifications/openTarget'
 import { selectAttentionCounts, useBoardStatusStore } from './stores/boardStatus'
 import { projectDisplayName } from './features/projects/workspaceModel'
 import {
@@ -40,7 +42,6 @@ import {
   expandAllPanes,
   expandPaneShortcut,
   markAllBoardResultsRead,
-  requestTurnReveal,
   toggleFocusMode,
 } from './features/board/boardCommands'
 import { markEverythingRead } from './features/notifications/attentionCommands'
@@ -74,7 +75,7 @@ import { welcomeSeen, markWelcomeSeen } from './features/welcome/welcomeState'
 import StartupSplash from './components/StartupSplash'
 import DesktopContextMenu from './components/app-shell/DesktopContextMenu'
 import SelectionBar from './features/quote/SelectionBar'
-import { switchToProfileOf, useProfileWorkspace } from './features/profiles/useProfileWorkspace'
+import { useProfileWorkspace } from './features/profiles/useProfileWorkspace'
 import { useProfileMoves } from './features/profiles/useProfileMoves'
 import { CreateProjectDialog } from './features/projects/CreateProjectDialog'
 import { useCreateProjectStore } from './features/projects/createProjectStore'
@@ -91,7 +92,6 @@ import TeamForm from './features/agency/TeamForm'
 import TeamBuilder from './features/agency/builder/TeamBuilder'
 import OfficeView from './features/agency/OfficeView'
 import type { AgencyAgent, AgencyTeam } from './features/agency/types'
-import { enterAgencySession } from './features/agency/openAgencySession'
 import { AgencyDataContext, officeDockKey } from './features/agency/AgencyData'
 import { APP_VERSION } from './lib/channel'
 import TemplatePicker from './features/agency/TemplatePicker'
@@ -659,39 +659,19 @@ function App() {
         halted: agency.halted,
       }
     : undefined
-  /** Abre lo que señala un aviso (la campana, «Mientras no estabas», «Su día»). */
-  const openNotificationTarget = (target: NotificationTarget) => {
-    if (target.kind === 'session') {
-      // De otro perfil: primero ese perfil (#34).
-      void switchToProfileOf(session.sessionsById[target.sessionId]?.rinari_profile_id).then(() => {
-        // Una conversación de la Agency se abre dentro de la Agency.
-        if (enterAgencySession(target.sessionId, session.activeSession || null)) {
-          void session.selectSession(target.sessionId)
-          goChat()
-        } else chooseSession(target.sessionId)
-        if (target.turnId) requestTurnReveal({ sessionId: target.sessionId, turnId: target.turnId })
-      }).catch((error) => toast.error(commandMessage(error)))
-    }
-    else if (target.kind === 'agency-rules') {
-      window.dispatchEvent(new CustomEvent(AGENCY_REVIEW_RULES_EVENT, { detail: { agentId: target.agentId } }))
-    }
-    else if (target.kind === 'agency-office') {
-      if (useAgencyStore.getState().space !== 'agency') useAgencyStore.getState().rememberRinari(session.activeSession || null)
-      useAgencyStore.getState().openOffice(target.teamId)
-      goChat()
-    }
-    else if (target.kind === 'schedules') goSchedules()
-    else if (target.kind === 'providers') goSettings('providers')
-    else if (target.kind === 'update') goSettings('about')
-    else if (target.kind === 'connector') useUIStore.getState().openConnector(target.name, target.engine)
-    else if (target.skill) useUIStore.getState().openSkill(target.skill, target.engine)
-    else goSettings('skills', target.engine)
-  }
+  /** Abre lo que señala un aviso (del sistema, la campana, «Mientras no estabas», «Su día»). */
+  const openNotificationTarget = (target: NotificationTarget) => openTarget(target, {
+    active: session.activeSession || null,
+    listed: session.sessionsById,
+    select: (id) => void session.selectSession(id),
+    choose: chooseSession,
+  })
   // -- Presencia: la conversación continua con Rinari -------------------------------
   const presenceSupported = session.status?.capabilities.presence_v1 === true
   const presenceEnabled = usePresenceStore((state) => state.enabled)
   const presenceId = usePresenceStore((state) => state.sessionId)
   const presenceFull = usePresenceStore((state) => state.full)
+  const presenceLoaded = usePresenceStore((state) => state.loaded)
   // Vive en un solo entorno (E6b): se pregunta a cada uno conectado que conoce el modo.
   const presenceEngines = environmentsNow
     .filter((item) => item.state === 'ready' && item.capabilities.presence_v1 === true)
@@ -715,6 +695,21 @@ function App() {
     void session.selectSession(presenceId)
     goChat()
   }
+  /** The replies of hers that wait: her conversation with «Su día». */
+  const openReplies = () => {
+    if (!presenceEnabled || !presenceId) {
+      // Off, nothing waits there any more: where it is turned on. Not read, nobody knows that.
+      if (presenceLoaded) toast.info(translate(lang, 'presence.side.off'), { description: translate(lang, 'presence.side.offHint') })
+      goSettings('presence')
+      return
+    }
+    openPresence()
+    usePresenceStore.getState().setFull(true)
+  }
+  // A notice may be what started Rinari: its conversation, its profile and its
+  // agent are known before opening it, and Presence has already come forward.
+  const noticesReady = session.ready && (session.sessionsLoaded || session.sessionsError !== null)
+    && (presenceLoaded || !presenceSupported) && (agency.loaded || !agencyEnabled)
   /**
    * Ctrl+Mayús+Espacio dentro de la app (idea-presencia §3.4): «Rinari» en el
    * panel lateral del chat que se está mirando, con su caja lista para escribir.
@@ -1048,17 +1043,10 @@ function App() {
       <SoundCoordinator activeSession={session.activeSession} />
       <UpdateNotifier lang={lang} />
       <SkillLearnedNotifier />
-      {schedulesEnabled && <ScheduleNotifier onOpenSession={chooseSession} />}
+      {schedulesEnabled && <ScheduleNotifier onOpenSession={(sessionId, engine) => openNotificationTarget({ kind: 'session', sessionId, engine })} />}
       {session.status?.capabilities.mcp_background_connect_v1 === true && <ReconnectNotifier />}
-      {presenceSupported && (
-        <AutonomyNotifier
-          onOpenSession={(sessionId) => openNotificationTarget({ kind: 'session', sessionId })}
-          onOpenReplies={() => {
-            openPresence()
-            usePresenceStore.getState().setFull(true)
-          }}
-        />
-      )}
+      {presenceSupported && <AutonomyNotifier onOpenReplies={openReplies} />}
+      <NoticeRouter ready={noticesReady} onOpen={openNotificationTarget} onOpenReplies={openReplies} />
       {presenceSupported && <PresenceMoveOffer />}
       {presenceSupported && <PresenceOutboxSender />}
       {presenceSupported && <PresenceCopyKeeper />}
@@ -1392,7 +1380,7 @@ function App() {
         {view === 'engine' && <EngineConsole session={session} />}
         {view === 'schedules' && (
           <Suspense fallback={null}>
-            <SchedulesView onOpenSession={chooseSession} />
+            <SchedulesView onOpenSession={(sessionId, engine) => openNotificationTarget({ kind: 'session', sessionId, engine })} />
           </Suspense>
         )}
         {view === 'workspace' && (

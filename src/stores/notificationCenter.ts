@@ -10,14 +10,15 @@ import { create } from 'zustand'
  */
 export type NotificationModule = 'schedules' | 'agency' | 'skills' | 'system'
 
+/** `engine`: el entorno donde vive lo que nombra. Sin él (un aviso de antes), el que esté en uso. */
 export type NotificationTarget =
-  | { kind: 'session'; sessionId: string; turnId?: string }
-  | { kind: 'schedules' }
+  | { kind: 'session'; sessionId: string; turnId?: string; engine?: string }
+  /** Tareas programadas, con esa tarea elegida si la nombra. */
+  | { kind: 'schedules'; taskId?: string; engine?: string }
   /** Rinari Agency: la vista «Reglas» del chat de un agente. */
   | { kind: 'agency-rules'; agentId: string }
   /** Rinari Agency: la oficina de un equipo (una cadena cortada, un recado entregado). */
   | { kind: 'agency-office'; teamId: string }
-  /** `engine`: el entorno donde vive lo que nombra. Sin él (un aviso de antes), el que esté en uso. */
   | { kind: 'skills'; skill?: string; engine?: string }
   | { kind: 'providers' }
   /** Ajustes > Acerca de, con la versión ofrecida y su acción. */

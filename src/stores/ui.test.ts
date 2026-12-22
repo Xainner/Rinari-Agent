@@ -26,6 +26,21 @@ describe('what is opened by its name, in the environment that has it', () => {
     expect(editing()).toBeNull()
   })
 
+  it('the scheduled tasks open with the one a notice names, there; asked for from the app, with none and in the one in use', () => {
+    const ui = useUIStore.getState()
+    ui.openSchedule('sch_1', 'srv')
+    expect(useUIStore.getState()).toMatchObject({ view: 'schedules', scheduleFocus: 'sch_1' })
+    expect(editing()).toBe('srv')
+    // Another notice, with that screen already open.
+    ui.openSchedule('sch_2', 'local')
+    expect(useUIStore.getState().scheduleFocus).toBe('sch_2')
+    expect(editing()).toBe('local')
+    ui.goSchedules()
+    expect(useUIStore.getState()).toMatchObject({ view: 'schedules', scheduleFocus: null })
+    expect(editing()).toBeNull()
+    ui.goChat()
+  })
+
   it('without one, Settings decides as it opens', () => {
     useUIStore.getState().goSettings('memory')
     expect(editing()).toBeNull()

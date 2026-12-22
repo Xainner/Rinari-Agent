@@ -173,9 +173,15 @@ export function GoalDock({ sessionId, onHint }: { sessionId: string; onHint?: (t
  * Por qué no sigue, en el idioma de la app. Los motivos que escribe el Engine
  * son fijos y en inglés; los de un proveedor o del propio Rinari van como vienen.
  */
+const GOAL_REASONS = {
+  stopped: 'goal.reason.stopped',
+  'paused by the owner': 'goal.reason.owner',
+  'continued in another environment': 'goal.reason.elsewhere',
+  'the turn failed': 'goal.reason.failed',
+  [APPROVAL_PAUSE]: 'goal.reason.approval',
+} as const
 function goalReason(reason: string, t: ReturnType<typeof useI18n>['t']): string {
-  if (reason === 'stopped') return t('goal.reason.stopped')
-  if (reason === APPROVAL_PAUSE) return t('goal.reason.approval')
+  if (Object.hasOwn(GOAL_REASONS, reason)) return t(GOAL_REASONS[reason as keyof typeof GOAL_REASONS])
   const quiet = /^(\d+) iterations in a row without progress$/.exec(reason)
   if (quiet) return t('goal.reason.stalled', { n: quiet[1] })
   const used = /^the (\d+) (turns|minutes|tokens) allowed are used$/.exec(reason)

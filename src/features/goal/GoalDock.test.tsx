@@ -79,6 +79,10 @@ describe('GoalDock (plan 0.4.0 #23)', () => {
     expect(await screen.findByText('Un permiso estuvo una hora sin respuesta. Al reanudar, te lo vuelve a pedir.')).toBeTruthy()
     for (const [index, [state, reason, said]] of ([
       ['paused', 'stopped', 'Detuviste su turno.'],
+      ['paused', 'paused by the owner', 'Lo pausaste tú.'],
+      ['paused', 'continued in another environment', 'La conversación siguió en otro entorno.'],
+      ['paused', 'the turn failed', 'Su turno falló.'],
+      ['paused', 'constructor', 'constructor'],
       ['budget_limited', 'the 5 turns allowed are used', 'Usó los 5 turnos que le diste.'],
       ['blocked', 'Falta la clave del servidor', 'Falta la clave del servidor'],
     ] as const).entries()) {

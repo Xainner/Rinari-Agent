@@ -379,7 +379,12 @@ function ActivityRow({ item, onResolveApproval }: { item: Exclude<TimelineItem, 
     const open = pending || resolving
     const covers = open ? approvalCovers(item, t) : null
     return (
-      <div className="approval-card my-2 text-[13px]" data-state={open ? 'open' : 'settled'}>
+      <div
+        className="approval-card my-2 text-[13px]"
+        data-state={open ? 'open' : 'settled'}
+        // Going to a request puts the focus on its card, never on one of its answers.
+        {...(open ? { 'data-approval-id': item.approvalId, role: 'group', 'aria-label': t('approval.heading'), tabIndex: -1 } : {})}
+      >
         <div className="flex flex-wrap items-center gap-3 text-[var(--text)]">
           <span className="approval-icon"><ShieldAlert size={17} aria-hidden="true" /></span>
           <div className="min-w-0 flex-1">

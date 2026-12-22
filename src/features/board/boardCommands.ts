@@ -167,51 +167,55 @@ export function markAllBoardResultsRead(): number {
   return total
 }
 
-export interface BoardAttentionTarget {
+/** Where to take the person inside a conversation. What it asks for goes before any result. */
+export interface RevealTarget {
   sessionId: string
   turnId?: string
+  /** A permission or a question, by its id. */
   requestId?: string
+  /** Whatever waits for an answer there. */
+  waiting?: boolean
 }
 
 export const REVEAL_TURN_EVENT = 'rinari:reveal-turn'
 
-let queuedReveal: { sessionId: string; turnId: string } | null = null
+/** One per conversation: in Boards several are on screen, and each one shows its own. */
+const reveals = new Map<string, RevealTarget>()
 
 /**
- * Pedir que el transcript de Normal muestre un turno. Si esa sesión ya está
- * montada, el evento basta; si la app aún está cambiando de sesión (p. ej.
- * «Ir al turno» desde Flujos), la petición queda en cola y `ChatView` la
- * consume al montar esa sesión, con lo que no se pierde por la carrera.
+ * Asks a conversation to show a turn, a permission or a question. It stays
+ * asked until that is on screen: its view may not be mounted yet (another
+ * profile, a folded pane, «Ir al turno» from Flows), its questions not known,
+ * or the turn be in a page that is not loaded. The event is only for a view
+ * that is already there.
  */
-export function requestTurnReveal(detail: { sessionId: string; turnId: string }): void {
-  queuedReveal = detail
-  window.dispatchEvent(new CustomEvent(REVEAL_TURN_EVENT, { detail }))
+export function requestTurnReveal(target: RevealTarget): void {
+  reveals.set(target.sessionId, target)
+  window.dispatchEvent(new CustomEvent(REVEAL_TURN_EVENT, { detail: target }))
 }
 
-/** Consumir (y vaciar) la petición en cola dirigida a `sessionId`, si la hay. */
-export function takeQueuedTurnReveal(sessionId: string): string | null {
-  if (!queuedReveal || queuedReveal.sessionId !== sessionId) return null
-  const { turnId } = queuedReveal
-  queuedReveal = null
-  return turnId
+/** What this conversation was asked to show and is not on screen yet. */
+export function pendingReveal(sessionId: string): RevealTarget | null {
+  return reveals.get(sessionId) ?? null
+}
+
+/** It is on screen, or there is nothing left to go to. With `target`, only if nobody asked for something else since. */
+export function settleReveal(sessionId: string, target?: RevealTarget): void {
+  if (!target || reveals.get(sessionId) === target) reveals.delete(sessionId)
 }
 
 /**
  * Acción tipada de un aviso interno: comprobar pertenencia, ir a Boards,
- * expandir/enfocar el panel y pedir al transcript que muestre el turno. La
+ * expandir/enfocar el panel y pedir a su conversación que lo muestre. La
  * lectura solo se aplica cuando el bloque queda visible (regla de §8.6), no
  * por pulsar el aviso. Devuelve `false` si la sesión ya no está en el board
  * que se ve.
  */
-export function revealBoardAttention(target: BoardAttentionTarget, navigate: { goBoard: () => void }): boolean {
+export function revealBoardAttention(target: RevealTarget, navigate: { goBoard: () => void }): boolean {
   const pane = visiblePanes().find((item) => item.sessionId === target.sessionId)
   if (!pane) return false
   navigate.goBoard()
   useBoardStore.getState().expandPane(pane.paneId, { focus: true })
-  if (target.turnId) {
-    const detail = { sessionId: target.sessionId, turnId: target.turnId, requestId: target.requestId }
-    // Tras el repintado del panel (puede venir de una tira).
-    window.setTimeout(() => window.dispatchEvent(new CustomEvent(REVEAL_TURN_EVENT, { detail })), 0)
-  }
+  if (target.turnId || target.requestId || target.waiting) requestTurnReveal(target)
   return true
 }

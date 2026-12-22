@@ -30,6 +30,8 @@ interface PendingTerminal {
 export interface ConversationTarget {
   sessionId: string
   turnId?: string
+  /** The permission or the question the notice is about. */
+  requestId?: string
 }
 
 export interface UseBoardNotificationsOptions {
@@ -111,16 +113,15 @@ export function useBoardNotifications(options: UseBoardNotificationsOptions): vo
     const goBoard = () => useUIStore.getState().goBoard()
     // En Boards (o si no hay cómo abrirla en Normal) se abre su panel; si no, la conversación.
     const opensPane = (sessionId: string) => boardMember(sessionId) && (useUIStore.getState().view === 'board' || !latest.current.openConversation)
-    const reveal = (sessionId: string, turnId?: string) => {
-      if (opensPane(sessionId)) {
-        if (revealBoardAttention({ sessionId, turnId }, { goBoard })) return
-      }
-      if (latest.current.openConversation) latest.current.openConversation({ sessionId, turnId })
+    const reveal = (target: ConversationTarget) => {
+      if (opensPane(target.sessionId) && revealBoardAttention(target, { goBoard })) return
+      if (latest.current.openConversation) latest.current.openConversation(target)
       else toast.info(t('board.toast.paneGone'))
     }
     const label = (sessionId: string) => latest.current.labelFor(sessionId) ?? t(boardMember(sessionId) ? 'board.peers.unknown' : 'notify.unknown')
 
-    const notify = (kind: 'terminal' | 'intervention', sessionId: string, outcome: NotifyOutcome, detail: string | null, turnId?: string) => {
+    const notify = (kind: 'terminal' | 'intervention', target: ConversationTarget, outcome: NotifyOutcome, detail: string | null) => {
+      const { sessionId, turnId } = target
       const prefs = notificationPrefs()
       const decision = decideChannels({
         kind,
@@ -151,7 +152,7 @@ export function useBoardNotifications(options: UseBoardNotificationsOptions): vo
           id: `notify-${kind}-${turnId ?? sessionId}`,
           action: {
             label: plan ? t('notify.reviewPlan') : opensPane(sessionId) ? t('board.toast.goToPane') : t('notify.go'),
-            onClick: () => reveal(sessionId, turnId),
+            onClick: () => reveal(target),
           },
         })
       }
@@ -175,7 +176,7 @@ export function useBoardNotifications(options: UseBoardNotificationsOptions): vo
         const detail = plan
           ? (text ? parsePlan(text).title || null : null)
           : waits ? t('notify.approvalPaused') : item.outcome === 'completed' ? text : turn?.error ?? null
-        notify('terminal', item.sessionId, outcome, detail, item.turnId)
+        notify('terminal', { sessionId: item.sessionId, turnId: item.turnId }, outcome, detail)
         return
       }
       const sessions = new Set(items.map((item) => item.sessionId))
@@ -197,7 +198,7 @@ export function useBoardNotifications(options: UseBoardNotificationsOptions): vo
         id: `notify-grouped-${Date.now()}`,
         action: allInBoard
           ? { label: t('board.toast.viewPending'), onClick: goBoard }
-          : { label: t('notify.go'), onClick: () => reveal(items[0].sessionId, items[0].turnId) },
+          : { label: t('notify.go'), onClick: () => reveal({ sessionId: items[0].sessionId, turnId: items[0].turnId }) },
       })
     }
 
@@ -238,7 +239,7 @@ export function useBoardNotifications(options: UseBoardNotificationsOptions): vo
         if (seenRequests.current.has(id)) continue
         seenRequests.current.add(id)
         const detail = approval.target || approval.description || null
-        notify('intervention', approval.session_id, 'needsYou', detail, approval.turn_id ?? undefined)
+        notify('intervention', { sessionId: approval.session_id, turnId: approval.turn_id || undefined, requestId: approval.approval_id }, 'needsYou', detail)
       }
       for (const sessionId of new Set(watched())) {
         for (const question of getPendingQuestions(sessionId)) {
@@ -246,7 +247,7 @@ export function useBoardNotifications(options: UseBoardNotificationsOptions): vo
           if (seenRequests.current.has(id)) continue
           seenRequests.current.add(id)
           const first = question.questions?.[0]?.title ?? null
-          notify('intervention', sessionId, 'needsYou', first, question.turn_id || undefined)
+          notify('intervention', { sessionId, turnId: question.turn_id || undefined, requestId: question.request_id }, 'needsYou', first)
         }
       }
     }
@@ -262,7 +263,7 @@ export function useBoardNotifications(options: UseBoardNotificationsOptions): vo
         const id = `approval-expiring:${approval.approval_id}`
         if (seenRequests.current.has(id)) continue
         seenRequests.current.add(id)
-        notify('intervention', approval.session_id, 'needsYou', t('approval.expiringSoon', { m: Math.ceil(left / 60_000) }), approval.turn_id ?? undefined)
+        notify('intervention', { sessionId: approval.session_id, turnId: approval.turn_id || undefined, requestId: approval.approval_id }, 'needsYou', t('approval.expiringSoon', { m: Math.ceil(left / 60_000) }))
       }
     }
     const expiryTimer = window.setInterval(scanExpiring, 30_000)
@@ -272,7 +273,7 @@ export function useBoardNotifications(options: UseBoardNotificationsOptions): vo
     const stops = [
       () => window.clearInterval(expiryTimer),
       // Rinari continuó sola al restablecerse el límite (#24): mismo aviso, mismas reglas.
-      onResumed((sessionId) => notify('terminal', sessionId, 'resumed', t('resume.continued'))),
+      onResumed((sessionId) => notify('terminal', { sessionId }, 'resumed', t('resume.continued'))),
       useBoardAttentionStore.subscribe(scanReceipts),
       runtime.subscribe(scanInterventions),
       useBoardStore.subscribe(() => { scanReceipts(); scanInterventions() }),

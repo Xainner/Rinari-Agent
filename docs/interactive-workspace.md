@@ -286,8 +286,18 @@ Validación: `src/stores/board.test.ts` (§7.6), `BoardView.collapse.test.tsx`.
   supresión cuando el usuario ya atiende esa sesión, e intervenciones por id
   de aprobación/pregunta. Historial, remount y reconexión no producen avisos.
   «Ir al panel» usa `revealBoardAttention`: comprueba pertenencia, va a
-  Boards, expande/enfoca y muestra el turno; la lectura solo se aplica cuando
-  el bloque queda visible. Política pura en `services/notificationPolicy.ts`.
+  Boards, expande/enfoca y muestra lo que señala el aviso; la lectura solo se
+  aplica cuando el bloque queda visible. Política pura en
+  `services/notificationPolicy.ts`.
+- **Ir a un turno, un permiso o una pregunta** (`requestTurnReveal`, en
+  `boardCommands`): una petición pendiente por conversación, que `ChatView`
+  cumple y que solo se borra cuando eso está en pantalla. Vale igual para una
+  vista ya montada que para un panel plegado, otro perfil o la vista Normal que
+  aún está cambiando. Lo que espera respuesta va antes que un resultado viejo;
+  se busca por su id, abre la pregunta minimizada y lleva el foco a la tarjeta,
+  nunca a una de sus respuestas. Si las preguntas aún no se conocen, espera; si
+  el turno está en una página anterior, se piden de una en una; si ya se
+  contestó en otra ventana, queda el turno. Escribir algo nuevo la descarta.
 - Canales: header/tira siempre; barra superior con contador de **sesiones**
   (unión, no suma) y lista de pendientes (`BoardAttentionMenu`) visible en
   Normal/Ajustes; sidebar con señal por sesión (intervención › fallo ›

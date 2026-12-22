@@ -102,7 +102,8 @@ export function PanePeek({
   statusHint,
   peek,
   anchor,
-  onExpand,
+  onAnswer,
+  onSeeAll,
 }: {
   title: string
   face?: RinariState
@@ -112,7 +113,8 @@ export function PanePeek({
   statusHint: string
   peek: ReturnType<typeof usePeek>
   anchor: ReactNode
-  onExpand: () => void
+  onAnswer: () => void
+  onSeeAll: () => void
 }) {
   const { t } = useI18n()
   const { kind } = session.status
@@ -144,7 +146,7 @@ export function PanePeek({
               {digest.action && <span className="pane-peek-action">{digest.action}</span>}
             </p>
           )}
-          <NeedsYouActions session={session} onAnswer={() => { peek.hide(); onExpand() }} />
+          <NeedsYouActions session={session} onAnswer={() => { peek.hide(); onAnswer() }} />
           <div className="pane-peek-response">
             {digest.cause && <p data-kind={kind}>{digest.cause}</p>}
             {digest.answer && <p>{plainExcerpt(digest.answer, 600)}</p>}
@@ -156,7 +158,7 @@ export function PanePeek({
               </>
             )}
           </div>
-          <button type="button" className="pane-peek-all" onClick={() => { peek.hide(); onExpand() }}>{kind === 'failed' ? t('board.peek.seeFailure') : t('board.peek.seeAll')} <ArrowRight size={12} aria-hidden="true" /></button>
+          <button type="button" className="pane-peek-all" onClick={() => { peek.hide(); onSeeAll() }}>{kind === 'failed' ? t('board.peek.seeFailure') : t('board.peek.seeAll')} <ArrowRight size={12} aria-hidden="true" /></button>
         </PopoverPrimitive.Content>
       </PopoverPrimitive.Portal>
     </PopoverPrimitive.Root>

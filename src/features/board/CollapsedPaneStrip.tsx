@@ -22,6 +22,7 @@ import { formatTokens } from '../activity/tokenUsage'
 import { shortElapsed } from '../activity/TurnStatusCard'
 import { firstLine, paneDigest, pendingLabel } from './paneDigest'
 import { asksHere, NeedsYouActions, PanePeek, usePeek } from './PanePeek'
+import { requestTurnReveal } from './boardCommands'
 import { PANE_PEEK_EVENT } from './useBoardNavigation'
 
 export const STRIP_WIDTH = 48
@@ -139,6 +140,16 @@ function CollapsedPaneStrip({ paneId, session, focused, providers, variant = 'st
     }
   }
 
+  // «Responder» takes you to the question; «Ver todo» and «Ver fallo», to the turn the peek is about.
+  const answer = () => {
+    onExpand()
+    requestTurnReveal({ sessionId: session.sessionId, waiting: true })
+  }
+  const seeAll = () => {
+    onExpand()
+    if (!digest.live && status.turnId) requestTurnReveal({ sessionId: session.sessionId, turnId: status.turnId })
+  }
+
   const style = (foldFrom ? { width, '--fold-from': `${foldFrom}px` } : { width }) as CSSProperties
 
   const section = (
@@ -211,7 +222,7 @@ function CollapsedPaneStrip({ paneId, session, focused, providers, variant = 'st
               </span>
             )}
           </button>
-          {asking && <NeedsYouActions session={session} onAnswer={onExpand} />}
+          {asking && <NeedsYouActions session={session} onAnswer={answer} />}
           <div className="pane-column-foot">
             <ProviderLogo productId={providerRecord?.product_id} alias={providerAlias} endpoint={providerRecord?.endpoint} size={12} />
             <span className="truncate" title={modelLabel}>{activeModel?.alias ?? modelLabel}</span>
@@ -267,7 +278,7 @@ function CollapsedPaneStrip({ paneId, session, focused, providers, variant = 'st
     </section>
   )
 
-  return <PanePeek title={title} face={face} session={session} digest={digest} statusHint={statusHint} peek={peek} anchor={section} onExpand={onExpand} />
+  return <PanePeek title={title} face={face} session={session} digest={digest} statusHint={statusHint} peek={peek} anchor={section} onAnswer={answer} onSeeAll={seeAll} />
 }
 
 function PaneMenu({ onExpand, onOpenSingle, onRemove, session, side }: { onExpand: () => void; onOpenSingle: () => void; onRemove: () => void; session: PaneSession; side: 'right' | 'bottom' }) {

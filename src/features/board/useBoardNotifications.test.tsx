@@ -22,6 +22,7 @@ import { useUIStore } from '../../stores/ui'
 import { usePresenceStore } from '../../stores/presence'
 import { useSessionDockStore } from '../../stores/sessionDock'
 import { resetNotificationPrefsForTests, useNotificationPrefs } from '../../stores/notificationPrefs'
+import { pendingReveal, settleReveal } from './boardCommands'
 import { useBoardNotifications } from './useBoardNotifications'
 import { NOTIFICATION_GROUP_WINDOW_MS } from '../../services/notificationPolicy'
 import { refreshWindowAttentionForTests } from '../../hooks/useWindowAttention'
@@ -147,6 +148,17 @@ it('does not toast what ends in Rinari beside the chat in front, and does once t
   expect(toastCalls).toHaveLength(1)
   expect(toastCalls[0].text).toContain('Rinari')
   usePresenceStore.setState({ sessionId: null })
+})
+
+it('a notice of a permission takes you to that permission, not to the last one', () => {
+  const runtime = createRuntimeStore()
+  render(<I18nProvider lang="es"><Harness runtime={runtime} memberKey="a|b" /></I18nProvider>)
+  const ask = (turn_id: string, approval_id: string) => runtime.getState().dispatch(event('approval.requested', { turn_id, session_id: 'ses_b', approval_id, capability: 'shell.exec', target: 'ls', risk: 'medium', description: 'run', choices: ['deny'] }))
+  act(() => { ask('t1', 'apr_1'); ask('t2', 'apr_2') })
+  act(() => (toastCalls[0].options?.action as { onClick: () => void }).onClick())
+  expect(useUIStore.getState().view).toBe('board')
+  expect(pendingReveal('ses_b')).toEqual({ sessionId: 'ses_b', turnId: 't1', requestId: 'apr_1' })
+  settleReveal('ses_b')
 })
 
 it('notifies new interventions by request id, once, in any conversation (#33)', () => {

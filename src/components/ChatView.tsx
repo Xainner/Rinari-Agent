@@ -9,6 +9,7 @@ import type { AttachmentRef, ChatMessage } from '../types'
 import type { ModelRefreshResult, ModelSummary, ProviderSummary } from '../services/engine'
 import type { TurnTimeline } from '../features/activity/types'
 import { buildChatStream } from '../features/activity/buildChatStream'
+import { projectActivity, turnIsActive } from '../features/activity/activityPresentation'
 import { selectLatestTurn } from '../features/engine/sessionSelectors'
 import TurnTimelineView from '../features/activity/TurnTimelineView'
 import { ActivityLayoutContext, type ActivityLayout } from '../features/activity/activityLayout'
@@ -19,11 +20,13 @@ import { ChatFileDropZone } from './composer/ChatFileDropZone'
 import HomeWelcome, { type HomePersona } from '../features/home/HomeWelcome'
 import type { HomeContext } from '../features/home/suggestions'
 import Questions from '../features/questions/Questions'
+import type { AskedQuestion } from '../features/questions/askedQuestion'
+import { useKnownPendingQuestions } from '../features/questions/usePendingQuestions'
 import ProcessesDock from '../features/processes/ProcessesDock'
 import OrphanProcesses from '../features/processes/OrphanProcesses'
 import { FileTurnContext } from '../features/files/FileWorkspace'
 import MessageBubble from './MessageBubble'
-import { REVEAL_TURN_EVENT, takeQueuedTurnReveal } from '../features/board/boardCommands'
+import { REVEAL_TURN_EVENT, pendingReveal, requestTurnReveal, settleReveal, type RevealTarget } from '../features/board/boardCommands'
 import { readScrollAnchor, saveScrollAnchor, type ScrollAnchor } from '../features/engine/scrollAnchors'
 import ScrollToBottom from './chat/ScrollToBottom'
 import { unreadResultCount, useBoardAttentionStore } from '../stores/boardAttention'
@@ -37,6 +40,9 @@ import { PresenceHero, PresenceOrb } from '../features/presence/PresenceOrb'
 import { PresenceRowContext, type PresenceRowPlace } from '../features/presence/presenceRow'
 
 const NO_CHILDREN: never[] = []
+
+/** How long a turn that was found may take to draw what was asked for. */
+const REVEAL_MS = 1_000
 
 export type ConversationPresentation = 'loading' | 'error' | 'empty' | 'conversation'
 
@@ -515,55 +521,115 @@ function ChatView({
     }
   }, [stream, historyPhase])
 
-  // «Ir al resultado» desde un aviso o desde Flujos: mostrar el turno sin
-  // marcarlo leído (eso solo ocurre cuando su bloque queda visible). Si la
-  // fila aún no existe (historial cargando), la petición espera a que llegue.
-  const pendingRevealRef = useRef<string | null>(null)
+  // Going to a turn, a permission or a question of this conversation (a
+  // notice, the bell, «Responder», Flows). What was asked for stays pending
+  // until it is on screen: its rows may still be loading, its questions not be
+  // known, or the turn be in an earlier page. Showing a result does not mark it
+  // read: that only happens when its block is seen.
+  const questions = useKnownPendingQuestions(sessionId)
+  const [askedQuestion, setAskedQuestion] = useState<AskedQuestion | null>(null)
+  const askedForRef = useRef<RevealTarget | null>(null)
+  const revealingRef = useRef<RevealTarget | null>(null)
+  const askedPageRef = useRef<ChatViewProps['historyNote']>(null)
   // Cuenta las navegaciones explícitas: un envío que termina después de una
   // de ellas no se lleva al lector a otro sitio.
   const navigationRef = useRef(0)
-  const revealTurn = useCallback((turnId: string): boolean => {
-    const index = streamRef.current.findIndex((row) => row.kind === 'timeline' ? row.timeline.turnId === turnId : row.kind === 'message' && row.message.turnId === turnId)
-    if (index < 0) return false
+  /** Brings a row on screen and, inside it, the open request or the result, until it stays put. */
+  const bringRow = useCallback((target: RevealTarget, index: number, turnId: string, approvalId: string | null) => {
+    revealingRef.current = target
     navigationRef.current += 1
     jumpRef.current = false
-    followRef.current = false
-    setAtBottom(false)
     restoreRef.current = null
-    virtRef.current?.scrollToIndex(index, { align: 'start' })
-    const request = navigationRef.current
-    let frames = 0
-    const revealResult = () => {
-      if (request !== navigationRef.current || !contentRef.current) return
-      const scroll = scrollRef.current
-      const result = [...(contentRef.current?.querySelectorAll<HTMLElement>('[data-testid="turn-result"]') ?? [])].find(el => el.dataset.turnId === turnId)
-      if (!scroll) return
-      if (!result) { if (++frames < 60) requestAnimationFrame(revealResult); return }
-      scroll.scrollTop += result.getBoundingClientRect().top - scroll.getBoundingClientRect().top
-      anchorRef.current = snapshotAnchor()
+    const find = () => [...(contentRef.current?.querySelectorAll<HTMLElement>(approvalId ? '[data-approval-id]' : '[data-testid="turn-result"]') ?? [])]
+      .find((el) => (approvalId ? el.dataset.approvalId === approvalId : el.dataset.turnId === turnId))
+    // A request that is already drawn is reached from here, without a jump to the start of its turn.
+    if (!approvalId || !find()) {
+      followRef.current = false
+      setAtBottom(false)
+      virtRef.current?.scrollToIndex(index, { align: 'start' })
     }
-    requestAnimationFrame(() => { revealResult(); requestAnimationFrame(revealResult) })
-    return true
-  }, [])
+    const started = performance.now()
+    let still = 0
+    const step = () => {
+      const scroll = scrollRef.current
+      if (!scroll || pendingReveal(target.sessionId) !== target) {
+        // This view is gone, or something else was asked for: whoever shows the conversation next goes on.
+        if (revealingRef.current === target) revealingRef.current = null
+        return
+      }
+      const found = find()
+      const taken = gestureAtRef.current > started
+      if (found && !taken) {
+        const box = found.getBoundingClientRect()
+        const view = scroll.getBoundingClientRect()
+        const before = scroll.scrollTop
+        if (!approvalId || box.top < view.top || box.bottom > view.bottom) {
+          followRef.current = false
+          scroll.scrollTop += box.top - view.top
+        }
+        still = scroll.scrollTop === before ? still + 1 : 0
+      }
+      if (!taken && still < 2 && performance.now() - started < REVEAL_MS) {
+        requestAnimationFrame(step)
+        return
+      }
+      anchorRef.current = snapshotAnchor()
+      if (approvalId && !taken) found?.focus({ preventScroll: true })
+      settleReveal(target.sessionId, target)
+    }
+    requestAnimationFrame(step)
+  }, [snapshotAnchor])
+  const reveal = useStableCallback(() => {
+    const target = sessionId ? pendingReveal(sessionId) : null
+    if (!target || revealingRef.current === target) return
+    // While its history is coming nothing is drawn, neither its turns nor its questions.
+    if (presentation === 'loading' || presentation === 'error') return
+    const rowOf = (turnId: string) => stream.findIndex((row) => row.kind === 'timeline' ? row.timeline.turnId === turnId : row.kind === 'message' && row.message.turnId === turnId)
+    const wanted = (id: string, turnId?: string | null) => (target.requestId ? id === target.requestId : target.waiting === true || (target.turnId !== undefined && turnId === target.turnId))
+    const live = Object.values(timelines).filter((turn) => turn.sessionId === sessionId && turnIsActive(turn.status))
+    // What waits for an answer goes first: the permission, then the question.
+    for (const turn of live) {
+      const open = projectActivity(turn).approvals.find(({ item }) => wanted(item.approvalId, turn.turnId))
+      const index = open ? rowOf(turn.turnId) : -1
+      if (open && index >= 0) return bringRow(target, index, turn.turnId, open.item.approvalId)
+    }
+    const question = questions?.find((item) => wanted(item.request_id, item.turn_id))
+    if (question) {
+      if (askedForRef.current === target) return
+      askedForRef.current = target
+      setAskedQuestion({ requestId: question.request_id, onShown: () => settleReveal(sessionId, target) })
+      return
+    }
+    // Its questions are still being asked for: whether that one waits is not known.
+    if ((target.requestId !== undefined || target.waiting === true) && engineReady && questions === null) return
+    if (target.turnId !== undefined) {
+      const index = rowOf(target.turnId)
+      if (index >= 0) return bringRow(target, index, target.turnId, null)
+      if (historyNote?.hasMore && onLoadEarlier) {
+        // One page at a time, and not again for one that did not come.
+        if (engineReady && askedPageRef.current !== historyNote) {
+          askedPageRef.current = historyNote
+          void onLoadEarlier()
+        }
+        return
+      }
+    }
+    // Nothing waits any more and there is no such turn: the reader stays where they are.
+    settleReveal(sessionId, target)
+  })
   useEffect(() => {
     function onReveal(event: Event) {
-      const detail = (event as CustomEvent<{ sessionId: string; turnId: string }>).detail
-      if (!detail || detail.sessionId !== sessionId) return
-      takeQueuedTurnReveal(sessionId)
-      pendingRevealRef.current = revealTurn(detail.turnId) ? null : detail.turnId
+      const target = (event as CustomEvent<RevealTarget>).detail
+      if (!target || target.sessionId !== sessionId) return
+      // Asked with the event alone (the agents panel): it is kept like the others.
+      if (pendingReveal(sessionId) !== target) requestTurnReveal(target)
+      else reveal()
     }
     window.addEventListener(REVEAL_TURN_EVENT, onReveal)
     return () => window.removeEventListener(REVEAL_TURN_EVENT, onReveal)
-  }, [sessionId, revealTurn])
-  useEffect(() => {
-    const pending = pendingRevealRef.current
-    if (pending && revealTurn(pending)) pendingRevealRef.current = null
-  }, [stream, revealTurn])
-  useEffect(() => {
-    // Al cambiar de sesión solo sobrevive la petición en cola para esta sesión.
-    const queued = takeQueuedTurnReveal(sessionId)
-    pendingRevealRef.current = queued && !revealTurn(queued) ? queued : null
-  }, [sessionId, revealTurn])
+  }, [sessionId, reveal])
+  // Each of these can bring what was missing.
+  useEffect(() => reveal(), [sessionId, stream, questions, presentation, historyNote, engineReady, reveal])
 
   useEffect(() => {
     const content = contentRef.current
@@ -652,12 +718,12 @@ function ChatView({
   // de la oficina a un puesto o a un chat directo. El primer salto de Virtua
   // usa alturas estimadas y, sin confirmar, el chat puede quedar por encima
   // del último mensaje. Una ancla de lectura o un «Ir al
-  // resultado» pendientes mandan; un gesto de la persona lo corta.
+  // resultado» mandan; un gesto de la persona lo corta.
   const settledRef = useRef('')
   useEffect(() => {
     if (presentation !== 'conversation' || settledRef.current === sessionId) return
     settledRef.current = sessionId
-    if (followRef.current && !restoreRef.current && !pendingRevealRef.current && autoFollowRef.current) jumpToEnd()
+    if (followRef.current && !restoreRef.current && autoFollowRef.current) jumpToEnd()
   }, [presentation, sessionId, jumpToEnd])
   const goToEnd = useCallback(() => {
     jumpRef.current = true
@@ -665,7 +731,7 @@ function ChatView({
     setAtBottom(true)
     anchorRef.current = { follow: true }
     restoreRef.current = null
-    pendingRevealRef.current = null
+    settleReveal(sessionRef.current)
     jumpToEnd()
   }, [jumpToEnd])
   const afterOwnMessage = useCallback(async (accepted: Promise<boolean>): Promise<boolean> => {
@@ -771,6 +837,7 @@ function ChatView({
             needsYou={waitingOnYou}
             newResult={unreadResults > 0}
             onClick={() => {
+              settleReveal(sessionId)
               followRef.current = true
               anchorRef.current = { follow: true }
               setAtBottom(true)
@@ -806,7 +873,7 @@ function ChatView({
         <>
           {sessionId !== '' && <GoalDock key={`goal:${sessionId}`} sessionId={sessionId} onHint={(text) => void onSend(text)} />}
           {sessionId !== '' && <ChildDecisions key={`children:${sessionId}`} sessionId={sessionId} />}
-          <Questions key={`questions:${sessionId}`} sessionId={sessionId} />
+          <Questions key={`questions:${sessionId}`} sessionId={sessionId} asked={askedQuestion} />
           {queue}
           {composer}
         </>

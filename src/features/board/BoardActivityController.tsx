@@ -269,7 +269,7 @@ export default function BoardActivityController() {
       return commands.selectSession(target.sessionId)
     }).then(() => {
       useUIStore.getState().goChat()
-      if (target.turnId) requestTurnReveal({ sessionId: target.sessionId, turnId: target.turnId })
+      if (target.turnId || target.requestId) requestTurnReveal(target)
     })
   }, [commands, data.sessionsById, data.activeSession])
   useBoardNotifications({

@@ -75,7 +75,7 @@ export default function BoardAttentionSection({ labelFor, goBoard, onNavigate }:
 
   function go(row: AttentionRow) {
     onNavigate()
-    const reveal = () => revealBoardAttention({ sessionId: row.sessionId, turnId: row.turnId }, { goBoard })
+    const reveal = () => revealBoardAttention({ sessionId: row.sessionId, turnId: row.turnId, waiting: row.waiting !== null }, { goBoard })
     if (row.profileId === null) reveal()
     else void switchToProfileOf(row.profileId).then(reveal).catch((error) => toast.error(commandMessage(error)))
   }

@@ -120,7 +120,7 @@ it('FLOW-03/04: failed and needs_you stages keep distinct status and the attend 
   mount()
   const stages = await screen.findAllByTestId('flow-stage')
   expect(within(stages[2]!).getByRole('status').textContent).toBe('Falló')
-  expect(within(stages[2]!).getByText('Verificación 1 ok · 1 fallidas')).toBeTruthy()
+  expect(within(stages[2]!).getByText('Verificación 1 ok · 1 sin pasar')).toBeTruthy()
   expect(within(stages[3]!).getByRole('status').textContent).toBe('Te necesita')
   expect(within(stages[3]!).getByRole('button', { name: 'Atender' })).toBeTruthy()
   expect(within(stages[1]!).getByRole('button', { name: 'Ir al turno' })).toBeTruthy()

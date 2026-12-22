@@ -7,15 +7,17 @@ import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { I18nProvider, translate } from '../../i18n'
+import * as host from '../../platform'
 import * as notifications from '../../services/notifications'
 import * as engine from '../../services/engine'
 import { engineApi, type PresenceAction, type PresenceAutonomy as Autonomy, type PresenceMessages, type PresenceReply } from '../../services/engine'
 import { usePresenceStore } from '../../stores/presence'
-import { attentionText, isOpenProposal, isSentReply, proposalOf, replyMeta, triggerText } from './autonomy'
+import { attentionText, isOpenProposal, isSentReply, proposalOf, replyMeta, replyNote, sendLabel, triggerText } from './autonomy'
 import AutonomyNotifier from './AutonomyNotifier'
 import MessagesSettings from './MessagesSettings'
 import PresenceAutonomy from './PresenceAutonomy'
 import PresencePanel from './PresencePanel'
+import { openReplyPage, replyPage, sameAddress } from './replyPage'
 
 const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate('es', key, vars)
 const wrap = (node: ReactNode) => render(<I18nProvider lang="es">{node}</I18nProvider>)
@@ -94,8 +96,16 @@ describe('«Te espera» with her proposals', () => {
     panel()
     await userEvent.click(screen.getByTestId('presence-proposal-send'))
     expect(resolve).toHaveBeenCalledWith('rep_1', 'send', undefined, 'local')
-    await waitFor(() => expect(screen.getByText('Rinari la está enviando…')).toBeTruthy())
+    // Approved is not sent yet: it waits in line until she starts sending it.
+    await waitFor(() => expect(screen.getByTestId('presence-proposal-status').textContent).toBe('Aprobada, en cola'))
+    expect(screen.queryByText('Rinari la está enviando…')).toBeNull()
     expect(screen.queryByTestId('presence-proposal-send')).toBeNull()
+  })
+
+  it('says she is sending it only once she really started', () => {
+    usePresenceStore.setState({ replies: [reply({ status: 'sending' })] })
+    panel()
+    expect(screen.getByTestId('presence-proposal-status').textContent).toBe('Rinari la está enviando…')
   })
 
   it('sends it changed', async () => {
@@ -118,6 +128,184 @@ describe('«Te espera» with her proposals', () => {
     expect(resolve).toHaveBeenCalledWith('rep_1', 'discard', undefined, 'local')
     await waitFor(() => expect(screen.queryByTestId('presence-proposal')).toBeNull())
     expect(screen.getByText('Nada espera tu respuesta.')).toBeTruthy()
+  })
+})
+
+describe('a reply that came back, or whose send is not known (presence_reply_check_v1)', () => {
+  const panel = () => wrap(
+    <PresencePanel waiting={[]} working={[]} today={[]} schedules={false} onOpen={() => {}} onOpenTarget={() => {}} onOpenSchedules={() => {}} />,
+  )
+  const unconfirmed = (partial: Partial<PresenceReply> = {}) => reply({
+    status: 'unconfirmed', error: 'not known whether it went: her turn was stopped while sending it', reason: 'turn_stopped',
+    destination: { origin: 'https://chat.example.com', url: 'https://chat.example.com/', target_id: 'tab_ana' }, ...partial,
+  })
+
+  it('says why it came back, in the owner’s words, and is approved or changed like any other', async () => {
+    const resolve = vi.spyOn(engineApi, 'presenceProposalResolve').mockResolvedValue({ proposal: reply({ status: 'approved' }) })
+    usePresenceStore.setState({ replies: [reply({ error: 'the conversation changed since it was approved: …', reason: 'conversation_changed', seen_who: 'Luis' })] })
+    panel()
+    expect(screen.getByTestId('presence-proposal-status').textContent).toBe('Volvió sin enviarse: la conversación abierta es con «Luis», no con «Ana».')
+    expect(screen.queryByText(/the conversation changed/)).toBeNull()
+    expect(screen.getByTestId('presence-proposal-change')).toBeTruthy()
+    // Approving it again sends it to the conversation that is open: the button says to whom.
+    expect(screen.getByTestId('presence-proposal-send').textContent).toBe('Enviar a Luis')
+    await userEvent.click(screen.getByTestId('presence-proposal-send'))
+    expect(resolve).toHaveBeenCalledWith('rep_1', 'send', undefined, 'local')
+  })
+
+  it('a reply that came back without another person, or a fresh one, still says only «Enviar»', () => {
+    expect(sendLabel(reply({ error: 'x', reason: 'conversation_changed' }), t)).toBe('Enviar')
+    expect(sendLabel(reply({ error: 'x', reason: 'conversation_changed', seen_who: 'Ana' }), t)).toBe('Enviar')
+    expect(sendLabel(reply({ seen_who: 'Luis' }), t)).toBe('Enviar')
+    expect(sendLabel(reply({ error: 'x', reason: 'conversation_changed', seen_who: 'Luis' }), (key, vars) => translate('en', key, vars))).toBe('Send to Luis')
+  })
+
+  it('one not confirmed waits for the owner: check it, it went, again or discard', async () => {
+    const resolve = vi.spyOn(engineApi, 'presenceProposalResolve').mockResolvedValue({ proposal: reply({ kind: 'sent', status: 'sent', how: 'approved' }) })
+    // The Engine may already count it as sent by kind: it still waits.
+    usePresenceStore.setState({ replies: [unconfirmed({ kind: 'sent' })] })
+    panel()
+    const waiting = screen.getByTestId('presence-waiting')
+    expect(within(waiting).getByTestId('presence-proposal-status').textContent).toBe('Sin confirmar: se detuvo mientras la enviaba.')
+    // «Enviar» alone would duplicate it without a word.
+    expect(within(waiting).queryByTestId('presence-proposal-send')).toBeNull()
+    expect(within(waiting).getByTestId('presence-proposal-send-again').textContent).toContain('Enviar de nuevo')
+    expect(within(waiting).getByTestId('presence-proposal-discard')).toBeTruthy()
+    await userEvent.click(within(waiting).getByTestId('presence-proposal-mark-sent'))
+    expect(resolve).toHaveBeenCalledWith('rep_1', 'mark_sent', undefined, 'local')
+    await waitFor(() => expect(screen.queryByTestId('presence-proposal')).toBeNull())
+  })
+
+  it('an unknown reason still says it is not confirmed', () => {
+    expect(replyNote(unconfirmed({ reason: 'something_new' }), t)).toBe('Sin confirmar: no se sabe si salió.')
+    // It may have reached someone else: the name comes first, whatever the reason.
+    expect(replyNote(unconfirmed({ reason: 'elsewhere', seen_who: 'Luis' }), t)).toBe('Sin confirmar: dice que la envió, pero en la conversación de «Luis», no en la de «Ana».')
+    expect(replyNote(unconfirmed({ reason: 'elsewhere' }), t)).toBe('Sin confirmar: dice que la envió, pero no parecía la conversación que aprobaste.')
+    expect(replyNote(reply({ error: 'x', reason: 'conversation_changed' }), t)).toBe('Volvió sin enviarse: la conversación cambió desde que la aprobaste.')
+    // Nothing changed there: she never got to it.
+    expect(replyNote(reply({ error: 'x', reason: 'not_reached' }), t)).toBe('Volvió sin enviarse: Rinari no logró llegar a esa conversación.')
+    expect(replyNote(reply(), t)).toBeNull()
+    expect(replyNote(reply({ status: 'failed', error: 'no page' }), t)).toBeNull()
+  })
+
+  it('«Comprobar envío» opens her browser on that conversation, without touching another tab', async () => {
+    const seen: string[] = []
+    const listen = (event: Event) => seen.push((event as CustomEvent<string>).detail)
+    window.addEventListener('rinari-action', listen)
+    const tabs = [{ target_id: 'tab_other', url: 'https://mail.example.org/' }, { target_id: 'tab_ana', url: 'https://chat.example.com/' }]
+    const browser = {
+      context: vi.fn(async () => ({ targets: tabs })), selectTarget: vi.fn(async () => {}), newTab: vi.fn(async () => {}), navigate: vi.fn(async () => {}),
+    }
+    vi.spyOn(host, 'platform').mockReturnValue({ browser } as never)
+    usePresenceStore.setState({ sessionId: 'p', replies: [unconfirmed()] })
+    panel()
+    await userEvent.click(screen.getByTestId('presence-proposal-check'))
+    await waitFor(() => expect(browser.selectTarget).toHaveBeenCalledWith('p', 'tab_ana'))
+    expect(seen).toEqual(['presence-browser'])
+
+    // The tab was closed: another of the same site, then a new one; never over an open page.
+    const page = { url: 'https://chat.example.com/', targetId: 'tab_gone' }
+    await openReplyPage(page)
+    expect(browser.selectTarget).toHaveBeenLastCalledWith('p', 'tab_ana')
+    tabs.pop()
+    await openReplyPage(page)
+    expect(browser.newTab).toHaveBeenCalledWith('p', 'https://chat.example.com/')
+    tabs.pop()
+    await openReplyPage(page)
+    expect(browser.navigate).toHaveBeenCalledWith('p', 'https://chat.example.com/')
+    window.removeEventListener('rinari-action', listen)
+  })
+
+  it('a tab that moved on to another conversation of the site is not it: the saved address opens in a new one', async () => {
+    let tabs = [{ target_id: 't1', url: 'https://chat.example.com/t/456' }]
+    const browser = {
+      context: vi.fn(async () => ({ targets: tabs })), selectTarget: vi.fn(async () => {}), newTab: vi.fn(async () => {}), navigate: vi.fn(async () => {}),
+    }
+    vi.spyOn(host, 'platform').mockReturnValue({ browser } as never)
+    usePresenceStore.setState({ sessionId: 'p' })
+    const page = { url: 'https://chat.example.com/t/123', targetId: 't1' }
+    await openReplyPage(page)
+    expect(browser.selectTarget).not.toHaveBeenCalled()
+    expect(browser.newTab).toHaveBeenCalledWith('p', 'https://chat.example.com/t/123')
+    // Its tab closed and another of the site is elsewhere: a new one too.
+    tabs = [{ target_id: 't9', url: 'https://chat.example.com/t/456' }]
+    await openReplyPage(page)
+    expect(browser.selectTarget).not.toHaveBeenCalled()
+    expect(browser.newTab).toHaveBeenCalledTimes(2)
+    // Another tab on that same conversation is fine; a trailing slash or an empty fragment does not matter.
+    tabs = [{ target_id: 't9', url: 'https://chat.example.com/t/456' }, { target_id: 't7', url: 'https://chat.example.com/t/123/#' }]
+    await openReplyPage(page)
+    expect(browser.selectTarget).toHaveBeenCalledWith('p', 't7')
+    expect(sameAddress('https://chat.example.com/t/123?x=1', 'https://chat.example.com/t/123?x=2')).toBe(false)
+    expect(sameAddress('https://chat.example.com/#/t/1', 'https://chat.example.com/#/t/2')).toBe(false)
+    expect(sameAddress('not a page', 'not a page')).toBe(false)
+  })
+
+  it('offers to check only what this computer can open', () => {
+    const here = unconfirmed()
+    expect(replyPage(here, 'local', 'env_pc')).toEqual({ url: 'https://chat.example.com/', targetId: 'tab_ana' })
+    // She lives on a server and the page is in its browser, not here.
+    expect(replyPage(here, 'server', 'env_pc')).toBeNull()
+    // She lives on a server and the page is on this computer.
+    const watched = unconfirmed({ destination: { origin: 'https://chat.example.com', environment: 'env_pc' } })
+    expect(replyPage(watched, 'server', 'env_pc')).toEqual({ url: 'https://chat.example.com', targetId: null })
+    expect(replyPage(watched, 'server', 'env_laptop')).toBeNull()
+    // A connector has no page, and nothing but a web page is opened.
+    expect(replyPage(unconfirmed({ destination: { server: 'chat', tool: 'send' } }), 'local', null)).toBeNull()
+    expect(replyPage(unconfirmed({ destination: { url: 'file:///c:/x', origin: 'null' } }), 'local', null)).toBeNull()
+    expect(replyPage(unconfirmed({ destination: null }), 'local', null)).toBeNull()
+
+    usePresenceStore.setState({ replies: [unconfirmed({ destination: { server: 'chat', tool: 'send' } })] })
+    panel()
+    expect(screen.queryByTestId('presence-proposal-check')).toBeNull()
+    expect(screen.getByTestId('presence-proposal-mark-sent')).toBeTruthy()
+  })
+
+  it('its notice carries no «Enviar»: sending without looking would duplicate it', async () => {
+    let emit: ((event: { event: string; engine?: string; payload: Record<string, unknown> }) => void) | null = null
+    vi.spyOn(engine, 'onEngineEvent').mockImplementation(async (callback) => { emit = callback as never; return () => {} })
+    let activate: ((target: { sessionId?: string; proposalId?: string; action?: string }) => void) | null = null
+    vi.spyOn(notifications, 'onNotificationActivated').mockImplementation(async (callback) => { activate = callback as never; return () => {} })
+    vi.spyOn(notifications, 'onNotificationReplied').mockResolvedValue(() => {})
+    const send = vi.spyOn(notifications, 'sendSystemNotification').mockResolvedValue(true)
+    vi.spyOn(engineApi, 'presenceGet').mockResolvedValue({ presence: { enabled: true, session: null, autonomy: AUTONOMY, messages: MESSAGES } } as never)
+    vi.spyOn(engineApi, 'presenceOrders').mockResolvedValue({ orders: [] })
+    vi.spyOn(engineApi, 'presenceActions').mockResolvedValue({ actions: [], spent_today_usd: 0 })
+    vi.spyOn(engineApi, 'presenceInbox').mockResolvedValue({ items: [] })
+    vi.spyOn(engineApi, 'presenceMessages').mockResolvedValue({ messages: MESSAGES, replies: [] })
+    const onOpenReplies = vi.fn()
+    const onOpenSession = vi.fn()
+    wrap(<AutonomyNotifier onOpenReplies={onOpenReplies} onOpenSession={onOpenSession} />)
+    await waitFor(() => expect(emit).not.toBeNull())
+    act(() => emit!({ event: 'presence.attention', payload: { kind: 'proposal', proposal: unconfirmed() } }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    const notice = send.mock.calls[0][0] as { title: string; body: string; actions?: unknown; reply?: unknown; target?: { proposalId?: string } }
+    expect(notice.title).toBe('¿Salió la respuesta para Ana? · Mi mensajería')
+    expect(notice.body).toBe('Sin confirmar: se detuvo mientras la enviaba. «Sí, a las 7 estoy.»')
+    expect(notice.actions).toBeUndefined()
+    expect(notice.reply).toBeUndefined()
+    expect(notice.target?.proposalId).toBeUndefined()
+    // Its click opens the replies that wait, to check it.
+    await waitFor(() => expect(activate).not.toBeNull())
+    act(() => activate!({ sessionId: 'p' }))
+    expect(onOpenReplies).toHaveBeenCalledTimes(1)
+    // One that came back says why, and one tap still sends it, saying to whom.
+    act(() => emit!({ event: 'presence.attention', payload: { kind: 'proposal', proposal: reply({ error: 'x', reason: 'conversation_changed', seen_who: 'Luis' }) } }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+    expect(send.mock.calls[1][0]).toMatchObject({
+      title: 'Volvió la respuesta para Ana · Mi mensajería',
+      body: 'Volvió sin enviarse: la conversación abierta es con «Luis», no con «Ana». «Sí, a las 7 estoy.»',
+      actions: [{ id: 'send-reply', label: 'Enviar a Luis' }],
+    })
+    // Something she could not wait to say about another chat: its click opens that chat.
+    act(() => emit!({ event: 'presence.attention', payload: { kind: 'event', item: { id: 'it_1', event: 'presence.note', title: 'El deploy terminó', detail: '', session_id: 'ses_deploy' } } }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(3))
+    act(() => activate!({ sessionId: 'ses_deploy' }))
+    expect(onOpenSession).toHaveBeenCalledWith('ses_deploy')
+    // A conversation it never told about is not its to open.
+    act(() => activate!({ sessionId: 'ses_other' }))
+    expect(onOpenSession).toHaveBeenCalledTimes(1)
+    expect(onOpenReplies).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -234,7 +422,8 @@ describe('the notice of a proposal', () => {
     vi.spyOn(engineApi, 'presenceInbox').mockResolvedValue({ items: [] })
     vi.spyOn(engineApi, 'presenceMessages').mockResolvedValue({ messages: MESSAGES, replies: [reply()] })
     const resolve = vi.spyOn(engineApi, 'presenceProposalResolve').mockResolvedValue({ proposal: reply({ status: 'approved' }) })
-    wrap(<AutonomyNotifier />)
+    const onOpenReplies = vi.fn()
+    wrap(<AutonomyNotifier onOpenReplies={onOpenReplies} onOpenSession={vi.fn()} />)
     await waitFor(() => expect(emit).not.toBeNull())
     act(() => emit!({ event: 'presence.attention', payload: { kind: 'proposal', proposal: reply() } }))
     await waitFor(() => expect(send).toHaveBeenCalled())
@@ -250,8 +439,9 @@ describe('the notice of a proposal', () => {
     await waitFor(() => expect(resolve).toHaveBeenCalledWith('rep_1', 'send', undefined, 'local'))
     act(() => replied!({ target: { proposalId: 'rep_1' }, text: '  Llego 7:15 ' }))
     await waitFor(() => expect(resolve).toHaveBeenLastCalledWith('rep_1', 'send', 'Llego 7:15', 'local'))
-    // A plain click opens; it sends nothing.
+    // A plain click opens it (a long one arrives without «Enviar»); it sends nothing.
     act(() => activate!({ proposalId: 'rep_1' }))
     expect(resolve).toHaveBeenCalledTimes(2)
+    expect(onOpenReplies).toHaveBeenCalledTimes(1)
   })
 })

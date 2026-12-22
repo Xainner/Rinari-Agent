@@ -124,6 +124,18 @@ it('describes, gets the proposal and creates it only after the owner chooses abo
   await waitFor(() => expect(onCreated).toHaveBeenCalledWith(created))
 })
 
+it('an agent reused as the chief keeps its card as it is, and the plan says so', async () => {
+  wrap(<TeamBuilder onCreated={() => {}} onCancel={() => {}} />)
+  await describeAndPropose()
+  act(() => engineListener!({ event: 'agency.team_draft.ready', payload: { job_id: 'job_1', kind: 'plan', plan: plan(), pending: [] } }))
+  const cards = await screen.findAllByTestId('team-builder-agent')
+  fireEvent.click(within(cards[1]).getByRole('radio', { name: 'Usar a Archivista' }))
+  fireEvent.click(within(cards[1]).getByTestId('team-builder-chief'))
+  const card = screen.getAllByTestId('team-builder-agent')[1]
+  expect(card.className).toContain('is-chief')
+  expect(within(card).getByText('Se usa su ficha tal como está, también si es el jefe: lo que necesite de más lo recibe a través del equipo, sin tocar su ficha.')).toBeTruthy()
+})
+
 it('asks Rinari questions back and sends the answers', async () => {
   wrap(<TeamBuilder onCreated={() => {}} onCancel={() => {}} />)
   await describeAndPropose()

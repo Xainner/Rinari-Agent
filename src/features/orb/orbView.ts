@@ -39,6 +39,8 @@ export interface OrbViewInput {
   voice?: OrbVoice
   /** «Oye Rinari» está escuchando. */
   wake?: boolean
+  /** El último envío de la burbuja que no salió: lo escrito vuelve a su caja. */
+  returned?: string | null
   /**
    * Lo que espera al dueño en otros chats (plan 0.4.6 §11.1): sus preguntas
    * pendientes. Las de Presencia van en su timeline.
@@ -184,7 +186,14 @@ function questionOf(timeline: TurnTimeline | null): string | null {
  */
 export function buildOrbView(input: OrbViewInput): OrbView {
   const { presence, t } = input
-  const base = { lang: input.lang, calm: input.calm, dictation: input.dictation, notice: input.notice ?? null, wake: input.wake === true }
+  const base = {
+    lang: input.lang,
+    calm: input.calm,
+    dictation: input.dictation,
+    notice: input.notice ?? null,
+    wake: input.wake === true,
+    ...(input.returned ? { returned: input.returned } : {}),
+  }
   if (!presence.enabled || !presence.sessionId) {
     return { ...base, presence: false, state: 'idle', pill: null, ask: null, reply: null, busy: false, approval: null, question: null, pick: null, call: 'off' }
   }

@@ -118,8 +118,35 @@ describe('the orb page', () => {
     expect(screen.getByTestId('orb-reply').textContent).toBe('Puse tu lista en Spotify.')
     const input = screen.getByTestId('orb-input')
     await userEvent.type(input, 'súbele el volumen{Enter}')
-    expect(fake.bridge.act).toHaveBeenCalledWith({ kind: 'send', text: 'súbele el volumen', files: [] })
+    expect(fake.bridge.act).toHaveBeenCalledWith({ kind: 'send', id: expect.any(String), text: 'súbele el volumen', files: [] })
     expect((input as HTMLTextAreaElement).value).toBe('')
+  })
+
+  it('a send that did not go comes back to the box, below anything written since, even after the bubble closed', async () => {
+    const fake = fakeBridge()
+    render(<OrbApp bridge={fake.bridge} />)
+    fake.view({})
+    fake.layout(OPEN)
+    const input = () => screen.getByTestId('orb-input') as HTMLTextAreaElement
+    await userEvent.type(input(), 'ponme música{Enter}')
+    expect(input().value).toBe('')
+    const sentId = (index: number) => (fake.bridge.act.mock.calls as unknown as Array<[{ id: string }]>)[index][0].id
+    const first = sentId(0)
+    await userEvent.type(input(), 'y súbele')
+    fake.view({ returned: first, notice: 'No se pudo enviar. Ábrelo en Rinari.' })
+    expect(input().value).toBe('y súbele\n\nponme música')
+    // Said once: the same view again does not add it twice.
+    fake.view({ returned: first, notice: null })
+    expect(input().value).toBe('y súbele\n\nponme música')
+
+    await userEvent.clear(input())
+    await userEvent.type(input(), 'apaga la luz{Enter}')
+    const second = sentId(1)
+    fake.layout({ ...OPEN, expanded: false })
+    fake.view({ returned: second })
+    expect(screen.queryByTestId('orb-input')).toBeNull()
+    fake.layout(OPEN)
+    expect(input().value).toBe('apaga la luz')
   })
 
   it('attaches a dropped file by its path and refuses a kind Rinari cannot read', async () => {
@@ -137,6 +164,7 @@ describe('the orb page', () => {
     await userEvent.click(screen.getByTestId('orb-send'))
     expect(fake.bridge.act).toHaveBeenCalledWith({
       kind: 'send',
+      id: expect.any(String),
       text: '',
       files: [{ name: 'informe.pdf', path: 'C:/carpeta/informe.pdf', mime: 'application/pdf', size: 4, dataUrl: null }],
     })

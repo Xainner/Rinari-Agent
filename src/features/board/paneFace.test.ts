@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { paneFace } from './PaneHeader'
+import { paneFace, paneStatusKey } from './PaneHeader'
 import type { TurnTimeline } from '../activity/types'
 
 const turn = (partial: Partial<TurnTimeline>): TurnTimeline => ({
@@ -22,5 +22,13 @@ describe('cara de Rinari en la cabecera del panel', () => {
 
   it('sin turno vivo conocido, trabajando', () => {
     expect(paneFace('working', {})).toBe('working')
+  })
+})
+
+describe('the state of a pane in words', () => {
+  it('a turn that paused on a permission is «En pausa», any other stop is «Detenido»', () => {
+    expect(paneStatusKey({ kind: 'stopped', stopReason: { code: 'approval_expired', message: '' } })).toBe('board.status.paused')
+    expect(paneStatusKey({ kind: 'stopped', stopReason: { code: 'loop', message: '' } })).toBe('board.status.stopped')
+    expect(paneStatusKey({ kind: 'working' })).toBe('board.status.working')
   })
 })

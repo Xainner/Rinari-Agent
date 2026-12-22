@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type Mutab
 import { toast } from 'sonner'
 import { useI18n } from '../../i18n'
 import { commandMessage, engineApi, isCommandError, type SessionSummary } from '../../services/engine'
+import { workRoot } from '../projects/workRoot'
 import { ResizeHandle } from '../../components/ui/resize-handle'
 import { useDragResize } from '../../hooks/useDragResize'
 import { useEngineCommands, useEngineData } from '../engine/EngineContext'
@@ -47,7 +48,7 @@ export function collapsedVariantFor(panes: BoardPane[], fitToView: boolean, avai
 
 function canonicalRoot(session: SessionSummary | undefined): string | null {
   if (!session || session.kind !== 'PROJECT') return null
-  return session.project_root ?? null
+  return workRoot(session)
 }
 
 /** Separador entre paneles: ajusta siempre el panel expandido a su izquierda. */

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { vi } from 'vitest'
 import { I18nProvider } from '../../i18n'
-import type { ProjectSummary, SessionSummary } from '../../services/engine'
+import type { ProjectStatus, ProjectSummary, SessionSummary } from '../../services/engine'
 import { createRuntimeStore } from '../engine/runtimeStore'
 import { EngineProvider } from '../engine/EngineContext'
 import type { EngineSession } from '../engine/useEngineSession'
@@ -45,6 +45,18 @@ export function sessionFixture(id: string, title: string, projectId: string | nu
     permission_profile: 'workspace',
     effective_permission_profile: 'workspace',
     ...extra,
+  }
+}
+
+/** El estado Git de una carpeta, con `changed` archivos sin guardar. */
+export function gitStatusFixture(root: string, branch = 'main', changed = 0): ProjectStatus {
+  return {
+    project: { root },
+    active_session_id: null,
+    status: {
+      available: true, branch, head: null, dirty: changed > 0, detached: false, ahead: 0, behind: 0, error: null,
+      files: Array.from({ length: changed }, (_, index) => ({ path: `src/f${index}.ts`, staged: null, unstaged: 'M' })),
+    },
   }
 }
 

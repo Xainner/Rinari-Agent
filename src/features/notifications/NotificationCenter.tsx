@@ -1,12 +1,11 @@
 import { BellRing, Building2, CalendarClock, CheckCheck, Library, TriangleAlert, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover'
 import { hasTranslation, useI18n, type I18nKey } from '../../i18n'
 import { art } from '../rinari/art'
 import { cn } from '../../lib/utils'
 import {
   NOTIFICATION_MODULES,
-  selectUnreadCountIn,
   useNotificationCenter,
   visibleIn,
   type CenterNotification,
@@ -17,6 +16,7 @@ import BoardAttentionSection from '../board/BoardAttentionSection'
 import ConversationAttentionSection, { useConversationAttentionTotal } from './ConversationAttentionSection'
 import { useBoardAttentionStore } from '../../stores/boardAttention'
 import { markEverythingRead } from './attentionCommands'
+import { useSessionPendingStore } from './attentionIndicators'
 import { useProfileStore } from '../profiles/profileStore'
 
 const MODULE_TITLE: Record<NotificationModule, I18nKey> = {
@@ -64,18 +64,46 @@ export default function NotificationCenter({ labelFor, projectFor, goBoard, onOp
   const activeProfile = useProfileStore((state) => state.activeId)
   const allItems = useNotificationCenter((state) => state.items)
   const items = useMemo(() => allItems.filter((item) => visibleIn(item, activeProfile)), [allItems, activeProfile])
-  const unread = useNotificationCenter(selectUnreadCountIn(activeProfile))
-  const markRead = useNotificationCenter((state) => state.markRead)
   const dismiss = useNotificationCenter((state) => state.dismiss)
   // Conversaciones que piden algo (todas, también las de Boards) + avisos sin leer.
   const conversationsTotal = useConversationAttentionTotal()
+  const pendingSessions = useSessionPendingStore((state) => state.bySession)
   const unreadResults = useBoardAttentionStore((state) => Object.values(state.sessions).some((session) => Object.values(session.turns).some((receipt) => receipt.state === 'unread')))
-  const total = conversationsTotal + unread
+  const unread = items.filter((item) => !item.read).length
+  // Un aviso que espera al dueño en una conversación que ya cuenta como
+  // «te necesita» no suma dos veces.
+  const counted = items.filter((item) => !item.read && !(item.needsYou && item.target?.kind === 'session' && pendingSessions[item.target.sessionId])).length
+  const total = conversationsTotal + counted
+  // Lo que la campana enseña de cada módulo: los más recientes, y el resto con
+  // «Ver más» (como los fijados de la barra lateral).
+  const [expanded, setExpanded] = useState<ReadonlySet<NotificationModule>>(() => new Set())
+  const groups = useMemo(
+    () => NOTIFICATION_MODULES.map((module) => {
+      const all = items.filter((item) => item.module === module)
+      return { module, entries: expanded.has(module) ? all : all.slice(0, PER_MODULE), hidden: Math.max(all.length - PER_MODULE, 0) }
+    }),
+    [items, expanded],
+  )
+  const toggleModule = (module: NotificationModule) => setExpanded((current) => {
+    const next = new Set(current)
+    if (!next.delete(module)) next.add(module)
+    return next
+  })
 
-  // Abrir la campana es verlas: al cerrarla, por la vía que sea, quedan leídas.
+  // Abrir la campana es ver lo que enseña: al cerrarla, por la vía que sea,
+  // eso queda leído. Lo que no cupo sigue sin leer, y lo que espera al dueño
+  // también, hasta que se resuelva.
+  const shown = useRef(new Set<string>())
+  useEffect(() => {
+    if (!open) return
+    for (const group of groups) for (const item of group.entries) shown.current.add(item.id)
+  }, [open, groups])
   const close = () => {
     setOpen(false)
-    if (useNotificationCenter.getState().items.some((item) => !item.read && visibleIn(item, activeProfile))) markRead(undefined, activeProfile)
+    setExpanded(new Set())
+    const ids = shown.current
+    shown.current = new Set()
+    if (ids.size > 0) useNotificationCenter.getState().markShownRead(ids)
   }
   const go = (item: CenterNotification) => {
     close()
@@ -124,8 +152,7 @@ export default function NotificationCenter({ labelFor, projectFor, goBoard, onOp
             onOpen={(sessionId, turnId) => { close(); onOpenTarget({ kind: 'session', sessionId, turnId }) }}
           />
           <BoardAttentionSection labelFor={labelFor} goBoard={goBoard} onNavigate={close} />
-          {NOTIFICATION_MODULES.map((module) => {
-            const entries = items.filter((item) => item.module === module).slice(0, PER_MODULE)
+          {groups.map(({ module, entries, hidden }) => {
             if (entries.length === 0) return null
             const Icon = MODULE_ICON[module]
             return (
@@ -155,6 +182,17 @@ export default function NotificationCenter({ labelFor, projectFor, goBoard, onOp
                     </li>
                   ))}
                 </ul>
+                {hidden > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => toggleModule(module)}
+                    aria-expanded={expanded.has(module)}
+                    className="mt-0.5 px-2 text-[11px] text-[var(--text-subtle)] transition-colors hover:text-[var(--text-muted)]"
+                    data-testid={`notifications-more-${module}`}
+                  >
+                    {expanded.has(module) ? t('notifications.showLess') : t('notifications.showMore', { n: hidden })}
+                  </button>
+                )}
               </section>
             )
           })}

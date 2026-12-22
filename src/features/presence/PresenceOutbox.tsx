@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CloudOff } from 'lucide-react'
 
 import { useI18n } from '../../i18n'
@@ -8,11 +8,17 @@ import { outboxFor, outboxMessage, usePresenceOutbox } from '../../stores/presen
 import { useEngineCommands, useEngineData } from '../engine/EngineContext'
 import { presenceCopyOf } from './presenceCopy'
 
+/** Espera antes del siguiente intento: crece con cada fallo y no pasa de un minuto. */
+export function outboxRetryDelay(failures: number): number {
+  return Math.min(5_000 * 2 ** Math.max(failures - 1, 0), 60_000)
+}
+
 /**
  * Entrega lo que esperaba en `presenceOutbox` cuando su servidor vuelve
  * («vivir en el servidor», pieza 3): todo en un mensaje, en el orden en que se
  * escribió. Si ella está en un turno (un chat le escribió mientras tanto),
- * espera a que termine.
+ * espera a que termine. Si no sale, lo vuelve a intentar solo, cada vez con
+ * más espera, hasta que salga o el dueño lo descarte.
  */
 export default function PresenceOutboxSender() {
   const commands = useEngineCommands()
@@ -25,20 +31,45 @@ export default function PresenceOutboxSender() {
   const ready = useEnvironments((state) => state.environments.some((item) => item.engine === engine && item.state === 'ready'))
   const busy = sessionId !== null && (busySessions?.has(sessionId) ?? false)
   const sending = useRef(false)
+  const failures = useRef(0)
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const alive = useRef(true)
 
   useEffect(() => {
-    if (!loaded || away || !ready || busy || !sessionId || sending.current) return
+    alive.current = true
+    return () => {
+      alive.current = false
+      if (retryTimer.current) clearTimeout(retryTimer.current)
+      retryTimer.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!loaded || away || !ready || busy || !sessionId || sending.current || retryTimer.current) return
     const mine = outboxFor(entries, sessionId)
-    if (mine.length === 0) return
+    if (mine.length === 0) {
+      failures.current = 0
+      return
+    }
     sending.current = true
     void commands.sendTo(sessionId, outboxMessage(mine))
+      .catch(() => false)
       .then((sent) => {
-        if (sent) usePresenceOutbox.getState().drop(mine.map((item) => item.id))
-      })
-      .finally(() => {
         sending.current = false
+        if (!alive.current) return
+        if (sent) {
+          failures.current = 0
+          usePresenceOutbox.getState().drop(mine.map((item) => item.id))
+          return
+        }
+        failures.current += 1
+        retryTimer.current = setTimeout(() => {
+          retryTimer.current = null
+          setAttempt((value) => value + 1)
+        }, outboxRetryDelay(failures.current))
       })
-  }, [loaded, away, ready, busy, sessionId, entries, commands])
+  }, [loaded, away, ready, busy, sessionId, entries, commands, attempt])
 
   return null
 }

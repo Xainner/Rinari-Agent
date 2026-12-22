@@ -8,8 +8,9 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { I18nProvider } from '../../i18n'
+import { I18nProvider, translate } from '../../i18n'
 import type { ScheduledTask } from '../../services/engine'
+import { chainStopText } from './chainStop'
 import type { AgencyAgent, AgencyTeam, OfficeMessage } from './types'
 
 type Listener = (event: { event: string; payload: unknown }) => void
@@ -136,6 +137,29 @@ it('a cut chain stays as a line in the office, in plain words, and «Continuar»
   api.agencyOfficePost.mockImplementation(() => new Promise(() => {}))
 })
 
+it('says in words why the agent a chain needed could not start', async () => {
+  const stopped = (id: string, detail: string) => ({
+    id, team_id: 'team_1', author_kind: 'agent' as const, agent_id: null, text: '', mentions: [], errand_id: null, chain_id: id, hop: 1, created_at: 1, system: true,
+    notice: { kind: 'stopped' as const, reason: 'could_not_start', chain_id: id, detail },
+  })
+  const details: [string, string][] = [
+    ["Ana used today's budget; raise it or wait until tomorrow.", 'Ana gastó su presupuesto de hoy'],
+    ["The team Ventas used today's budget.", 'el equipo Ventas gastó su presupuesto de hoy'],
+    ['This agent was archived; its conversation is read-only.', 'su agente está archivado'],
+    ['Session session_01K is closed; resume it before starting turns.', 'su conversación está cerrada'],
+    ['Sin red', 'Sin red'],
+  ]
+  officeMessages = details.map(([detail], index) => stopped(`c${index}`, detail))
+  wrap(<OfficeView team={team} agents={[agent('w', 'Writer')]} />)
+  const lines = await screen.findAllByTestId('agency-chain-stopped')
+  for (const [index, [detail, words]] of details.entries()) {
+    expect(lines[index].textContent).toContain(`Un agente mencionado no pudo empezar. · ${words}`)
+    // El aviso y la campana dicen lo mismo.
+    expect(chainStopText({ reason: 'could_not_start', detail }, (key, vars) => translate('es', key, vars))).toBe(`Un agente mencionado no pudo empezar. · ${words}`)
+  }
+  expect(chainStopText({ reason: 'too_many_hops' }, (key, vars) => translate('es', key, vars))).toBe('Llegó a 8 saltos entre agentes, el tope de una cadena.')
+})
+
 it('a stop reason this version does not know is still said in words', async () => {
   officeMessages = [
     { id: 'm1', team_id: 'team_1', author_kind: 'agent', agent_id: null, text: '', mentions: [], errand_id: null, chain_id: 'c1', hop: 2, created_at: 1, system: true, notice: { kind: 'stopped', reason: 'brand_new_limit', chain_id: 'c1' } },
@@ -157,7 +181,34 @@ it('with the Agency stopped the office says so, and each post says if it works o
     </AgencyDataContext.Provider>,
   )
   expect(screen.getByTestId('agency-office-halted').textContent).toContain('La Agency está detenida')
+  // Writing here resumes only this team; «Detener a todos» holds for the rest until «Reanudar».
+  expect(screen.getByTestId('agency-office-halted').textContent).toContain('Si escribes aquí, se reanuda solo este equipo; los demás siguen detenidos hasta que pulses «Reanudar la Agency»')
   expect(screen.getByTestId('agency-office-face').getAttribute('aria-label')).toBe('Writer · Trabajando')
+})
+
+it('«Detener a todos» says what resuming brings back as the Engine does it, without promising nothing is lost', () => {
+  // The Engine cuts the turns, pauses the rules and blocks the open errands; «Reanudar la Agency»
+  // switches those rules on and puts the errands back, one that was halfway from the start.
+  const body = translate('es', 'agency.stopAll.body')
+  expect(body).toBe('Se cortan los turnos que estén corriendo, se pausan todas las reglas de los agentes y sus recados abiertos se detienen, para que nada vuelva a empezar solo. Si escribes en un equipo, se reanuda solo ese equipo; los demás siguen detenidos hasta que pulses «Reanudar la Agency». Al reanudar, esas reglas se vuelven a encender y los recados detenidos siguen; el que iba a medias empieza de nuevo. Tus conversaciones con Rinari no se tocan.')
+  expect(body).toContain(`«${translate('es', 'agency.sidebar.resume')}»`)
+  expect(translate('en', 'agency.stopAll.body')).toContain(`«${translate('en', 'agency.sidebar.resume')}»`)
+  for (const lang of ['es', 'en'] as const) expect(translate(lang, 'agency.stopAll.body')).not.toMatch(/No se pierde nada|Nothing is lost|lo que quedó en cola|what was queued/)
+})
+
+it('with the Agency stopped, a team the owner went back to work in says it works and the rest wait', () => {
+  const status = {
+    agents: 1, working: 1, needs_you: 0, agent_ids: { working: ['w'], needs_you: [] },
+    session_ids: { working: ['post_w'], needs_you: [] }, stopped: true, waiting_for_owner: { errands: 0, chains: 0 },
+  }
+  const resumed: AgencyTeam = { ...team, halted: false }
+  render(
+    <AgencyDataContext.Provider value={{ agents: [agent('w', 'Writer')], teams: [resumed], status, halted: true, reload: () => undefined }}>
+      <I18nProvider lang="es"><OfficeView team={resumed} agents={[agent('w', 'Writer')]} /></I18nProvider>
+    </AgencyDataContext.Provider>,
+  )
+  expect(screen.queryByTestId('agency-office-halted')).toBeNull()
+  expect(screen.getByTestId('agency-office-resumed-alone').textContent).toContain('Los demás siguen detenidos')
 })
 
 it('the sidebar marks a working post by its own conversation and never shows a raw id', () => {
@@ -397,7 +448,7 @@ it('archiving a team from its menu asks first', async () => {
 it('a stopped team says so in its office and resumes from there', async () => {
   officeMessages = []
   wrap(<OfficeView team={{ ...team, stopped: true }} agents={[agent('w', 'Writer')]} />)
-  expect(await screen.findByTestId('agency-team-stopped')).toBeTruthy()
+  expect((await screen.findByTestId('agency-team-stopped')).textContent).toContain('Escribir aquí también lo reanuda, solo a él.')
   await userEvent.setup().click(screen.getByTestId('agency-team-resume'))
   await waitFor(() => expect(api.agencyResumeTeam).toHaveBeenCalledWith('team_1'))
 })

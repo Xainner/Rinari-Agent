@@ -4,7 +4,7 @@ import type { OrbLayout, OrbView } from '../../electron/shared/orb'
 import { TitleTooltips } from '../components/ui/title-tooltips'
 import { I18nProvider, useI18n } from '../i18n'
 import type { OrbBridge } from './bridge'
-import { ORB_TONE, OrbBubble, orbStateKey } from './OrbBubble'
+import { ORB_TONE, OrbBubble, orbStateKey, type OrbSent } from './OrbBubble'
 import { OrbSphere } from './OrbSphere'
 
 /** Más que esto con el botón apretado ya es arrastrar, no un clic. */
@@ -50,6 +50,18 @@ function OrbStage({ view, layout, bridge, focusTick }: { view: OrbView | null; l
   const through = useRef<boolean | null>(null)
   const press = useRef<{ x: number; y: number; dragging: boolean } | null>(null)
   const suppressClick = useRef(false)
+  // Lo último que mandó la burbuja. Si no sale, vuelve a su caja, también si
+  // la burbuja se recogió mientras tanto: la espera aquí hasta que se abra.
+  const lastSent = useRef<OrbSent | null>(null)
+  const [returned, setReturned] = useState<OrbSent | null>(null)
+  const sent = useCallback((value: OrbSent | null) => { lastSent.current = value }, [])
+  const taken = useCallback(() => setReturned(null), [])
+  useEffect(() => {
+    const copy = lastSent.current
+    if (!view?.returned || copy?.id !== view.returned) return
+    lastSent.current = null
+    setReturned(copy)
+  }, [view?.returned])
 
   const touch = useCallback(() => {
     lastActivity.current = Date.now()
@@ -138,7 +150,9 @@ function OrbStage({ view, layout, bridge, focusTick }: { view: OrbView | null; l
       onKeyDown={touch}
       data-testid="orb-stage"
     >
-      {layout.expanded && view && <OrbBubble view={view} bridge={bridge} focusTick={focusTick} onActivity={onActivity} />}
+      {layout.expanded && view && (
+        <OrbBubble view={view} bridge={bridge} focusTick={focusTick} onActivity={onActivity} onSent={sent} returned={returned} onReturnedTaken={taken} />
+      )}
       <div className="orb-slot">
         <button
           type="button"

@@ -1,6 +1,12 @@
 import { create } from 'zustand'
 import type { ModelSummary } from '../services/engine'
-import type { DraftPermission } from './conversationDraft'
+import {
+  followProjectPermission,
+  narrowerPermission,
+  onProjectPermissionDefaults,
+  projectPermissionDefault,
+  type DraftPermission,
+} from './conversationDraft'
 import { useComposerStore } from './composer'
 import {
   DOCK_MAX_WIDTH,
@@ -50,11 +56,41 @@ export interface BoardPane {
 export interface PaneDraft {
   projectId: string | null
   mode: string
+  /** Nace con la de su proyecto, como un borrador de Normal (permisos v4 P-5). */
   permissionProfile: DraftPermission
+  /**
+   * `true`: el dueño eligió los permisos y el proyecto ya no los cambia.
+   * `false`: siguen el valor de su proyecto. Sin el campo (guardado antes de
+   * que el panel siguiera a su proyecto, cuando todos nacían en «workspace»)
+   * no se sabe si se eligieron a mano: el valor del proyecto solo los estrecha.
+   */
+  permissionPicked?: boolean
   /** Modelo elegido antes del primer envío (en Boards cada sesión tiene el suyo). */
   model?: ModelSummary | null
   /** Sesión creada cuyo primer envío falló; el reintento la reutiliza. */
   sessionId?: string
+}
+
+/** Los permisos de un borrador de panel con el valor que se sabe ahora de su proyecto. */
+function followedDraft(draft: PaneDraft): PaneDraft {
+  if (draft.permissionPicked || draft.sessionId) return draft
+  const permissionProfile = followProjectPermission(draft.permissionProfile, draft.projectId, draft.permissionPicked === undefined)
+  return permissionProfile === draft.permissionProfile ? draft : { ...draft, permissionProfile }
+}
+
+/**
+ * Un cambio en un borrador de panel. Elegir los permisos los fija; cambiar de
+ * proyecto trae los del nuevo si nadie los eligió, como `moveNormal`.
+ */
+function patchedDraft(draft: PaneDraft, patch: Partial<PaneDraft>): PaneDraft {
+  const next: PaneDraft = { ...draft, ...patch }
+  if ('permissionProfile' in patch) return { ...next, permissionPicked: true }
+  if ('projectId' in patch && patch.projectId !== draft.projectId && !next.permissionPicked && !next.sessionId) {
+    const fromProject = projectPermissionDefault(next.projectId)
+    const permissionProfile = next.permissionPicked === undefined ? narrowerPermission(next.permissionProfile, fromProject) : fromProject
+    return { ...next, permissionProfile }
+  }
+  return next
 }
 
 /** Clave del composer y de las preferencias de un panel borrador. */
@@ -188,13 +224,20 @@ function normalizeDraft(raw: unknown): PaneDraft | null {
   const model = draft.model && typeof draft.model === 'object' && typeof draft.model.id === 'string' && typeof draft.model.alias === 'string'
     ? draft.model
     : null
-  return {
+  const stored = PERMISSIONS.includes(draft.permissionProfile as DraftPermission) ? draft.permissionProfile as DraftPermission : null
+  // Antes de que el panel siguiera a su proyecto todos nacían en «workspace»:
+  // otro valor guardado sin el campo lo eligió el dueño.
+  const permissionPicked = stored === null
+    ? undefined
+    : typeof draft.permissionPicked === 'boolean' ? draft.permissionPicked : stored !== 'workspace' ? true : undefined
+  return followedDraft({
     projectId: typeof draft.projectId === 'string' && draft.projectId ? draft.projectId : null,
     mode: typeof draft.mode === 'string' && draft.mode ? draft.mode : 'build',
-    permissionProfile: PERMISSIONS.includes(draft.permissionProfile as DraftPermission) ? draft.permissionProfile as DraftPermission : 'workspace',
+    permissionProfile: stored ?? 'workspace',
+    ...(permissionPicked !== undefined ? { permissionPicked } : {}),
     ...(model ? { model } : {}),
     ...(typeof draft.sessionId === 'string' && draft.sessionId ? { sessionId: draft.sessionId } : {}),
-  }
+  })
 }
 
 function normalizePane(raw: unknown, seen: Set<string>): BoardPane | null {
@@ -460,13 +503,15 @@ export const useBoardStore = create<BoardState>((set, get) => {
       sessionId: '',
       width: PANE_DEFAULT_WIDTH,
       collapsed: false,
-      draft: { projectId, mode: 'build', permissionProfile: 'workspace' },
+      // Con la de su proyecto, como en Normal: un proyecto de solo lectura no
+      // abre un panel que escribe.
+      draft: { projectId, mode: 'build', permissionProfile: projectPermissionDefault(projectId), permissionPicked: false },
     }
     return insertPane(pane, options)
   },
 
   updatePaneDraft: (paneId, patch) => set((state) => ({
-    panes: state.panes.map((pane) => (pane.paneId === paneId && pane.draft ? { ...pane, draft: { ...pane.draft, ...patch } } : pane)),
+    panes: state.panes.map((pane) => (pane.paneId === paneId && pane.draft ? { ...pane, draft: patchedDraft(pane.draft, patch) } : pane)),
   })),
 
   materializePane: (paneId, sessionId) => {
@@ -712,6 +757,22 @@ export const useBoardStore = create<BoardState>((set, get) => {
   paneForSession: (sessionId) => get().panes.find((pane) => pane.sessionId === sessionId),
   hydrate: (layout) => set({ ...normalizeBoard(layout), paneErrors: {} }),
   }
+})
+
+// Los borradores de panel siguen el valor de su proyecto cada vez que llega,
+// como los de Normal: al arrancar, los paneles se leen antes que los proyectos.
+onProjectPermissionDefaults(() => {
+  useBoardStore.setState((state) => {
+    let changed = false
+    const panes = state.panes.map((pane) => {
+      if (!pane.draft) return pane
+      const draft = followedDraft(pane.draft)
+      if (draft === pane.draft) return pane
+      changed = true
+      return { ...pane, draft }
+    })
+    return changed ? { panes } : state
+  })
 })
 
 // -- persistencia: solo preferencias, agrupada, nunca por pixel -------------

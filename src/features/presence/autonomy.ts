@@ -1,6 +1,8 @@
 import type { I18nKey } from '../../i18n'
 import type { PresenceAction, PresenceInboxItem, PresenceOrder, PresenceReply } from '../../services/engine'
 import { numberFormat } from '../../lib/numberFormat'
+import { CHAIN_MAX_HOPS, chainReasonKey, isChainReason } from '../agency/chainStop'
+import { reasonText, summaryText } from '../schedules/runReason'
 
 /**
  * La autonomía de Presencia contada en la app (`presence_autonomy_v1`,
@@ -44,10 +46,20 @@ export function eventLabel(event: string, t: Translate): string {
   return t(EVENTS.has(event) ? (`presence.auto.event.${event}` as I18nKey) : 'presence.auto.event.other')
 }
 
-/** «No se pudo abrir un PR: «Panel»». */
-export function itemText(item: Pick<PresenceInboxItem, 'event' | 'title'>, t: Translate): string {
-  const label = eventLabel(item.event, t)
+/** «No se pudo abrir un PR: «Panel»». Una tarea programada dice cómo acabó: su evento es el mismo si falló. */
+export function itemText(item: Pick<PresenceInboxItem, 'event' | 'title' | 'outcome'>, t: Translate): string {
+  const label = item.outcome && item.outcome !== 'completed' ? t(`presence.auto.run.${item.outcome}`) : eventLabel(item.event, t)
   return item.title ? t('presence.auto.eventIn', { label, title: item.title }) : label
+}
+
+/** Su detalle. Donde el Engine guardó un código («loop», «too_many_hops»), va en palabras. */
+export function itemDetail(item: Pick<PresenceInboxItem, 'event' | 'detail'>, t: Translate): string {
+  const { event, detail } = item
+  if (event === 'schedule.run.completed') return summaryText(reasonText(detail, t), t)
+  if (event === 'agency.chain.stopped' && isChainReason(detail)) return t(chainReasonKey(detail), { max: CHAIN_MAX_HOPS })
+  if (event === 'mcp.status.changed' && detail === 'reauth_required') return t('connectors.hint.reauth_required')
+  if (event === 'mcp.status.changed' && detail === 'error') return t('connectors.hint.unknown')
+  return detail
 }
 
 export function costText(usd: number | null, lang: string): string | null {
@@ -101,7 +113,10 @@ export function orderMeta(order: PresenceOrder, t: Translate): string {
  */
 export function attentionText(payload: Record<string, unknown>, t: Translate): { title: string; body: string; sessionId: string | null } | null {
   const proposal = proposalOf(payload)
-  if (proposal) return { title: replyTitle(proposal, t, 'notify'), body: proposal.text, sessionId: null }
+  if (proposal) {
+    const note = replyNote(proposal, t)
+    return { title: replyTitle(proposal, t, 'notify'), body: note ? `${note} «${proposal.text}»` : proposal.text, sessionId: null }
+  }
   if (payload.kind === 'action' && payload.action && typeof payload.action === 'object') {
     const action = payload.action as PresenceAction
     return { title: t('presence.attention.title'), body: action.summary || t('presence.auto.noSummary'), sessionId: null }
@@ -111,7 +126,7 @@ export function attentionText(payload: Record<string, unknown>, t: Translate): {
     if (ALREADY_NOTIFIED.has(item.event)) return null
     // Un aviso que ella escribió (plan 0.4.6 §11.1): sus palabras, tal cual.
     if (item.event === 'presence.note') return { title: t('presence.attention.title'), body: item.title, sessionId: item.session_id ?? null }
-    return { title: itemText(item, t), body: item.detail, sessionId: item.session_id ?? null }
+    return { title: itemText(item, t), body: itemDetail(item, t), sessionId: item.session_id ?? null }
   }
   return null
 }
@@ -127,14 +142,60 @@ export function proposalOf(payload: Record<string, unknown>): PresenceReply | nu
 }
 
 /** «Para Ana · Mi mensajería» (propuesta), «A Ana · …» (enviada) o el título del aviso. */
-export function replyTitle(reply: Pick<PresenceReply, 'who' | 'inbox_name'>, t: Translate, as: 'proposal' | 'sent' | 'notify'): string {
-  const key = as === 'notify' ? 'presence.replies.notifyTitle' : as === 'proposal' ? 'presence.replies.for' : 'presence.replies.to'
+export function replyTitle(reply: Pick<PresenceReply, 'who' | 'inbox_name' | 'status' | 'error'>, t: Translate, as: 'proposal' | 'sent' | 'notify'): string {
+  const key = as === 'proposal' ? 'presence.replies.for'
+    : as === 'sent' ? 'presence.replies.to'
+      : reply.status === 'unconfirmed' ? 'presence.replies.notifyUnconfirmed'
+        : cameBack(reply) ? 'presence.replies.notifyReturned' : 'presence.replies.notifyTitle'
   return t(key, { who: reply.who, inbox: reply.inbox_name || '—' })
 }
 
-/** Las que esperan al dueño: propuestas pendientes, o aprobadas que ella está enviando. */
+/** Aprobada, pero la conversación ya no era la misma: volvió sin salir (`presence_reply_check_v1`). */
+export const cameBack = (reply: Pick<PresenceReply, 'status' | 'error'>) => reply.status === 'pending' && Boolean(reply.error)
+
+/**
+ * «Enviar», o «Enviar a Luis» cuando volvió porque la conversación abierta es
+ * con otra persona: aprobarla otra vez la manda a esa conversación (el Engine
+ * acepta la que se le dijo al dueño), así que el botón dice a quién va.
+ */
+export function sendLabel(reply: Pick<PresenceReply, 'status' | 'error' | 'who' | 'seen_who'>, t: Translate): string {
+  const other = cameBack(reply) && reply.seen_who && reply.seen_who !== reply.who ? reply.seen_who : null
+  return other ? t('presence.replies.sendTo', { who: other }) : t('presence.replies.send')
+}
+
+/** Por qué no se sabe si salió, según el código del Engine; uno que no conocemos, sin motivo. */
+const UNCONFIRMED: Record<string, I18nKey> = {
+  not_recorded: 'presence.replies.unconfirmed.not_recorded',
+  turn_failed: 'presence.replies.unconfirmed.turn_failed',
+  turn_stopped: 'presence.replies.unconfirmed.turn_stopped',
+  restarted: 'presence.replies.unconfirmed.restarted',
+  moved: 'presence.replies.unconfirmed.moved',
+  elsewhere: 'presence.replies.unconfirmed.elsewhere',
+  after_return: 'presence.replies.unconfirmed.after_return',
+}
+
+/** Por qué volvió, o por qué no se sabe si salió; `null` si no hay nada que explicar. */
+export function replyNote(reply: PresenceReply, t: Translate): string | null {
+  if (reply.status === 'unconfirmed') {
+    // Puede haberle llegado a otra persona: se dice a quién.
+    if (reply.seen_who) return t('presence.replies.unconfirmedWho', { seen: reply.seen_who, who: reply.who })
+    return t(UNCONFIRMED[reply.reason ?? ''] ?? 'presence.replies.unconfirmed')
+  }
+  if (!cameBack(reply)) return null
+  // No cambió la conversación: ella no llegó a abrirla.
+  if (reply.reason === 'not_reached') return t('presence.replies.notReached')
+  return reply.seen_who
+    ? t('presence.replies.returnedWho', { seen: reply.seen_who, who: reply.who })
+    : t('presence.replies.returned')
+}
+
+/**
+ * Las que esperan al dueño: propuestas pendientes, aprobadas que ella está
+ * enviando, y las que no se sabe si salieron (ella no las reenvía sola).
+ */
 export const isOpenProposal = (reply: PresenceReply) =>
-  reply.kind === 'proposal' && (reply.status === 'pending' || reply.status === 'approved' || reply.status === 'sending')
+  reply.status === 'unconfirmed'
+  || (reply.kind === 'proposal' && (reply.status === 'pending' || reply.status === 'approved' || reply.status === 'sending'))
 
 /** Lo que salió (o no pudo salir): enviadas por ella, aprobadas ya enviadas y fallidas. */
 export const isSentReply = (reply: PresenceReply) => reply.status === 'sent' || reply.status === 'failed'

@@ -78,14 +78,24 @@ it('a message from a task that runs in its conversation names the task', () => {
 })
 
 it('work that ended after its turn shows as a separator, not as words of the owner', () => {
-  const woke = (source: string) => ({
+  const woke = (source: string, outcome?: string) => ({
     ...peerMessage,
     content: '[Rinari] Background work you asked to be woken for ended: render (exit code 0).',
-    origin: { kind: 'automation' as const, source, source_label: 'render' },
+    origin: { kind: 'automation' as const, source, source_label: 'render', ...(outcome ? { outcome } : {}) },
   })
   const { rerender } = render(<I18nProvider lang="es"><MessageBubble message={woke('process_exit')} /></I18nProvider>)
   expect(screen.getByTestId('wake-separator').textContent).toBe('Terminó «render»: Rinari sigue')
   expect(screen.queryByTestId('user-message-bubble')).toBeNull()
   rerender(<I18nProvider lang="es"><MessageBubble message={woke('job_timeout')} /></I18nProvider>)
   expect(screen.getByTestId('wake-separator').textContent).toBe('«render» no terminó a tiempo: Rinari lo revisa')
+  // Engine 0.4.6: a text that showed up is not «the job is done».
+  rerender(<I18nProvider lang="es"><MessageBubble message={woke('job_done')} /></I18nProvider>)
+  expect(screen.getByTestId('wake-separator').textContent).toBe('Terminó el trabajo «render»: Rinari sigue')
+  rerender(<I18nProvider lang="es"><MessageBubble message={woke('job_done', 'condition_met')} /></I18nProvider>)
+  expect(screen.getByTestId('wake-separator').textContent).toBe('Apareció lo que esperaba en «render»: Rinari sigue')
+  rerender(<I18nProvider lang="es"><MessageBubble message={woke('job_failed', 'reported_failure')} /></I18nProvider>)
+  expect(screen.getByTestId('wake-separator').textContent).toBe('«render» dice que falló: Rinari lo revisa')
+  // An outcome of a newer Engine keeps what its source says.
+  rerender(<I18nProvider lang="es"><MessageBubble message={woke('job_failed', 'something_new')} /></I18nProvider>)
+  expect(screen.getByTestId('wake-separator').textContent).toBe('No se pudo consultar «render»: Rinari lo revisa')
 })

@@ -45,6 +45,12 @@ interface ComposerState {
   // -- per-key API (Boards and Normal share it) --
   getDraft: (sessionKey: string) => Draft
   setTextFor: (sessionKey: string, text: string) => void
+  /**
+   * Devuelve a la caja de `sessionKey` un texto que no salió (lo escrito en
+   * «Responder» de una notificación): solo, si está vacía; si no, debajo de lo
+   * que ya había. Nunca pisa un borrador.
+   */
+  keepTextFor: (sessionKey: string, text: string) => void
   clearFor: (sessionKey: string) => void
   addAttachmentFor: (sessionKey: string, attachment: AttachmentRef) => void
   updateAttachmentFor: (sessionKey: string, attachmentId: string, patch: Partial<AttachmentRef>) => void
@@ -159,6 +165,11 @@ export const useComposerStore = create<ComposerState>((set, get) => ({
     const draft = draftOf(state, sessionKey)
     if (draft.text === text) return state
     return updateSessionDraft(state, sessionKey, { text, attachments: draft.attachments })
+  }),
+  keepTextFor: (sessionKey, text) => set((state) => {
+    const draft = draftOf(state, sessionKey)
+    const kept = draft.text.trim() ? `${draft.text.trimEnd()}\n\n${text}` : text
+    return updateSessionDraft(state, sessionKey, { text: kept, attachments: draft.attachments })
   }),
   clearFor: (sessionKey) => set((state) => {
     const draft = draftOf(state, sessionKey)

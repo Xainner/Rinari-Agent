@@ -125,10 +125,25 @@ export interface ApprovalTimelineItem extends TimelineItemBase {
   choices?: string[]
   ruleId?: string
   reusable?: boolean
-  /** Dónde queda «Siempre…»: este proyecto o todos los chats sueltos. */
-  grantScope?: 'project' | 'chats'
+  /**
+   * Dónde queda «Siempre…»: este proyecto, todos los chats sueltos o (una
+   * herramienta de un conector, `mcp_tool_permissions_v1`) esa herramienta con
+   * su servidor, en cualquier conversación.
+   */
+  grantScope?: 'project' | 'chats' | 'mcp_tool'
+  /** Lo que cubre dejarlo permitido, si es menos que la regla (`grant_binding_v1`): `send|outlook`, o las carpetas, una por línea. */
+  grantTarget?: string
+  /** Dejarlo permitido cubre solo lo que muestra la tarjeta (`binding_mode: exact`). */
+  exact?: boolean
+  /**
+   * Por qué se cerró sin tu respuesta: `permission_changed` (los permisos nuevos no lo dejan, `permission_live_v1`),
+   * `timeout` (nadie contestó a tiempo) o `turn_cancelled` (se detuvo quien lo pedía).
+   */
+  reason?: string
   /** Cuándo caduca, en ms (auditoría 2026-11 A7): la tarjeta cuenta hacia atrás. */
   expiresAt?: number
+  /** Caducó y el turno se quedó esperándote ahí (`approval_pause_v1`), en vez de seguir sin ese paso. */
+  paused?: boolean
 }
 
 export interface ChangeSetTimelineItem extends TimelineItemBase {
@@ -179,8 +194,10 @@ export interface VerificationTimelineItem extends TimelineItemBase {
   /** DONE | IMPLEMENTED_UNVERIFIED | PARTIAL | BLOCKED | FAILED (compuerta del Engine). */
   outcome?: string
   detail?: string
-  /** Por qué la compuerta decidió eso: se ven al abrir la fila. */
+  /** Por qué la compuerta decidió eso, en palabras del Engine: se ven al abrir la fila. */
   reasons?: string[]
+  /** Lo mismo como código y nombres, uno a uno con `reasons`, para decirlo en el idioma de la app (`verdictText.ts`). */
+  details?: Array<{ code: string; items: string[] }>
 }
 
 export interface SystemTimelineItem extends TimelineItemBase {

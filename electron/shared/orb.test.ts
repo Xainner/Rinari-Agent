@@ -48,6 +48,13 @@ describe('assertOrbView', () => {
     expect(() => assertOrbView({ ...VIEW, pick: { ...pick, options: [3] } })).toThrow(/options/)
   })
 
+  it('names the bubble send that did not go, so what was written goes back to its box', () => {
+    expect(assertOrbView({ ...VIEW, returned: 'send-1' }).returned).toBe('send-1')
+    expect('returned' in assertOrbView(VIEW)).toBe(false)
+    expect('returned' in assertOrbView({ ...VIEW, returned: null })).toBe(false)
+    expect(() => assertOrbView({ ...VIEW, returned: 'x'.repeat(129) })).toThrow(/returned/)
+  })
+
   it('knows when nothing visible changed', () => {
     expect(sameOrbView(VIEW, { ...VIEW })).toBe(true)
     expect(sameOrbView(VIEW, { ...VIEW, pill: 'Buscando…' })).toBe(false)
@@ -67,6 +74,11 @@ describe('assertOrbAction', () => {
     expect(assertOrbAction({ kind: 'transcribe', id: 't1', audio: 'UklGRg==' })).toEqual({ kind: 'transcribe', id: 't1', audio: 'UklGRg==' })
     const send = assertOrbAction({ kind: 'send', text: 'hola', files: [{ name: 'a.pdf', path: 'C:/a.pdf', mime: 'application/pdf', size: 10, dataUrl: null }] })
     expect(send).toEqual({ kind: 'send', text: 'hola', files: [{ name: 'a.pdf', path: 'C:/a.pdf', mime: 'application/pdf', size: 10, dataUrl: null }] })
+  })
+
+  it('keeps the id of a send, to give it back if it does not go', () => {
+    expect(assertOrbAction({ kind: 'send', id: 'send-1', text: 'hola', files: [] })).toEqual({ kind: 'send', id: 'send-1', text: 'hola', files: [] })
+    expect(() => assertOrbAction({ kind: 'send', id: 7, text: 'hola', files: [] })).toThrow(/id/)
   })
 
   it('rejects unknown actions and decisions the bubble does not offer', () => {

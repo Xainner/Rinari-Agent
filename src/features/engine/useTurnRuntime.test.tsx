@@ -5,6 +5,8 @@ import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { SESSION_REFRESH_DEBOUNCE_MS, SESSION_REFRESH_MAX_WAIT_MS, useTurnRuntime } from './useTurnRuntime'
+import { resetNotificationCenterForTests, useNotificationCenter } from '../../stores/notificationCenter'
+import { resetEnvironmentsForTests, setContextEngine } from '../../platform/environments'
 
 function emit(event: string, payload: Record<string, unknown>) {
   host.bridge.emitEngineEvent({ type: 'event', event, payload })
@@ -104,4 +106,43 @@ it('refreshes the session list when the Engine stores a title and on every turn 
     expect(onSessionsChanged, name).toHaveBeenCalledTimes(1)
     hook.unmount()
   }
+})
+
+it('reading again what an Engine waits for closes the «te necesita» whose permissions no longer wait', async () => {
+  resetNotificationCenterForTests()
+  const push = useNotificationCenter.getState().push
+  push({ id: 'run:gone', module: 'schedules', title: 'Backup: te necesita', needsYou: true, at: 1, waitingFor: { engine: 'local', approvals: ['apr_gone'] } })
+  push({ id: 'run:still', module: 'schedules', title: 'Radar: te necesita', needsYou: true, at: 1, waitingFor: { engine: 'local', approvals: ['apr_still'] } })
+  const commands = host.invoke.getMockImplementation()
+  host.invoke.mockImplementation(async (name: string) => {
+    if (name === 'snapshot_get') return { snapshot: { active_turns: [], pending_approvals: [] } }
+    if (name === 'approval_list') return { approvals: [{ approval_id: 'apr_still', session_id: 'ses_1', status: 'pending' }] }
+    return {}
+  })
+  const hook = renderHook(() => useTurnRuntime({ onSessionsChanged: () => {} }))
+  await act(async () => { await hook.result.current.restoreSnapshot('local') })
+  expect(useNotificationCenter.getState().items.map((item) => item.id)).toEqual(['run:still'])
+  host.invoke.mockImplementation(commands ?? (async () => ({})))
+  resetNotificationCenterForTests()
+})
+
+it('settles the «te necesita» of the Engine it asked, also when the one in view changes meanwhile', async () => {
+  resetNotificationCenterForTests()
+  resetEnvironmentsForTests()
+  const push = useNotificationCenter.getState().push
+  push({ id: 'run:here', module: 'schedules', title: 'Backup: te necesita', needsYou: true, at: 1, waitingFor: { engine: 'local', approvals: ['apr_here'] } })
+  push({ id: 'run:srv', module: 'schedules', title: 'Radar: te necesita', needsYou: true, at: 1, waitingFor: { engine: 'srv', approvals: ['apr_srv'] } })
+  const commands = host.invoke.getMockImplementation()
+  host.invoke.mockImplementation(async (name: string) => {
+    if (name === 'snapshot_get') return { snapshot: { active_turns: [], pending_approvals: [] } }
+    // This computer's Engine answers that nothing waits, while the owner switches to the server.
+    if (name === 'approval_list') { setContextEngine('srv'); return { approvals: [] } }
+    return {}
+  })
+  const hook = renderHook(() => useTurnRuntime({ onSessionsChanged: () => {} }))
+  await act(async () => { await hook.result.current.restoreSnapshot() })
+  expect(useNotificationCenter.getState().items.map((item) => item.id)).toEqual(['run:srv'])
+  host.invoke.mockImplementation(commands ?? (async () => ({})))
+  resetEnvironmentsForTests()
+  resetNotificationCenterForTests()
 })

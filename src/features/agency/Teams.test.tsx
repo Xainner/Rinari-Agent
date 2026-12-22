@@ -223,6 +223,29 @@ it('shows the board as a queue and retries a blocked errand', async () => {
   expect(api.agencyRetryErrand).toHaveBeenCalledWith('e2')
 })
 
+it('says in words why an errand was left blocked by the turn that did it', async () => {
+  errands = [
+    errand({ id: 'e1', title: 'Vuelta tras vuelta', status: 'blocked', result: null, return_reason: 'loop' }),
+    errand({ id: 'e2', title: 'Cortado', status: 'blocked', result: null, return_reason: 'turn.cancelled' }),
+    errand({ id: 'e3', title: 'Caído', status: 'blocked', result: null, return_reason: 'turn.failed' }),
+    errand({ id: 'e4', title: 'Sin compañero', status: 'blocked', result: null, return_reason: 'wait_cancelled' }),
+    errand({ id: 'e5', title: 'Sin fondos', status: 'blocked', result: null, return_reason: "Ana used today's budget; raise it or wait until tomorrow." }),
+    errand({ id: 'e6', title: 'Equipo sin fondos', status: 'blocked', result: null, return_reason: "The team Ventas used today's budget." }),
+    errand({ id: 'e7', title: 'Agency sin fondos', status: 'blocked', result: null, return_reason: "The Agency used today's budget." }),
+    errand({ id: 'e8', title: 'Archivado', status: 'blocked', result: null, return_reason: 'This agent was archived; its conversation is read-only.' }),
+  ]
+  wrap(<BoardPanel teamId="team_1" />)
+  const waiting = await screen.findByRole('region', { name: 'Pendientes' })
+  await waitFor(() => expect(waiting.textContent).toContain('Trabado: se repetía sin avanzar'))
+  expect(waiting.textContent).toContain('Trabado: se detuvo antes de terminar')
+  expect(waiting.textContent).toContain('Trabado: su turno falló')
+  expect(waiting.textContent).toContain('Trabado: esperaba a alguien que ya no está en el equipo')
+  expect(waiting.textContent).toContain('Trabado: Ana gastó su presupuesto de hoy')
+  expect(waiting.textContent).toContain('Trabado: el equipo Ventas gastó su presupuesto de hoy')
+  expect(waiting.textContent).toContain('Trabado: la Agency gastó su presupuesto de hoy')
+  expect(waiting.textContent).toContain('Trabado: su agente está archivado')
+})
+
 it('creates a team with up to eight agents and its chief', async () => {
   const onSaved = vi.fn()
   wrap(<TeamForm agents={[writer, video]} onSaved={onSaved} onCancel={() => {}} />)

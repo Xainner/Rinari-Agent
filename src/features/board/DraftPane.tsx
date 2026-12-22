@@ -48,13 +48,18 @@ export default function DraftPane({
     () => (pane.draft.projectId ? data.projects.find((item) => item.id === pane.draft.projectId) ?? null : null),
     [data.projects, pane.draft.projectId],
   )
-  const activeModel = pane.draft.model ?? data.activeModel
+  // Con la sesión ya creada (un primer envío que no salió), el suyo.
+  const activeModel = pane.draft.model ?? (pane.draft.sessionId ? commands.activeModelFor(pane.draft.sessionId) : null) ?? data.activeModel
   const title = t('sidebar.newChat')
 
   const send = useCallback(async (text: string, attachments: AttachmentRef[] = [], options?: SendOptions) => {
     const current = useBoardStore.getState().panes.find((item) => item.paneId === pane.paneId)
     if (!current?.draft) return false
-    const sessionId = await commands.materializeDraft({ key, ...current.draft }, { activate: false })
+    const sessionId = await commands.materializeDraft({ key, ...current.draft }, {
+      activate: false,
+      // No quedó puesto: este envío lo dice y el siguiente sale con el de la conversación.
+      onModelNotSet: () => updatePaneDraft(pane.paneId, { model: null }),
+    })
     if (!sessionId) return false
     const ok = options
       ? await commands.sendTo(sessionId, text, attachments, options)

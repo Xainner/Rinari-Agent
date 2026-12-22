@@ -1,7 +1,7 @@
 import { FileDiff, GraduationCap, Play, RotateCcw } from 'lucide-react'
 import { memo, useMemo, useState } from 'react'
-import { useI18n, type I18nKey } from '../../i18n'
-import type { ChatMessage, TurnStopReason } from '../../types'
+import { useI18n } from '../../i18n'
+import type { ChatMessage } from '../../types'
 import { terminalOutcomeOf } from '../engine/sessionSelectors'
 import { useBoardAttentionStore } from '../../stores/boardAttention'
 import { useSessionDockStore } from '../../stores/sessionDock'
@@ -10,6 +10,7 @@ import { cn } from '../../lib/utils'
 import { usePrepareRetry } from './usePrepareRetry'
 import type { TurnTimeline } from './types'
 import { presentedChangeSets } from './changeSetPresentation'
+import { isPaused, pausedStep, stopText } from './stopText'
 import TokenUsage from './TokenUsageIndicator'
 import { useOptionalEngineCommands, useOptionalEngineData } from '../engine/EngineContext'
 import { turnDuration } from './activityPresentation'
@@ -105,6 +106,12 @@ function TurnMeta({ timeline, user, actions, emphasis, durationInHeader = false,
   const executorName = executorId ? models?.find((model) => model.id === executorId)?.alias ?? null : null
   const executor = executorName ?? (executorId && !ENGINE_MODEL_ID.test(executorId) ? executorId : null)
   const retryable = outcome === 'failed' || outcome === 'stopped' || outcome === 'cancelled'
+  const paused = outcome === 'stopped' ? pausedStep(timeline, t) : null
+  const stop = outcome === 'stopped' ? timeline.stopReason : undefined
+  // En pausa: qué permiso esperaba y, al pasar por encima, que «Continuar» lo
+  // vuelve a pedir. Un corte del Engine: su texto técnico.
+  const stopHint = paused ? `${paused.step}\n${t('turn.approvalPausedHint')}`
+    : stop && !isPaused(stop) && (stop.loop || stop.budget || stop.code === 'empty_response') ? stop.message : undefined
   if (!emphasis && !unread && filesChanged === null && !retryable && !timeline.usage && !canSaveLesson) return null
 
   const hasPrefix = !durationInHeader || duration !== null
@@ -122,7 +129,7 @@ function TurnMeta({ timeline, user, actions, emphasis, durationInHeader = false,
       {actions > 0 && <>{(hasPrefix || timeline.usage) && <span aria-hidden="true">·</span>}<span>{actions} {lang === 'es' ? 'acciones' : 'actions'}</span></>}
       {filesChanged !== null && <>{(hasPrefix || timeline.usage || actions > 0) && <span aria-hidden="true">·</span>}<span>{t(filesChanged === 1 ? 'changes.card.filesOne' : 'board.result.files', { n: filesChanged })}</span></>}
       {executor && <>{(hasPrefix || timeline.usage || actions > 0 || filesChanged !== null) && <span aria-hidden="true">·</span>}<span>{t('board.result.model', { model: executor })}</span></>}
-      {outcome === 'stopped' && timeline.stopReason && <>{(hasPrefix || timeline.usage || actions > 0 || filesChanged !== null || executor) && <span aria-hidden="true">·</span>}<span title={timeline.stopReason.loop || timeline.stopReason.budget || timeline.stopReason.code === 'empty_response' ? timeline.stopReason.message : undefined}>{stopText(timeline.stopReason, t)}</span></>}
+      {outcome === 'stopped' && timeline.stopReason && <>{(hasPrefix || timeline.usage || actions > 0 || filesChanged !== null || executor) && <span aria-hidden="true">·</span>}<span className={cn('min-w-0 [overflow-wrap:anywhere]', paused && 'text-[12px] leading-snug text-[var(--text-muted)]')} title={stopHint}>{paused ? t('turn.approvalPausedStep', { step: paused.short }) : stopText(timeline.stopReason, t)}</span></>}
       {/* Si terminó mientras no estabas, «Nuevo» ya lo dice la marca de arriba del resultado (#62). */}
       {unread && !receipt?.away && <span className="turn-meta-new">{t('board.status.new')}</span>}
       <span className="turn-meta-actions ml-auto inline-flex items-center gap-1">
@@ -164,20 +171,4 @@ export function continuable(outcome: ReturnType<typeof terminalOutcomeOf>, timel
   if (outcome === 'stopped') return timeline.stopReason?.recoverable === true
   if (outcome === 'failed') return timeline.errorDetails?.history_preserved === true || timeline.errorDetails?.recoverable === true
   return false
-}
-
-const BUDGET_KINDS = ['model-calls', 'tool-calls', 'wall-time']
-const LOOP_KINDS = ['same-tool-args', 'two-action-oscillation', 'repeated-rewrites', 'same-error', 'repeated-denied-approval', 'duplicated-subagent-work', 'stagnation']
-
-/** Un corte por bucle se dice en el idioma de la app; el texto técnico del Engine queda en el título. */
-export function stopText(reason: TurnStopReason, t: (key: I18nKey, vars?: Record<string, string | number>) => string): string {
-  // Dos respuestas vacías seguidas (#66a): el texto del Engine es técnico y en inglés.
-  if (reason.code === 'empty_response') return t('turn.emptyResponse')
-  if (reason.loop) return t(`turn.loop.${LOOP_KINDS.includes(reason.loop) ? reason.loop : 'other'}` as I18nKey)
-  if (reason.budget) {
-    const key = BUDGET_KINDS.includes(reason.budget) && reason.limit !== undefined ? reason.budget : 'other'
-    const n = reason.budget === 'wall-time' && reason.limit !== undefined ? Math.round(reason.limit / 60) : reason.limit
-    return t(`turn.budget.${key}` as I18nKey, { n: n ?? 0 })
-  }
-  return reason.message || t('turn.stoppedFallback')
 }

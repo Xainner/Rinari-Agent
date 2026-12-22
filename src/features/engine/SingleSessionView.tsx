@@ -14,6 +14,7 @@ import { useConfirm } from '../../components/ui/useConfirm'
 import { useConversationDraftStore } from '../../stores/conversationDraft'
 import { ZoneBoundary } from '../../components/ZoneBoundary'
 import { moveNormalDraft } from '../projects/draftProject'
+import { workRoot } from '../projects/workRoot'
 import type { HomePersona } from '../home/HomeWelcome'
 import { PauseCircle } from 'lucide-react'
 import { useI18n } from '../../i18n'
@@ -81,7 +82,8 @@ export default function SingleSessionView({
     : record
       ? data.projects.find((item) => item.root === record.project_root) ?? null
       : draft?.projectId ? data.projects.find((item) => item.id === draft.projectId) ?? null : null
-  const gitStatus = projectRoot ? (data.projectStatusByRoot[projectRoot] ?? null) : null
+  const gitRoot = record?.kind === 'PROJECT' ? workRoot(record) : null
+  const gitStatus = gitRoot ? (data.projectStatusByRoot[gitRoot] ?? null) : null
   // An agent's conversation without its own choice runs with the agent's
   // effort and model: the composer says so instead of «Predeterminado».
   const agent = persona && persona.sessionId === sessionId ? persona : undefined

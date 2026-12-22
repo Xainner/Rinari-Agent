@@ -119,6 +119,40 @@ describe('narrative activity timeline', () => {
     })
   })
 
+  it('keeps a connector tool approval scoped to the tool (mcp_tool_permissions_v1)', () => {
+    const state = turnTimelineReducer(createInitialTimelineState(), event('approval.requested', {
+      turn_id: 't1', session_id: 's1', approval_id: 'p1', activity_seq: 1,
+      capability: 'mcp.tool', choices: ['deny', 'allow_once', 'allow_session', 'allow_project'], grant_scope: 'mcp_tool',
+    }))
+    expect(state.timelines.t1.items[0]).toMatchObject({ type: 'approval', grantScope: 'mcp_tool' })
+  })
+
+  it('keeps what a card covers and why it closed on its own (grant_binding_v1, permission_live_v1)', () => {
+    let state = turnTimelineReducer(createInitialTimelineState(), event('approval.requested', {
+      turn_id: 't1', session_id: 's1', approval_id: 'p1', activity_seq: 1,
+      capability: 'desktop.commit', target: 'send|press enter — Slack', grant_target: 'send|slack', rule_id: 'desktop_commit',
+    }))
+    expect(state.timelines.t1.items[0]).toMatchObject({ type: 'approval', status: 'pending', grantTarget: 'send|slack' })
+    expect(state.approvals).toHaveLength(1)
+    state = turnTimelineReducer(state, event('approval.resolved', {
+      turn_id: 't1', session_id: 's1', approval_id: 'p1', activity_seq: 2, decision: 'deny', reason: 'permission_changed',
+    }))
+    expect(state.timelines.t1.items).toHaveLength(1)
+    expect(state.timelines.t1.items[0]).toMatchObject({ status: 'denied', reason: 'permission_changed', grantTarget: 'send|slack' })
+    expect(state.timelines.t1.status).toBe('running')
+    expect(state.approvals).toHaveLength(0)
+  })
+
+  it('keeps that a card is for exactly what it shows, also once it is answered', () => {
+    let state = turnTimelineReducer(createInitialTimelineState(), event('approval.requested', {
+      turn_id: 't1', session_id: 's1', approval_id: 'p1', activity_seq: 1,
+      capability: 'shell.exec', target: 'rm -rf build', rule_id: 'delete_recursive', binding_mode: 'exact',
+    }))
+    expect(state.timelines.t1.items[0]).toMatchObject({ type: 'approval', exact: true })
+    state = turnTimelineReducer(state, event('approval.resolved', { turn_id: 't1', session_id: 's1', approval_id: 'p1', activity_seq: 2, decision: 'allow_session' }))
+    expect(state.timelines.t1.items[0]).toMatchObject({ status: 'allowed', exact: true })
+  })
+
   it('deduplicates changeset lifecycle and retains its persisted files', () => {
     let state = createInitialTimelineState()
     state = turnTimelineReducer(state, event('turn.changes.completed', {

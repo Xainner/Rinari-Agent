@@ -60,6 +60,29 @@ it('a failed first send keeps the draft pane and remembers the created session f
   expect(useBoardStore.getState().panes[0]).toMatchObject({ paneId: pane.paneId, sessionId: '' })
 })
 
+it('a pane whose model could not be set drops it and shows the model its conversation has', async () => {
+  const picked = { id: 'm-local', alias: 'Local', provider: 'ollama', provider_model_id: 'qwen', active: false } as never
+  const conversation = { id: 'm-global', alias: 'Global', provider: 'anthropic', provider_model_id: 'g', active: true } as never
+  const engine = engineFixture({
+    sessions: [],
+    materializeDraft: vi.fn(async (_draft, options) => {
+      options.onModelNotSet?.()
+      return 'ses_new'
+    }),
+    sendTo: vi.fn(async () => false),
+    activeModelFor: vi.fn((sessionId: string) => (sessionId === 'ses_new' ? conversation : null)),
+  })
+  const pane = useBoardStore.getState().addDraftPane(null)
+  useBoardStore.getState().updatePaneDraft(pane.paneId, { model: picked })
+  render(<BoardHarness engine={engine}><BoardView /></BoardHarness>)
+  const region = screen.getByRole('region', { name: 'Nueva conversación' })
+  const box = within(region).getByRole('textbox', { name: 'Mensaje' })
+  fireEvent.change(box, { target: { value: 'Hola' } })
+  fireEvent.keyDown(box, { key: 'Enter' })
+  await waitFor(() => expect(useBoardStore.getState().panes[0].draft).toMatchObject({ sessionId: 'ses_new', model: null }))
+  await waitFor(() => expect(within(region).getByTitle('Elegir modelo').textContent).toContain('Global'))
+})
+
 it('asking again for an empty draft of the same destination focuses it instead of adding another', () => {
   const first = useBoardStore.getState().addDraftPane('proj_a')
   const again = useBoardStore.getState().addDraftPane('proj_a')
@@ -81,7 +104,9 @@ it('draft panes survive a reload of the layout and never collide with session de
     ],
   })
   expect(board.panes.map((pane) => pane.paneId)).toEqual(['p1', 'p2', 'p3'])
-  expect(board.panes[0].draft).toEqual({ projectId: 'proj_a', mode: 'plan', permissionProfile: 'read-only' })
+  // Saved before panes followed their project, when every pane started in «workspace»:
+  // read-only was picked by hand, so the project no longer changes it.
+  expect(board.panes[0].draft).toEqual({ projectId: 'proj_a', mode: 'plan', permissionProfile: 'read-only', permissionPicked: true })
   expect(board.panes[1].draft).toEqual({ projectId: null, mode: 'build', permissionProfile: 'workspace' })
 })
 

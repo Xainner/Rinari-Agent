@@ -19,7 +19,7 @@ import { useComposerStore } from '../../stores/composer'
 import { resetSessionDockForTests } from '../../stores/sessionDock'
 import { resetPendingQuestionsForTests } from '../questions/usePendingQuestions'
 import BoardView from './BoardView'
-import { BoardHarness, engineFixture, sessionFixture } from './testUtils'
+import { BoardHarness, engineFixture, gitStatusFixture, sessionFixture } from './testUtils'
 
 beforeEach(() => {
   window.localStorage.clear()
@@ -61,6 +61,28 @@ it('renders one pane per session with its own composer, workspace and focus', as
   await waitFor(() => expect(engine.ensureSessionReady).toHaveBeenCalledTimes(2))
   expect(engine.selectSession).not.toHaveBeenCalled()
   expect(engine.setActiveSession).not.toHaveBeenCalled()
+})
+
+it('un panel hijo con su copia del proyecto sigue el Git de su copia y no dice que comparte la carpeta', async () => {
+  const copy = '/repo/proj_a/.rinari-worktrees/rinari/idea'
+  const rows = [
+    sessions[0],
+    sessionFixture('ses_c', 'Idea', 'proj_a', { current_cwd: copy, work_root: copy }),
+  ]
+  const engine = engineFixture({
+    sessions: rows,
+    projectStatusByRoot: { '/repo/proj_a': gitStatusFixture('/repo/proj_a'), [copy]: gitStatusFixture(copy, 'rinari/idea', 1) },
+  })
+  for (const row of rows) useBoardStore.getState().addPane(row.id)
+  const view = render(<BoardHarness engine={engine}><BoardView /></BoardHarness>)
+  expect(screen.queryByText('Proyecto compartido')).toBeNull()
+  expect(vi.mocked(engine.loadProjectStatus).mock.calls.map(([root]) => root).sort()).toEqual(['/repo/proj_a', copy])
+  // Sus sugerencias salen de los cambios de cada una: los de la copia no son del proyecto.
+  expect(within(screen.getByRole('region', { name: 'Idea' })).getByText('Revisar cambios')).toBeTruthy()
+  expect(within(screen.getByRole('region', { name: 'Backend API' })).queryByText('Revisar cambios')).toBeNull()
+  // Sin copia propia sí comparten la carpeta.
+  view.rerender(<BoardHarness engine={engineFixture({ sessions: [rows[0], sessionFixture('ses_c', 'Idea', 'proj_a')] })}><BoardView /></BoardHarness>)
+  expect(screen.getAllByText('Proyecto compartido')).toHaveLength(2)
 })
 
 it('sends from a pane to its own session and removes a pane without closing the session', async () => {

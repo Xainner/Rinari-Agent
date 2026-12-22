@@ -1338,8 +1338,8 @@ function browserServices(): HostServices['browser'] {
       return { closed: targetId }
     },
 
-    // «Borrar datos del navegador»: el perfil es uno para todas las
-    // conversaciones, así que se borra entero.
+    // «Borrar datos del navegador»: el perfil de las conversaciones es uno
+    // para todas, así que se borra entero. El de Presencia no se toca.
     clearData: async () => {
       if (!browserRegistry) throw new Error('the browser host is not ready')
       await browserRegistry.clearProfile()

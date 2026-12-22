@@ -7,6 +7,7 @@ import { useI18n, type I18nKey } from '../../i18n'
 import { commandMessage, engineApi, onEngineEvent } from '../../services/engine'
 import { useAgencyStore } from '../../stores/agency'
 import { cn } from '../../lib/utils'
+import { agencyReason } from './agencyReason'
 import type { Errand, ErrandStatus } from './types'
 
 const TONE: Record<ErrandStatus, string> = {
@@ -17,13 +18,6 @@ const TONE: Record<ErrandStatus, string> = {
   returned: 'warning',
   blocked: 'danger',
   cancelled: 'neutral',
-}
-
-/** Motivos que el Engine da como código: se dicen en el idioma del dueño. */
-const REASON_CODES = new Set(['stopped_by_owner', 'too_many_returns', 'team archived', 'its agent left'])
-function reasonText(reason: string, t: ReturnType<typeof useI18n>['t']): string {
-  if (!REASON_CODES.has(reason)) return reason
-  return t(`agency.errand.reason.${reason.replace(/ /g, '_')}` as I18nKey)
 }
 
 /**
@@ -115,7 +109,7 @@ export function ErrandCard({ errand, names, compact = false, onChanged }: Errand
         </div>
       )}
       {errand.return_reason && (errand.status === 'returned' || errand.status === 'blocked' || errand.status === 'pending') && (
-        <p className="agency-errand-reason">{t(errand.status === 'blocked' ? 'agency.errand.blockedWhy' : 'agency.errand.returnedWhy', { reason: reasonText(errand.return_reason, t) })}</p>
+        <p className="agency-errand-reason">{t(errand.status === 'blocked' ? 'agency.errand.blockedWhy' : 'agency.errand.returnedWhy', { reason: agencyReason(errand.return_reason, t) })}</p>
       )}
       {returning ? (
         <div className="flex flex-wrap gap-2">

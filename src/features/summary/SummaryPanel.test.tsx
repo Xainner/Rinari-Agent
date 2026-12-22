@@ -36,7 +36,7 @@ vi.mock('../usage/usageReport', () => ({ showUsageReport }))
 vi.mock('../../platform', () => ({ platform: () => ({ opener: { openUrl }, browser: { navigate } }) }))
 
 import { I18nProvider } from '../../i18n'
-import { sessionFixture } from '../board/testUtils'
+import { gitStatusFixture, sessionFixture } from '../board/testUtils'
 import { resetSessionDockForTests, useSessionDockStore } from '../../stores/sessionDock'
 import { useBranchNoticeStore } from '../../stores/branchNotice'
 import SummaryPanel from './SummaryPanel'
@@ -108,6 +108,17 @@ it('Cambios enseña los PR de la rama y «Crear PR» abre GitHub si no hay gh', 
   expect((await screen.findByRole('region', { name: 'Entorno' })).textContent).toContain('↑2')
   await userEvent.click(await screen.findByRole('button', { name: /Crear PR en GitHub/ }))
   expect(openUrl).toHaveBeenCalledWith('https://github.com/o/r/compare/feat%2Fx?expand=1')
+})
+
+it('una conversación hija con su copia del proyecto enseña la carpeta, la rama y los cambios de esa copia', async () => {
+  const copy = 'C:/p/.rinari-worktrees/rinari/idea'
+  withEngine({})
+  Object.assign(engineData.current!, { projectStatusByRoot: { 'C:/p': gitStatusFixture('C:/p', 'main', 5), [copy]: gitStatusFixture(copy, 'rinari/idea', 2) } })
+  render(<I18nProvider lang="es"><SummaryPanel sessionId="ses_a" record={{ ...sessionFixture('ses_a', 'Idea', 'proj_a'), project_root: 'C:/p', work_root: copy }} onClose={vi.fn()} /></I18nProvider>)
+  const env = await screen.findByRole('region', { name: 'Entorno' })
+  expect(within(env).getByText(copy)).toBeTruthy()
+  expect(within(env).getByText('rinari/idea')).toBeTruthy()
+  expect(screen.getByRole('region', { name: 'Cambios' }).textContent).toContain('En el repo: 2 archivos sin guardar')
 })
 
 it('con un PR abierto no ofrece otro y enseña su estado', async () => {

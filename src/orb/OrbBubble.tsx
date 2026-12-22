@@ -37,18 +37,30 @@ export const orbStateKey = (state: OrbState) => `orb.state.${state}` as I18nKey
 
 type DictationPhase = 'idle' | 'recording' | 'transcribing'
 
+/** Lo que la burbuja mandó, por si la ventana principal no pudo enviarlo (`OrbView.returned`). */
+export interface OrbSent {
+  id: string
+  text: string
+  files: OrbFile[]
+}
+
 /**
  * La burbuja (idea-orbe.md §3, boceto «La burbuja»): la carita de Rinari con
  * su estado, el último intercambio, la acción en curso con «Detener», la
  * aprobación que espera y la caja para escribir, con archivos y dictado.
  */
-export function OrbBubble({ view, bridge, focusTick, onActivity }: {
+export function OrbBubble({ view, bridge, focusTick, onActivity, onSent, returned, onReturnedTaken }: {
   view: OrbView
   bridge: OrbBridge
   /** Cambia cuando el atajo global abre la burbuja: el foco va a la caja. */
   focusTick: number
   /** Algo pasó dentro: la burbuja no se recoge sola mientras se usa. */
   onActivity: (busy: boolean) => void
+  /** Lo que acaba de mandar (`null`: no llegó a la ventana principal). */
+  onSent: (sent: OrbSent | null) => void
+  /** Un envío que no salió: vuelve a la caja. */
+  returned: OrbSent | null
+  onReturnedTaken: () => void
 }) {
   const { t } = useI18n()
   const [draft, setDraft] = useState('')
@@ -81,6 +93,14 @@ export function OrbBubble({ view, bridge, focusTick, onActivity }: {
   }), [bridge, t])
 
   useEffect(() => () => recording.current?.cancel(), [])
+
+  // No salió: lo escrito vuelve a la caja, debajo de lo que se escribió después.
+  useEffect(() => {
+    if (!returned) return
+    onReturnedTaken()
+    if (returned.text) setDraft((current) => (current.trim() ? `${current.trimEnd()}\n\n${returned.text}` : returned.text))
+    if (returned.files.length > 0) setFiles((current) => [...returned.files, ...current])
+  }, [returned, onReturnedTaken])
 
   const addFile = (file: File) => {
     // Las mismas reglas que el composer: tipos que Rinari lee y su tamaño.
@@ -117,11 +137,14 @@ export function OrbBubble({ view, bridge, focusTick, onActivity }: {
     if ((text === '' && files.length === 0) || sending) return
     setSending(true)
     setNotice(null)
+    const id = `send-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    onSent({ id, text, files })
     try {
-      await bridge.act({ kind: 'send', text, files })
+      await bridge.act({ kind: 'send', id, text, files })
       setDraft('')
       setFiles([])
     } catch {
+      onSent(null)
       setNotice(t('orb.sendFailed'))
     } finally {
       setSending(false)

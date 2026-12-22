@@ -12,7 +12,8 @@ import type { EngineState, ModelSummary, SessionSummary } from '../../services/e
 import { useComposerStore } from '../../stores/composer'
 import { useSessionUiStore } from '../../stores/sessionUi'
 import { useEngineSession } from './useEngineSession'
-import { resetConversationDraftsForTests, useConversationDraftStore } from '../../stores/conversationDraft'
+import { resetConversationDraftsForTests, useConversationDraftStore, type ConversationDraft } from '../../stores/conversationDraft'
+import { toast } from 'sonner'
 
 const session = (id: string, extra: Partial<SessionSummary> = {}): SessionSummary => ({
   id,
@@ -104,6 +105,40 @@ async function mount(sessions: SessionSummary[]) {
 
 const commandsNamed = (name: string) => calls.filter(([command]) => command === name)
 
+/** The next `times` calls of `command` fail, like a provider that went away. */
+function failNext(command: string, times = 1) {
+  const base = vi.mocked(invoke).getMockImplementation() as (command: string, args?: unknown) => Promise<unknown>
+  let left = times
+  vi.mocked(invoke).mockImplementation(async (name: string, args?: unknown) => {
+    if (name === command && left > 0) {
+      left -= 1
+      calls.push([name, args as Record<string, unknown>])
+      throw new Error('provider gone')
+    }
+    return base(name, args)
+  })
+}
+
+/** The next call of `command` waits until the returned function is called. */
+function holdNext(command: string): () => void {
+  const base = vi.mocked(invoke).getMockImplementation() as (command: string, args?: unknown) => Promise<unknown>
+  let release = () => {}
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  let held = false
+  vi.mocked(invoke).mockImplementation(async (name: string, args?: unknown) => {
+    if (name === command && !held) {
+      held = true
+      await gate
+    }
+    return base(name, args)
+  })
+  return release
+}
+
+const NOT_SENT = 'Tu mensaje no se envió: no se pudo poner el modelo que elegiste. El siguiente sale con el modelo que ves.'
+const SETTINGS_NOT_SENT = 'Tu mensaje no se envió: no se pudieron poner el modo o los permisos que elegiste.'
+const named = (...names: string[]) => calls.map(([name]) => name).filter((name) => names.includes(name))
+
 // Each test unmounts its hook: a hook left mounted keeps listening to the
 // bridge's status pushes and would answer the next test's.
 afterEach(() => cleanup())
@@ -164,6 +199,24 @@ describe('useEngineSession per-session primitives', () => {
     expect(sets[0][1]).toMatchObject({ reference: 's2', model: 'm-local', provider: 'ollama' })
   })
 
+  it('a message is not sent with the old model when the one just picked could not be set; the next one goes', async () => {
+    const hook = await mount([session('s1')])
+    failNext('session_model_set')
+    vi.mocked(toast.error).mockClear()
+    let ok = true
+    await act(async () => {
+      void hook.result.current.useModelFor('s1', models[1])
+      ok = await hook.result.current.sendTo('s1', 'hola')
+    })
+    expect(ok).toBe(false)
+    expect(commandsNamed('turn_start')).toHaveLength(0)
+    expect(vi.mocked(toast.error)).toHaveBeenCalledWith(NOT_SENT)
+    // Said once: the next send goes with the model the session has.
+    await act(async () => { ok = await hook.result.current.sendTo('s1', 'hola') })
+    expect(ok).toBe(true)
+    expect(commandsNamed('turn_start')).toHaveLength(1)
+  })
+
   it('useModel (Normal) keeps the legacy behaviour: global default plus active session', async () => {
     const hook = await mount([session('s1'), session('s2')])
     await act(async () => {
@@ -188,6 +241,21 @@ describe('useEngineSession per-session primitives', () => {
       await hook.result.current.selectSession('p1')
     })
     await waitFor(() => expect(toastWarning).toHaveBeenCalled())
+  })
+
+  it('follows the Git state of the folder the session works in: a child, its own copy of the project', async () => {
+    const copy = 'C:/repo/.rinari-worktrees/rinari/idea'
+    const hook = await mount([
+      session('mother', { kind: 'PROJECT', project_root: 'C:/repo', work_root: 'C:/repo' }),
+      session('child', { kind: 'PROJECT', project_root: 'C:/repo', current_cwd: copy, work_root: copy }),
+    ])
+    calls.length = 0
+    await act(async () => { await hook.result.current.selectSession('child') })
+    await waitFor(() => expect(commandsNamed('project_status').at(-1)?.[1]).toEqual({ path: copy }))
+    // Its project is still the project's folder.
+    expect(hook.result.current.activeProjectRoot).toBe('C:/repo')
+    await act(async () => { await hook.result.current.selectSession('mother') })
+    await waitFor(() => expect(commandsNamed('project_status').at(-1)?.[1]).toEqual({ path: 'C:/repo' }))
   })
 
   it('forgets a deleted session, from here or from the Engine command', async () => {
@@ -318,6 +386,192 @@ describe('new conversations are drafts until their first message', () => {
     await act(async () => { ok = await hook.result.current.send('Otra vez') })
     expect(ok).toBe(true)
     expect(commandsNamed('session_create')).toHaveLength(1)
+    expect(hook.result.current.activeSession).toBe('ses_new')
+  })
+
+  it('a Boards draft whose model could not be set sends nothing; picked again, the retry sets it and sends', async () => {
+    const hook = await mount([session('s1')])
+    failNext('session_model_set')
+    const draft: ConversationDraft = { key: 'draft:pane:p1', projectId: null, mode: 'build', permissionProfile: 'workspace', model: models[1] }
+    let id: string | null = null
+    let ok = true
+    await act(async () => {
+      id = await hook.result.current.materializeDraft(draft, { activate: false })
+      ok = await hook.result.current.sendTo(id!, 'hola')
+    })
+    expect(id).toBe('ses_new')
+    expect(ok).toBe(false)
+    expect(commandsNamed('turn_start')).toHaveLength(0)
+    await act(async () => {
+      id = await hook.result.current.materializeDraft({ ...draft, sessionId: 'ses_new' }, { activate: false })
+      ok = await hook.result.current.sendTo(id!, 'hola')
+    })
+    expect(ok).toBe(true)
+    expect(commandsNamed('session_create')).toHaveLength(1)
+    expect(commandsNamed('session_model_set').map(([, args]) => args)).toEqual([
+      expect.objectContaining({ reference: 'ses_new', model: 'm-local' }),
+      expect.objectContaining({ reference: 'ses_new', model: 'm-local' }),
+    ])
+    expect(commandsNamed('turn_start')[0][1]).toMatchObject({ session_id: 'ses_new', message: 'hola' })
+  })
+
+  it('a Normal draft whose new default model could not be set creates nothing and sends nothing', async () => {
+    const hook = await mount([session('s1')])
+    act(() => hook.result.current.openDraft('proj_a'))
+    failNext('model_use')
+    vi.mocked(toast.error).mockClear()
+    let ok = true
+    await act(async () => {
+      void hook.result.current.useModel(models[1])
+      ok = await hook.result.current.send('Hola')
+    })
+    expect(ok).toBe(false)
+    expect(commandsNamed('session_create')).toHaveLength(0)
+    expect(commandsNamed('turn_start')).toHaveLength(0)
+    expect(vi.mocked(toast.error)).toHaveBeenCalledWith(NOT_SENT)
+    await act(async () => { ok = await hook.result.current.send('Hola') })
+    expect(ok).toBe(true)
+    expect(commandsNamed('session_create')).toHaveLength(1)
+  })
+
+  it('a first send waiting for its model creates the conversation in its own project, even after another draft opened', async () => {
+    const hook = await mount([session('s1')])
+    act(() => hook.result.current.openDraft('proj_a'))
+    const release = holdNext('model_use')
+    let sent: Promise<boolean> = Promise.resolve(false)
+    await act(async () => {
+      void hook.result.current.useModel(models[1])
+      sent = hook.result.current.send('borra la carpeta build')
+      await Promise.resolve()
+    })
+    act(() => hook.result.current.openDraft('proj_b'))
+    let ok = false
+    await act(async () => {
+      release()
+      ok = await sent
+    })
+    expect(ok).toBe(true)
+    expect(commandsNamed('session_create')).toHaveLength(1)
+    expect(commandsNamed('session_create')[0][1]).toMatchObject({ project_id: 'proj_a' })
+    expect(commandsNamed('turn_start')[0][1]).toMatchObject({ session_id: 'ses_new', message: 'borra la carpeta build' })
+    // The owner moved to the other draft meanwhile: the view stays there, and
+    // the first draft is gone because its conversation exists now.
+    expect(hook.result.current.activeSession).toBe('')
+    expect(useConversationDraftStore.getState().normal?.key).toBe('draft:project:proj_b')
+    expect(useConversationDraftStore.getState().byKey['draft:project:proj_a']).toBeUndefined()
+  })
+
+  it('a model that could not be set in one draft holds only that draft, once', async () => {
+    const hook = await mount([session('s1')])
+    // Each draft gets its own conversation.
+    const base = vi.mocked(invoke).getMockImplementation() as (command: string, args?: unknown) => Promise<unknown>
+    vi.mocked(invoke).mockImplementation(async (name: string, args?: unknown) => {
+      if (name !== 'session_create') return base(name, args)
+      calls.push([name, args as Record<string, unknown>])
+      return { session: session(`ses_${String((args as Record<string, unknown>).project_id)}`) }
+    })
+    act(() => hook.result.current.openDraft('proj_a'))
+    failNext('model_use')
+    await act(async () => { await hook.result.current.useModel(models[1]) })
+    vi.mocked(toast.error).mockClear()
+    act(() => hook.result.current.openDraft('proj_b'))
+    let ok = false
+    await act(async () => { ok = await hook.result.current.send('hola b') })
+    expect(ok).toBe(true)
+    expect(commandsNamed('session_create')[0][1]).toMatchObject({ project_id: 'proj_b' })
+    expect(vi.mocked(toast.error)).not.toHaveBeenCalledWith(NOT_SENT)
+    act(() => hook.result.current.openDraft('proj_a'))
+    await act(async () => { ok = await hook.result.current.send('hola a') })
+    expect(ok).toBe(false)
+    expect(vi.mocked(toast.error)).toHaveBeenCalledWith(NOT_SENT)
+    await act(async () => { ok = await hook.result.current.send('hola a') })
+    expect(ok).toBe(true)
+    expect(commandsNamed('session_create')).toHaveLength(2)
+  })
+
+  it('a pane whose model can never be set says so once; the next send goes with the model the conversation has', async () => {
+    const hook = await mount([session('s1')])
+    failNext('session_model_set', 99)
+    vi.mocked(toast.error).mockClear()
+    let draft: ConversationDraft = { key: 'draft:pane:p1', projectId: null, mode: 'build', permissionProfile: 'workspace', model: models[1] }
+    const drop = () => { draft = { ...draft, model: null } }
+    let ok = true
+    await act(async () => {
+      const id = await hook.result.current.materializeDraft(draft, { activate: false, onModelNotSet: drop })
+      ok = await hook.result.current.sendTo(id!, 'hola')
+    })
+    expect(ok).toBe(false)
+    expect(draft.model).toBeNull()
+    await act(async () => {
+      const id = await hook.result.current.materializeDraft({ ...draft, sessionId: 'ses_new' }, { activate: false, onModelNotSet: drop })
+      ok = await hook.result.current.sendTo(id!, 'hola')
+    })
+    expect(ok).toBe(true)
+    expect(commandsNamed('session_create')).toHaveLength(1)
+    expect(commandsNamed('session_model_set')).toHaveLength(1)
+    expect(commandsNamed('turn_start')).toHaveLength(1)
+    expect(vi.mocked(toast.error).mock.calls.filter(([text]) => text === NOT_SENT)).toHaveLength(1)
+  })
+
+  it('after a first send that did not go, the mode and permissions picked since reach its session before the turn', async () => {
+    const hook = await mount([session('s1')])
+    failNext('turn_start')
+    const draft: ConversationDraft = { key: 'draft:pane:p1', projectId: 'proj_a', mode: 'build', permissionProfile: 'workspace' }
+    let ok = true
+    await act(async () => {
+      const id = await hook.result.current.materializeDraft(draft, { activate: false })
+      ok = await hook.result.current.sendTo(id!, 'hola')
+    })
+    expect(ok).toBe(false)
+    calls.length = 0
+    await act(async () => {
+      const id = await hook.result.current.materializeDraft({ ...draft, sessionId: 'ses_new', mode: 'plan', permissionProfile: 'read-only' }, { activate: false })
+      ok = await hook.result.current.sendTo(id!, 'hola')
+    })
+    expect(ok).toBe(true)
+    expect(named('session_mode_set', 'session_permission_set', 'turn_start')).toEqual(['session_mode_set', 'session_permission_set', 'turn_start'])
+    expect(commandsNamed('session_mode_set')[0][1]).toMatchObject({ reference: 'ses_new', mode: 'plan' })
+    expect(commandsNamed('session_permission_set')[0][1]).toMatchObject({ reference: 'ses_new', permission_profile: 'read-only' })
+  })
+
+  it('a mode or permission that cannot be set on the retry sends nothing and says so', async () => {
+    const hook = await mount([session('s1')])
+    failNext('turn_start')
+    const draft: ConversationDraft = { key: 'draft:pane:p1', projectId: null, mode: 'build', permissionProfile: 'workspace' }
+    await act(async () => {
+      const id = await hook.result.current.materializeDraft(draft, { activate: false })
+      await hook.result.current.sendTo(id!, 'hola')
+    })
+    failNext('session_permission_set')
+    vi.mocked(toast.error).mockClear()
+    let id: string | null = 'unset'
+    await act(async () => {
+      id = await hook.result.current.materializeDraft({ ...draft, sessionId: 'ses_new', permissionProfile: 'read-only' }, { activate: false })
+    })
+    expect(id).toBeNull()
+    expect(vi.mocked(toast.error)).toHaveBeenCalledWith(SETTINGS_NOT_SENT)
+    expect(commandsNamed('turn_start')).toHaveLength(1)
+  })
+
+  it('a Normal draft whose first send did not go takes the mode, permissions and model picked since to its session', async () => {
+    const hook = await mount([session('s1')])
+    act(() => hook.result.current.openDraft('proj_a'))
+    failNext('turn_start')
+    let ok = true
+    await act(async () => { ok = await hook.result.current.send('Primero') })
+    expect(ok).toBe(false)
+    calls.length = 0
+    await act(async () => {
+      await hook.result.current.setMode('plan')
+      await hook.result.current.setPermission('read-only')
+      await hook.result.current.useModel(models[1])
+    })
+    expect(commandsNamed('session_model_set')[0]?.[1]).toMatchObject({ reference: 'ses_new', model: 'm-local' })
+    await act(async () => { ok = await hook.result.current.send('Otra vez') })
+    expect(ok).toBe(true)
+    expect(named('session_mode_set', 'session_permission_set', 'turn_start')).toEqual(['session_mode_set', 'session_permission_set', 'turn_start'])
+    // The retry reuses the conversation the first send created.
+    expect(commandsNamed('session_create')).toHaveLength(0)
     expect(hook.result.current.activeSession).toBe('ses_new')
   })
 

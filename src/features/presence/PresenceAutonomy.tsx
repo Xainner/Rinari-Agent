@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { useI18n } from '../../i18n'
 import { commandMessage } from '../../services/engine'
 import { usePresenceStore } from '../../stores/presence'
-import { actionMeta, actionText, canUndo, costText, isSentReply, itemText, orderMeta, triggerText } from './autonomy'
+import { actionMeta, actionText, canUndo, costText, isSentReply, itemDetail, itemText, orderMeta, triggerText } from './autonomy'
 import { SentReplyCard } from './PresenceReplies'
 
 /** Cuántas acciones de «Hice sola» se ven en el panel. */
@@ -29,6 +29,7 @@ export default function PresenceAutonomy({ index }: { index: number }) {
   const undoAction = usePresenceStore((state) => state.undoAction)
   const markKeptSeen = usePresenceStore((state) => state.markKeptSeen)
   const replies = usePresenceStore((state) => state.replies)
+  const messages = usePresenceStore((state) => state.messages)
   const [busy, setBusy] = useState<string | null>(null)
   if (!autonomy) return null
 
@@ -50,7 +51,10 @@ export default function PresenceAutonomy({ index }: { index: number }) {
     else toast.success(t('presence.auto.undone'))
   })
 
-  const active = orders.some((order) => order.status === 'active') || autonomy.pulse_minutes > 0
+  // Algo que frenar: un encargo, el vistazo, una bandeja que vigila o lo que
+  // hace ahora mismo.
+  const active = orders.some((order) => order.status === 'active') || autonomy.pulse_minutes > 0 || autonomy.running
+    || Boolean(messages?.inboxes.some((inbox) => inbox.enabled))
   const spent = autonomy.spent_today_usd > 0 ? costText(autonomy.spent_today_usd, lang) : null
   const sent = replies.filter(isSentReply).slice(0, SHOWN_SENT)
   let at = index
@@ -113,7 +117,7 @@ export default function PresenceAutonomy({ index }: { index: number }) {
               <span className="presence-card-dot" aria-hidden="true" />
               <span className="presence-card-text">
                 <b title={itemText(item, t)}>{itemText(item, t)}</b>
-                {item.detail ? <span title={item.detail}>{item.detail}</span> : null}
+                {item.detail ? <span title={itemDetail(item, t)}>{itemDetail(item, t)}</span> : null}
               </span>
             </div>
           ))}

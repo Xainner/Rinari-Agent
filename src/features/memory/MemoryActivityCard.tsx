@@ -98,7 +98,7 @@ function RememberedNotice({ item, live }: { item: MemoryTimelineItem; live: bool
     setBusy(true)
     try {
       // La revisión que se conozca; si no, `forgetMemory` pide la actual.
-      await forgetMemory(id, memory.records.find((record) => record.id === id)?.revision)
+      await forgetMemory(id, memory.records.find((record) => record.id === id)?.revision, { undo: true })
     } catch (e) {
       toast.error(memoryErrorMessage(e, t))
     } finally {

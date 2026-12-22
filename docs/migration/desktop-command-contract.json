@@ -8038,6 +8038,11 @@
           "name": "session_id",
           "type": "Option<String>",
           "optional": true
+        },
+        {
+          "name": "approval_id",
+          "type": "Option<String>",
+          "optional": true
         }
       ],
       "returns": "Result<serde_json::Value, CommandError>",
@@ -8062,6 +8067,11 @@
         {
           "key": "session_id",
           "from": "session_id",
+          "optional": true
+        },
+        {
+          "key": "approval_id",
+          "from": "approval_id",
           "optional": true
         }
       ],
@@ -10358,6 +10368,11 @@
           "name": "expected_revision",
           "type": "u32",
           "optional": false
+        },
+        {
+          "name": "undo",
+          "type": "bool",
+          "optional": true
         }
       ],
       "returns": "Result<serde_json::Value, CommandError>",
@@ -10373,6 +10388,11 @@
           "key": "expected_revision",
           "from": "expected_revision",
           "optional": false
+        },
+        {
+          "key": "undo",
+          "from": "undo",
+          "optional": true
         }
       ],
       "passthrough": null,

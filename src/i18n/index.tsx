@@ -15,7 +15,8 @@ export function translate(
   let s = dicts[lang][key] ?? dicts.es[key] ?? key
   if (vars) {
     for (const [k, v] of Object.entries(vars)) {
-      s = s.replaceAll(`{${k}}`, String(v))
+      // Con una función, `$$` o `$&` en el valor («Pagar $$») se quedan como vienen.
+      s = s.replaceAll(`{${k}}`, () => String(v))
     }
   }
   return s

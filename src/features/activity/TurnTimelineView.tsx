@@ -66,7 +66,8 @@ import { copyText } from '../../lib/clipboard'
 import { useOptionalEngineCommands, useOptionalEngineData } from '../engine/EngineContext'
 import { ImageActivity, ImageThumb } from './ImageActivity'
 import type { ApprovalTimelineItem, ContextTimelineItem, TimelineItem, TurnTimeline, VisionTimelineItem } from './types'
-import { approvalCopy } from './approvalCopy'
+import { approvalCopy, approvalCovers, approvalStep } from './approvalCopy'
+import { verdictReasons } from './verdictText'
 import { activityBlocks, activityState, isChecklistCall, operationIsActive, projectActivity, turnDuration, turnIsActive } from './activityPresentation'
 import { ActivityMotion, ActivityText } from './ActivityText'
 import { ActivityDisclosure, InspectionDetails, InspectionItem, InspectionScope, childInspectionKey } from './ActivityDisclosure'
@@ -200,7 +201,7 @@ function VerificationRow({ item, active }: { item: Extract<TimelineItem, { type:
       : item.status === 'failed'
         ? t('verification.unavailable')
         : t(`verification.outcome.${outcome ?? 'other'}` as I18nKey)
-  const reasons = item.reasons?.length ? item.reasons : item.detail ? [item.detail] : []
+  const reasons = verdictReasons(item, t)
   return (
     <InspectionDetails inspectionId="verification" data-testid="verification-row" data-outcome={outcome ?? undefined} className="act-row group/activity text-[13px] text-[var(--text-muted)]" data-tone={tone}>
       {/* Sin motivos no hay nada que desplegar: la fila no se abre ni parece un botón. */}
@@ -374,8 +375,11 @@ function ActivityRow({ item, onResolveApproval }: { item: Exclude<TimelineItem, 
     const copy = approvalCopy(item, t)
     const pending = item.status === 'pending'
     const resolving = item.status === 'resolving'
-    const status = item.status === 'allowed' ? (lang === 'es' ? 'Concedido' : 'Allowed') : item.status === 'denied' ? (lang === 'es' ? 'Denegado' : 'Denied') : item.status === 'expired' ? (lang === 'es' ? 'Expirado' : 'Expired') : ''
+    // Bajaste los permisos mientras esperaba: el Engine la retiró, nadie la denegó.
+    const withdrawn = item.status === 'denied' && item.reason === 'permission_changed'
+    const status = withdrawn ? t('approval.withdrawn') : item.status === 'allowed' ? (lang === 'es' ? 'Concedido' : 'Allowed') : item.status === 'denied' ? (lang === 'es' ? 'Denegado' : 'Denied') : item.status === 'expired' ? (lang === 'es' ? 'Expirado' : 'Expired') : ''
     const open = pending || resolving
+    const covers = open && (!item.choices || item.choices.includes('allow_session')) ? approvalCovers(item, t) : null
     return (
       <div className="approval-card my-2 text-[13px]" data-state={open ? 'open' : 'settled'}>
         <div className="flex flex-wrap items-center gap-3 text-[var(--text)]">
@@ -391,6 +395,8 @@ function ActivityRow({ item, onResolveApproval }: { item: Exclude<TimelineItem, 
           <span>{t('approval.riskLabel')} <b className="font-semibold text-[var(--warning)]">{copy.risk}</b></span>
           {copy.target && <span className="min-w-0 break-all font-mono">{copy.target}</span>}
         </div>
+        {covers && <div className="mt-1.5 min-w-0 text-[12px] text-[var(--text-muted)] [overflow-wrap:anywhere]" data-testid="approval-covers">{covers}</div>}
+        {withdrawn && <div className="mt-1.5 text-[12px] text-[var(--text-muted)]" data-testid="approval-withdrawn">{t('approval.withdrawnHint')}</div>}
         {open && (
           <div className="mt-3.5 flex flex-wrap gap-2">
             <ApprovalActions item={item} disabled={resolving} onResolve={onResolveApproval} />
@@ -600,7 +606,10 @@ function CommandPresentation({ presentation: shown, argumentsText, toolCallId }:
     if (displayCommand) void copyText(argv ? JSON.stringify(argv) : displayCommand)
   }
   const exitCode = presentation.exit_code
-  const failed = presentation.status === 'failed' || (typeof exitCode === 'number' && exitCode !== 0)
+  // El Engine interpreta la salida: un rojo pedido a propósito (`expect_exit`)
+  // o un proceso que se paró a petición llegan con `status: success`. Sin su
+  // veredicto, un código distinto de 0 es un fallo.
+  const failed = presentation.status === 'failed' || (presentation.status !== 'success' && typeof exitCode === 'number' && exitCode !== 0)
   return <div className="term-card mt-1.5">
     <div className="term-card-head">
       <SquareTerminal size={12} aria-hidden="true" className="text-[var(--accent-2)]" />
@@ -631,7 +640,6 @@ type AgentItem = Extract<TimelineItem, { type: 'agent' }>
  * ya terminado se abre desde el principio, para leerlo; uno en marcha, por
  * el final. Nunca mueve la conversación exterior ni otras tarjetas.
  */
-/** El nombre del paso que pedía permiso, como lo dice su tarjeta. */
 /** Los últimos minutos de una aprobación se marcan en aviso. */
 const APPROVAL_WARN_MS = 5 * 60_000
 
@@ -661,15 +669,13 @@ function ApprovalBadge({ expiresAt }: { expiresAt?: number }) {
   )
 }
 
-function approvalStep(copy: ReturnType<typeof approvalCopy>): string {
-  return `${copy.title}${copy.tool ? ` (${copy.tool})` : ''}${copy.target ? `: ${copy.target}` : ''}`
-}
-
 /**
- * Una aprobación que caducó sin respuesta (plan «Entornos», R28): el turno
- * siguió sin ese paso. «Reintentar» manda un mensaje nuevo pidiendo repetirlo,
- * con su nombre; el modelo vuelve a pedir el permiso. Con el turno en curso,
- * el mensaje sigue las reglas de escribir mientras trabaja.
+ * Una aprobación que se cerró sin respuesta (plan «Entornos», R28): tu turno se
+ * quedó esperándote ahí (`paused`), el trabajo siguió sin ese paso (una tarea
+ * programada, un subagente), o quien la pedía se detuvo antes: el turno, o un
+ * subagente al que se le acabó su tiempo. «Reintentar» manda un mensaje nuevo pidiendo
+ * repetirlo, con su nombre; el modelo vuelve a pedir el permiso. Con el turno en
+ * curso, el mensaje sigue las reglas de escribir mientras trabaja.
  */
 function ApprovalRetry({ item, step }: { item: ApprovalTimelineItem; step: string }) {
   const { t } = useI18n()
@@ -686,7 +692,7 @@ function ApprovalRetry({ item, step }: { item: ApprovalTimelineItem; step: strin
   }
   return (
     <div className="mt-2.5 flex flex-wrap items-center gap-2" data-testid="approval-retry" data-approval={item.approvalId}>
-      <span className="min-w-0 flex-1 text-[12px] text-[var(--text-muted)]">{t('approval.expiredHint')}</span>
+      <span className="min-w-0 flex-1 text-[12px] text-[var(--text-muted)]">{t(item.paused ? 'approval.pausedHint' : item.reason === 'turn_cancelled' ? 'approval.cutHint' : 'approval.expiredHint')}</span>
       <button type="button" className="btn btn-secondary btn-sm" disabled={state !== 'idle'} onClick={() => void retry()}>
         {state === 'sent' ? t('approval.retrySent') : t('approval.retry')}
       </button>
@@ -859,16 +865,19 @@ function ApprovalActions({ item, disabled, onResolve }: { item: Extract<Timeline
   // chat»; en una de proyecto «En esta sesión» y «Siempre en este proyecto».
   // Un chat suelto no tiene «siempre»: el Engine ya no lo ofrece.
   const project = item.grantScope === 'project'
+  // Una herramienta de un conector: «Siempre» la deja permitida con su
+  // servidor, también en un chat suelto (no sabemos si es de proyecto).
+  const tool = item.grantScope === 'mcp_tool'
   const choices: Array<[string, string]> = [
     ['deny', t('approval.choice.deny')],
     ['allow_once', t('approval.choice.once')],
     // In read-only, «this session» covers only this exact command.
-    ['allow_session', t(item.ruleId === 'read_only_command' ? 'approval.choice.sameCommand' : project ? 'approval.choice.session' : 'approval.choice.chat')],
-    ['allow_project', t('approval.choice.project')],
+    ['allow_session', t(item.ruleId === 'read_only_command' ? 'approval.choice.sameCommand' : tool ? 'approval.choice.conversation' : project ? 'approval.choice.session' : 'approval.choice.chat')],
+    ['allow_project', t(tool ? 'approval.choice.tool' : 'approval.choice.project')],
   ]
-  // «Siempre…» solo si el Engine lo ofrece, y nunca en un chat suelto.
+  // «Siempre…» solo si el Engine lo ofrece; en un chat suelto, solo el de una herramienta.
   const offered = choices.filter(([decision]) => decision === 'allow_project'
-    ? project && Boolean(item.choices?.includes(decision))
+    ? (project || tool) && Boolean(item.choices?.includes(decision))
     : item.choices ? item.choices.includes(decision) : true)
   const buttonClass = (decision: string) => decision === 'allow_once' ? 'btn btn-primary' : decision === 'deny' ? 'btn btn-ghost' : 'btn btn-secondary'
   // La tarea suma el permiso y la ejecución sigue: las próximas no preguntan.
@@ -876,7 +885,7 @@ function ApprovalActions({ item, disabled, onResolve }: { item: Extract<Timeline
     if (!runSession) return
     setGranting(true)
     try {
-      await engineApi.scheduleGrant({ sessionId: runSession, capability: item.capability, target: item.target ?? null })
+      await engineApi.scheduleGrant({ sessionId: runSession, capability: item.capability, target: item.target ?? null, approvalId: item.approvalId })
       onResolve(item.approvalId, 'allow_session')
     } catch (error) {
       toast.error(commandMessage(error))

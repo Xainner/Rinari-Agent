@@ -6,6 +6,7 @@ import { I18nProvider } from '../../i18n'
 import { engineApi, type SessionSummary } from '../../services/engine'
 import { isPresenceSession, partitionSessions } from '../engine/sessionVisibility'
 import { usePresenceStore } from '../../stores/presence'
+import { useEnvironments } from '../../stores/environments'
 import PresenceBar from './PresenceBar'
 import PresencePanel from './PresencePanel'
 import PresenceSettings from './PresenceSettings'
@@ -128,6 +129,21 @@ describe('Presencia: settings', () => {
     expect(choose).toHaveBeenCalledWith('project', 'local')
     await waitFor(() => expect(screen.getByTestId('presence-chat-permissions').textContent).toContain('Los del proyecto'))
     expect(usePresenceStore.getState().chatPermissions).toBe('project')
+  })
+
+  it('says off she does not use the model only on an Engine that keeps it (presence_off_v1)', async () => {
+    vi.spyOn(engineApi, 'presenceGet').mockResolvedValue(on)
+    await usePresenceStore.getState().load(true)
+    const here = { engine: 'local', name: 'PC', machineName: 'pc', kind: 'local' as const, state: 'ready' as const, environmentId: 'env_pc' }
+    useEnvironments.setState({ environments: [{ ...here, capabilities: { presence_v1: true, presence_off_v1: true } }] })
+    const keeps = wrap(<PresenceSettings />)
+    expect(screen.getByText('Apagada no usa el modelo: no atiende tus bandejas ni tus canales, sus tareas programadas no corren solas y solo los avisos de los chats que dejó trabajando la esperan. Apagarla no borra nada.')).toBeTruthy()
+    keeps.unmount()
+    // An older Engine where she lives: no promise about the model.
+    useEnvironments.setState({ environments: [{ ...here, capabilities: { presence_v1: true } }] })
+    wrap(<PresenceSettings />)
+    expect(screen.getByText('Apagada no actúa por su cuenta ni atiende tus bandejas. Apagarla no borra nada.')).toBeTruthy()
+    expect(screen.queryByText(/no usa el modelo/)).toBeNull()
   })
 
   it('hides the chats\' permissions on an Engine without hands', async () => {

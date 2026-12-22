@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { useEngineData, useOptionalEngineCommands, useRuntimeStore } from '../engine/EngineContext'
-import { onNotificationActivated, onNotificationReplied } from '../../services/notifications'
+import { onNotificationActivated, onNotificationReplied, sendSystemNotification } from '../../services/notifications'
+import { useComposerStore } from '../../stores/composer'
 import { useAgencyStore } from '../../stores/agency'
 import { enterAgencySession } from '../agency/openAgencySession'
 import { requestTurnReveal } from './boardCommands'
@@ -259,17 +260,23 @@ export default function BoardActivityController() {
   // turno: abre la conversación ahí. Las de tareas programadas no llevan
   // turno; las abre ScheduleNotifier. «Responder» manda el texto a esa
   // conversación sin abrir la ventana: un mensaje nuevo, o uno durante el
-  // turno si Rinari está trabajando (#64, #54).
+  // turno si Rinari está trabajando (#64, #54). Si no sale, el texto queda en
+  // la caja de esa conversación y un aviso lo dice: la app no está delante.
   const openRef = useRef(openConversation)
   openRef.current = openConversation
   const commandsRef = useRef(commands)
   commandsRef.current = commands
+  const wordsRef = useRef({ t, titleFor })
+  wordsRef.current = { t, titleFor }
   useEffect(() => {
     const stops: Array<() => void> = []
     let disposed = false
+    // Conversaciones con un «Responder» que no salió y cuyo aviso aún no se pulsó.
+    const returned = new Set<string>()
     const keep = (unsubscribe: () => void) => { if (disposed) unsubscribe(); else stops.push(unsubscribe) }
     void onNotificationActivated((target) => {
       if (target.sessionId && target.turnId) openRef.current({ sessionId: target.sessionId, turnId: target.turnId })
+      else if (target.sessionId && !target.proposalId && returned.delete(target.sessionId)) openRef.current({ sessionId: target.sessionId })
     }).then(keep).catch(() => undefined)
     void onNotificationReplied(({ target, text }) => {
       const engine = commandsRef.current
@@ -278,7 +285,17 @@ export default function BoardActivityController() {
       if (!engine || !target.sessionId || target.proposalId || !text.trim()) return
       const sessionId = target.sessionId
       const delivered = engine.isBusy(sessionId) ? engine.steerTo(sessionId, text) : engine.sendTo(sessionId, text)
-      void delivered.catch(() => false)
+      void delivered.catch(() => false).then((sent) => {
+        if (sent || disposed) return
+        useComposerStore.getState().keepTextFor(sessionId, text.trim())
+        returned.add(sessionId)
+        const { t: say, titleFor: nameOf } = wordsRef.current
+        void sendSystemNotification({
+          title: say('notify.replyKept.title'),
+          body: say('notify.replyKept.body', { title: nameOf(sessionId) ?? say('sidebar.newChat') }),
+          target: { sessionId },
+        })
+      })
     }).then(keep).catch(() => undefined)
     return () => { disposed = true; for (const stop of stops.splice(0)) stop() }
   }, [])

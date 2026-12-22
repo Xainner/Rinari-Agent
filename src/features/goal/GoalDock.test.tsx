@@ -66,11 +66,29 @@ describe('GoalDock (plan 0.4.0 #23)', () => {
     const resume = vi.spyOn(engineApi, 'goalResume').mockResolvedValue({ goal: goal({ state: 'pursuing', revision: 6 }) })
     const onHint = vi.fn()
     mount(onHint)
-    expect(await screen.findByText('3 iterations in a row without progress')).toBeTruthy()
+    expect(await screen.findByText('3 iteraciones seguidas sin avanzar.')).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Darle una pista' }))
     await userEvent.type(screen.getByRole('textbox', { name: 'Darle una pista' }), 'Prueba con el puerto 8080{Enter}')
     await waitFor(() => expect(onHint).toHaveBeenCalledWith('Prueba con el puerto 8080'))
     expect(resume).toHaveBeenCalledWith('s1', { start: false })
+  })
+
+  it('says why it stopped in the app language, and leaves other reasons as they come', async () => {
+    vi.mocked(engineApi.sessionGoal).mockResolvedValue({ goal: goal({ state: 'paused', reason: 'approval_expired' }) })
+    mount()
+    expect(await screen.findByText('Un permiso estuvo una hora sin respuesta. Al reanudar, te lo vuelve a pedir.')).toBeTruthy()
+    for (const [index, [state, reason, said]] of ([
+      ['paused', 'stopped', 'Detuviste su turno.'],
+      ['paused', 'paused by the owner', 'Lo pausaste tú.'],
+      ['paused', 'continued in another environment', 'La conversación siguió en otro entorno.'],
+      ['paused', 'the turn failed', 'Su turno falló.'],
+      ['paused', 'constructor', 'constructor'],
+      ['budget_limited', 'the 5 turns allowed are used', 'Usó los 5 turnos que le diste.'],
+      ['blocked', 'Falta la clave del servidor', 'Falta la clave del servidor'],
+    ] as const).entries()) {
+      applyGoalEvent({ session_id: 's1', goal: goal({ state, reason, revision: 10 + index }) })
+      expect(await screen.findByText(said)).toBeTruthy()
+    }
   })
 
   it('an achieved goal shows its evidence', async () => {

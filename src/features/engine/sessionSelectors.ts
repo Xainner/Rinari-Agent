@@ -1,5 +1,5 @@
 import { useStore } from 'zustand'
-import type { ChatMessage, PendingApproval } from '../../types'
+import type { ChatMessage, PendingApproval, TurnStopReason } from '../../types'
 import type { ModelSummary, SessionSummary } from '../../services/engine'
 import type { TurnTimeline, TurnTimelineState } from '../activity/types'
 import type { RuntimeStore } from './runtimeStore'
@@ -184,7 +184,7 @@ export interface PaneStatus {
   startedAt?: number
   completedAt?: number
   error?: string
-  stopReason?: { code: string; message: string }
+  stopReason?: TurnStopReason
   availability: PaneAvailabilityState
 }
 

@@ -8,6 +8,12 @@ describe('notification text (#64)', () => {
     expect(plainExcerpt('a'.repeat(400)).length).toBe(BODY_MAX)
   })
 
+  it('cuts between words and never in the middle of an emoji', () => {
+    expect(plainExcerpt('uno dos tres cuatro', 12)).toBe('uno dos…')
+    expect(plainExcerpt(`${'a'.repeat(178)}😀b`, BODY_MAX)).toBe(`${'a'.repeat(178)}…`)
+    expect(plainExcerpt('sin cortar', Infinity)).toBe('sin cortar')
+  })
+
   it('keeps snake_case names and still drops underscore emphasis', () => {
     expect(plainExcerpt('Edited `menu_items.py` and read_only_flag, _really_ done')).toBe('Edited menu_items.py and read_only_flag, really done')
     expect(plainExcerpt('- **Changed:** `src/receipt.js` escapes `&`')).toBe('Changed: src/receipt.js escapes &')

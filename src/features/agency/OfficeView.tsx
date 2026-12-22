@@ -13,6 +13,7 @@ import { RinariAvatar } from '../rinari/RinariAvatar'
 import { OfficeApprovals } from './OfficeApprovals'
 import { openErrand } from './OfficePanels'
 import { useAgencyData } from './AgencyData'
+import { agencyReason } from './agencyReason'
 import { CHAIN_MAX_HOPS, chainReasonKey, chainResumeText } from './chainStop'
 import { postState, type PostState } from './postState'
 import ScrollToBottom from '../../components/chat/ScrollToBottom'
@@ -179,7 +180,7 @@ function ChainStopped({ message, messages, team }: { message: OfficeMessage; mes
         <p className="agency-office-stop-title">{t('agency.chain.stoppedLine')}</p>
         <p className="agency-office-stop-why">
           {t(chainReasonKey(notice.reason), { max: CHAIN_MAX_HOPS })}
-          {notice.detail ? <span className="agency-office-stop-detail"> · {notice.detail}</span> : null}
+          {notice.detail ? <span className="agency-office-stop-detail"> · {agencyReason(notice.detail, t)}</span> : null}
         </p>
       </div>
       {text && (
@@ -354,10 +355,15 @@ export default function OfficeView({ team, agents }: OfficeViewProps) {
         <ScrollToBottom visible={!follow.atBottom && messages.length > 0} onClick={follow.goToEnd} />
         </div>
 
-        {halted ? (
+        {halted && team.halted !== false ? (
           <div className="agency-halted-note" role="status" data-testid="agency-office-halted">
             <PauseCircle size={14} aria-hidden="true" />
             <span>{t('agency.halted.office')}</span>
+          </div>
+        ) : halted ? (
+          // «Detener a todos» sigue para los demás; este equipo volvió porque el dueño le escribió o le dio trabajo.
+          <div className="agency-halted-note" role="status" data-testid="agency-office-resumed-alone">
+            <span>{t('agency.halted.resumedHere')}</span>
           </div>
         ) : team.stopped && (
           <div className="agency-halted-note" role="status" data-testid="agency-team-stopped">

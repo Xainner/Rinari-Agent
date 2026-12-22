@@ -170,11 +170,20 @@ export async function updateMemory(record: MemoryRecord, fields: { text?: string
  * Olvida un recuerdo. Sin revisión conocida (aviso «Recordado» del chat) se
  * pide la actual: «Deshacer» expresa una intención clara sobre ese recuerdo.
  * Un recuerdo que ya no existe cuenta como olvidado.
+ *
+ * `undo`: el «Deshacer» de ese aviso, que además recupera lo que el guardado
+ * había reemplazado; «Olvidar» en el panel no lo recupera.
  */
-export async function forgetMemory(id: string, revision?: number): Promise<void> {
+export async function forgetMemory(id: string, revision?: number, { undo = false }: { undo?: boolean } = {}): Promise<void> {
   try {
     const expected = revision ?? (await memoryApi.get(id)).record.revision
-    await memoryApi.forget(id, expected)
+    try {
+      await memoryApi.forget(id, expected, undo)
+    } catch (error) {
+      // Un Engine anterior no conoce `undo`: allí olvidar ya recuperaba lo reemplazado.
+      if (!undo || !(isCommandError(error) && error.code === 'INVALID_PARAMS')) throw error
+      await memoryApi.forget(id, expected)
+    }
   } catch (error) {
     if (!(isCommandError(error) && error.code === 'NOT_FOUND')) {
       void refreshMemory()

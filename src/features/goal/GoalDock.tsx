@@ -5,6 +5,7 @@ import { useI18n } from '../../i18n'
 import { cn } from '../../lib/utils'
 import { commandMessage, engineApi } from '../../services/engine'
 import type { Goal } from '../../types/protocol.generated'
+import { APPROVAL_PAUSE } from '../activity/stopText'
 import { useGoalStore } from './goalStore'
 
 type GoalState = Goal['state']
@@ -72,7 +73,7 @@ export function GoalDock({ sessionId, onHint }: { sessionId: string; onHint?: (t
   const cap = goal.budget.turns ? ` / ${goal.budget.turns}` : ''
   const tone = TONES[goal.state] ?? 'neutral'
   const celebrate = achieved && sawActive.current
-  const reason = (needsOwner || goal.state === 'waiting_limits' || goal.state === 'budget_limited' || goal.state === 'paused') && goal.reason ? goal.reason : null
+  const reason = (needsOwner || goal.state === 'waiting_limits' || goal.state === 'budget_limited' || goal.state === 'paused') && goal.reason ? goalReason(goal.reason, t) : null
 
   const closeOnEscape = (close: () => void) => (event: KeyboardEvent<HTMLFormElement>) => {
     if (event.key === 'Escape') { event.stopPropagation(); close() }
@@ -166,6 +167,26 @@ export function GoalDock({ sessionId, onHint }: { sessionId: string; onHint?: (t
       )}
     </section>
   )
+}
+
+/**
+ * Por qué no sigue, en el idioma de la app. Los motivos que escribe el Engine
+ * son fijos y en inglés; los de un proveedor o del propio Rinari van como vienen.
+ */
+const GOAL_REASONS = {
+  stopped: 'goal.reason.stopped',
+  'paused by the owner': 'goal.reason.owner',
+  'continued in another environment': 'goal.reason.elsewhere',
+  'the turn failed': 'goal.reason.failed',
+  [APPROVAL_PAUSE]: 'goal.reason.approval',
+} as const
+function goalReason(reason: string, t: ReturnType<typeof useI18n>['t']): string {
+  if (Object.hasOwn(GOAL_REASONS, reason)) return t(GOAL_REASONS[reason as keyof typeof GOAL_REASONS])
+  const quiet = /^(\d+) iterations in a row without progress$/.exec(reason)
+  if (quiet) return t('goal.reason.stalled', { n: quiet[1] })
+  const used = /^the (\d+) (turns|minutes|tokens) allowed are used$/.exec(reason)
+  if (used) return t(`goal.reason.${used[2] as 'turns' | 'minutes' | 'tokens'}`, { n: used[1] })
+  return reason
 }
 
 /** Botón de la barra: con poco ancho queda solo el icono, y el nombre sigue ahí para lectores y tooltip. */

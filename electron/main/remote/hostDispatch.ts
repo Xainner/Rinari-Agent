@@ -106,15 +106,18 @@ export class SessionSummaries {
     if (name === 'turn.started') state.running = true
     else if (typeof name === 'string' && TURN_ENDS.has(name)) {
       state.running = false
+      // Lo que pedía ese turno ya no espera: una pregunta o un permiso no le sobreviven.
       state.approvals.clear()
+      state.questions.clear()
     } else if (name === 'approval.requested' && typeof payload?.approval_id === 'string') {
       state.approvals.add(payload.approval_id)
     } else if (name === 'approval.resolved' || name === 'approval.expired') {
       state.approvals.delete(String(payload?.approval_id))
-    } else if (name === 'question.requested' && typeof payload?.question_id === 'string') {
-      state.questions.add(payload.question_id)
+    } else if (name === 'question.requested' && typeof payload?.request_id === 'string') {
+      // El Engine nombra cada pregunta por `request_id` (`question.resolve` lo pide igual).
+      state.questions.add(payload.request_id)
     } else if (name === 'question.resolved' || name === 'question.expired') {
-      state.questions.delete(String(payload?.question_id))
+      state.questions.delete(String(payload?.request_id))
     }
     const summary = {
       session_id: sessionId,

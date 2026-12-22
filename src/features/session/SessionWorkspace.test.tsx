@@ -2,7 +2,7 @@
 // Doc 01 §5: un workspace visual por sesión (chat + panel lateral con sus
 // vistas en mosaico, #47) compartido por Normal y Boards (UX-07, UX-08, UX-09).
 import { installMockPlatform } from '../../test/mockPlatform'
-installMockPlatform()
+const { invoke } = installMockPlatform()
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -16,7 +16,7 @@ vi.mock('../../services/desktop', () => ({
 }))
 vi.mock('../../lib/highlight', () => ({ highlightToHtml: vi.fn().mockResolvedValue(null) }))
 vi.mock('../workspace/ChangesPanel', () => ({ default: ({ path }: { path: string }) => <div data-testid={`changes-${path}`} /> }))
-vi.mock('../workspace/CheckpointsPanel', () => ({ default: () => <div data-testid="checkpoints" /> }))
+vi.mock('../workspace/CheckpointsPanel', () => ({ default: ({ path }: { path: string }) => <div data-testid="checkpoints" data-path={path} /> }))
 vi.mock('../workspace/ArtifactsPanel', () => ({ default: () => <div data-testid="artifacts" /> }))
 vi.mock('../summary/SummaryPanel', () => ({ default: () => <div data-testid="summary-panel" /> }))
 
@@ -117,6 +117,19 @@ it('stacks views in the mosaic, amplifies one and Escape gives the width back', 
   expect(screen.getByTestId('session-dock').closest('.session-workspace')?.getAttribute('data-amp')).toBe('true')
   fireEvent.keyDown(window, { key: 'Escape' })
   await waitFor(() => expect(screen.getByTestId('session-dock').dataset.views).toBe('files changes'))
+})
+
+it('una conversación hija con su copia del proyecto enseña los cambios y los puntos de esa copia', async () => {
+  const copy = 'C:/repo/.rinari-worktrees/rinari/idea'
+  const record = sessionFixture('ses_a', 'Idea', 'proj_a', { project_root: 'C:/repo', current_cwd: copy, work_root: copy })
+  vi.mocked(invoke).mockImplementation(async (command: string) => (command === 'project_changes' ? { available: true, branch: 'rinari/idea', dirty: true, files: [] } : {}))
+  useSessionDockStore.getState().reveal('ses_a', 'workspace', { workspaceTab: 'checkpoints' })
+  render(<I18nProvider lang="es"><SessionWorkspace sessionId="ses_a" record={record} density="normal" focused browserEnabled={false}>chat</SessionWorkspace></I18nProvider>)
+  const dock = screen.getByTestId('session-dock')
+  expect((await within(dock).findByTestId('checkpoints')).dataset.path).toBe(copy)
+  await userEvent.click(await within(dock).findByRole('radio', { name: 'Todo el repo' }))
+  expect(within(dock).getByTestId(`changes-${copy}`)).toBeTruthy()
+  expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === 'project_changes').map(([, args]) => args)).toEqual([{ path: copy }])
 })
 
 it('#82: el Resumen flota sobre el chat; no abre el panel, no cambia sus vistas y Esc lo cierra', async () => {

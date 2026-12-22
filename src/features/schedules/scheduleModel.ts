@@ -35,15 +35,6 @@ export function runTone(status: ScheduledRunStatus): 'ok' | 'warn' | 'bad' | 'mu
   return 'muted'
 }
 
-export const SKIP_REASON_KEYS: Record<string, I18nKey> = {
-  missed: 'schedules.reason.missed',
-  previous_run_active: 'schedules.reason.previous_run_active',
-  engine_restarted: 'schedules.reason.engine_restarted',
-  conversation_deleted: 'schedules.reason.conversation_deleted',
-  cancelled_by_owner: 'schedules.reason.cancelled_by_owner',
-  task_deleted: 'schedules.reason.task_deleted',
-}
-
 /** Lo que el programador no puede sostener: revisa lo pendiente cada 5 s (Engine). */
 export const MIN_INTERVAL_SECONDS = 5
 

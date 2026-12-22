@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef } from 'react'
 import { useStore } from 'zustand'
 import { toast } from 'sonner'
 import { commandMessage, engineApi, isCommandError, onEngineEvent, type EngineEventMsg, type TurnContext } from '../../services/engine'
-import { LOCAL_ENGINE, engineOfSession } from '../../platform/environments'
+import { LOCAL_ENGINE, contextEngine, engineOfSession } from '../../platform/environments'
+import { useNotificationCenter } from '../../stores/notificationCenter'
 import { TRIGGERS_SESSION_REFRESH, engineEventAction, type TimelineAction } from '../activity/turnTimelineReducer'
 import { useComposerStore } from '../../stores/composer'
 import { translate } from '../../i18n'
@@ -146,9 +147,17 @@ export function useTurnRuntime(options: { onSessionsChanged: () => void }) {
       // Recovery metadata is best-effort; authoritative live events continue.
     }
     try {
+      const asked = Date.now()
+      // El entorno al que se le pregunta, antes de esperar: el de contexto puede cambiar mientras tanto.
+      const target = engine ?? contextEngine()
       const result = await engineApi.approvalList(engine)
+      const approvals = Array.isArray(result.approvals) ? result.approvals : []
       flush()
-      store.getState().dispatch({ type: 'approvals/restored', approvals: Array.isArray(result.approvals) ? result.approvals : [] })
+      store.getState().dispatch({ type: 'approvals/restored', approvals })
+      // Un «te necesita» de la campana cuyo permiso ya no espera (el Engine se
+      // reinició mientras tanto) deja de contar.
+      const pending = approvals.map((item) => item.approval_id).filter((id): id is string => typeof id === 'string')
+      useNotificationCenter.getState().settleWaiting(target, pending, asked)
     } catch {
       // An Engine without approval.list still shows them when the turn is opened.
     }

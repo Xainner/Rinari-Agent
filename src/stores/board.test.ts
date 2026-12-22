@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   BOARD_SCHEMA_VERSION,
   BOARD_STORAGE_KEY,
@@ -15,6 +15,8 @@ import {
 import { SESSION_DOCK_STORAGE_KEY, dockNamespaceKey, resetSessionDockForTests, useSessionDockStore } from './sessionDock'
 import { useComposerStore } from './composer'
 import { useBoardAttentionStore } from './boardAttention'
+import { setProjectPermissionDefaults } from './conversationDraft'
+import { movePaneDraft } from '../features/projects/draftProject'
 
 beforeEach(() => {
   window.localStorage.clear()
@@ -395,5 +397,61 @@ describe('collapse and focus mode (§7.6)', () => {
     expect(store.collapseFinished({ [c]: { kind: 'idle', pendingInterventions: 0, availabilityReady: false } })).toBe(0)
     store.setFocusMode(true)
     expect(store.collapseFinished({ [c]: { kind: 'idle', pendingInterventions: 0, availabilityReady: true } })).toBe(0)
+  })
+})
+
+describe('a draft pane starts with its project permissions and never wider (permisos v4 P-5)', () => {
+  const draftOf = (paneId: string) => useBoardStore.getState().panes.find((pane) => pane.paneId === paneId)?.draft
+
+  afterEach(() => setProjectPermissionDefaults([]))
+
+  it('a read-only project opens a read-only pane, and a project without a value opens Proyecto', () => {
+    setProjectPermissionDefaults([{ id: 'prj_ro', permission_profile: 'read-only' }, { id: 'prj_plain', permission_profile: null }])
+    expect(useBoardStore.getState().addDraftPane('prj_ro').draft?.permissionProfile).toBe('read-only')
+    expect(useBoardStore.getState().addDraftPane('prj_plain').draft?.permissionProfile).toBe('workspace')
+    expect(useBoardStore.getState().addDraftPane(null).draft?.permissionProfile).toBe('workspace')
+  })
+
+  it('a pane opened before the projects load takes their value when it arrives, until the owner picks one', () => {
+    const pane = useBoardStore.getState().addDraftPane('prj_a')
+    expect(draftOf(pane.paneId)?.permissionProfile).toBe('workspace')
+    setProjectPermissionDefaults([{ id: 'prj_a', permission_profile: 'read-only' }])
+    expect(draftOf(pane.paneId)?.permissionProfile).toBe('read-only')
+    // A project that left the list (its environment went away) changes nothing.
+    setProjectPermissionDefaults([])
+    expect(draftOf(pane.paneId)?.permissionProfile).toBe('read-only')
+    useBoardStore.getState().updatePaneDraft(pane.paneId, { permissionProfile: 'full-access' })
+    setProjectPermissionDefaults([{ id: 'prj_a', permission_profile: 'workspace' }])
+    expect(draftOf(pane.paneId)).toMatchObject({ permissionProfile: 'full-access', permissionPicked: true })
+  })
+
+  it('moving a pane to another project takes that project value, unless picked by hand', () => {
+    setProjectPermissionDefaults([{ id: 'prj_ro', permission_profile: 'read-only' }, { id: 'prj_full', permission_profile: 'full-access' }])
+    const pane = useBoardStore.getState().addDraftPane(null)
+    expect(movePaneDraft(pane.paneId, 'prj_ro')).toBe(true)
+    expect(draftOf(pane.paneId)?.permissionProfile).toBe('read-only')
+    useBoardStore.getState().updatePaneDraft(pane.paneId, { permissionProfile: 'workspace' })
+    movePaneDraft(pane.paneId, 'prj_full')
+    expect(draftOf(pane.paneId)?.permissionProfile).toBe('workspace')
+  })
+
+  it('a pane saved before this, in «workspace», narrows to a read-only project but never widens', () => {
+    useBoardStore.getState().hydrate({
+      version: 4,
+      panes: [
+        { paneId: 'old_ro', sessionId: '', width: 860, collapsed: false, draft: { projectId: 'prj_ro', mode: 'build', permissionProfile: 'workspace' } },
+        { paneId: 'old_full', sessionId: '', width: 860, collapsed: false, draft: { projectId: 'prj_full', mode: 'build', permissionProfile: 'workspace' } },
+        { paneId: 'old_picked', sessionId: '', width: 860, collapsed: false, draft: { projectId: 'prj_ro', mode: 'build', permissionProfile: 'full-access' } },
+      ],
+    } as never)
+    setProjectPermissionDefaults([{ id: 'prj_ro', permission_profile: 'read-only' }, { id: 'prj_full', permission_profile: 'full-access' }])
+    expect(draftOf('old_ro')?.permissionProfile).toBe('read-only')
+    expect(draftOf('old_full')?.permissionProfile).toBe('workspace')
+    // Anything but «workspace» was picked by hand: left as it is.
+    expect(draftOf('old_picked')).toMatchObject({ permissionProfile: 'full-access', permissionPicked: true })
+    // Kept across a reload: what was picked stays picked, what follows keeps following.
+    flushBoardPersistence()
+    const saved = JSON.parse(window.localStorage.getItem(BOARD_STORAGE_KEY)!)
+    expect(saved.panes.map((pane: { draft: { permissionProfile: string } }) => pane.draft.permissionProfile)).toEqual(['read-only', 'workspace', 'full-access'])
   })
 })

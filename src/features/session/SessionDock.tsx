@@ -3,6 +3,7 @@ import { ListTree, Maximize2, Minimize2, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { useI18n } from '../../i18n'
 import type { SessionSummary } from '../../services/engine'
+import { workRoot } from '../projects/workRoot'
 import type { BrowserView as BrowserFrame } from '../../types/protocol.generated'
 import { FileViewer, useFileWorkspace } from '../files/FileWorkspace'
 import FileTree from '../files/FileTree'
@@ -502,7 +503,7 @@ function DockViewBody({ view, sessionId, session, sharedRoot, browser, busy, ter
   const { t } = useI18n()
   const overlayDepth = useOverlayStore(selectOverlayDepth)
   const dragging = useDockDragStore((state) => state.active)
-  const path = session?.project_root ?? session?.current_cwd ?? null
+  const path = workRoot(session) ?? session?.current_cwd ?? null
   switch (view) {
     case 'browser':
       return (

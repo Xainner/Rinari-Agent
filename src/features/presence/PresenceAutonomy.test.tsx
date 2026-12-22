@@ -9,7 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { I18nProvider, translate } from '../../i18n'
 import { engineApi, type PresenceAction, type PresenceAutonomy as Autonomy, type PresenceInboxItem, type PresenceOrder } from '../../services/engine'
 import { usePresenceStore } from '../../stores/presence'
-import { attentionText, costText, itemText, triggerText } from './autonomy'
+import { useEnvironments } from '../../stores/environments'
+import { attentionText, costText, itemDetail, itemText, triggerText } from './autonomy'
 import AutonomySettings from './AutonomySettings'
 import { buildBriefing } from './briefing'
 import PresenceAutonomy from './PresenceAutonomy'
@@ -85,12 +86,38 @@ describe('the words', () => {
   it('names the event, the cost and why she acted', () => {
     expect(itemText(kept(), t)).toBe('No se pudo abrir un PR: «Panel»')
     expect(itemText(kept({ event: 'something.new', title: '' }), t)).toBe('Pasó algo que debes ver')
+    // Where the Engine kept a code, its words; the rest, as it came.
+    expect(itemDetail(kept({ event: 'schedule.run.completed', detail: 'loop' }), t)).toBe('Se detuvo sola: se repetía sin avanzar.')
+    expect(itemDetail(kept({ event: 'schedule.run.completed', detail: 'Started the flow «Informe» (run flowrun_1).' }), t)).toBe('Empezó el flujo «Informe».')
+    expect(itemDetail(kept({ event: 'agency.chain.stopped', detail: 'too_many_hops' }), t)).toBe('Llegó a 8 saltos entre agentes, el tope de una cadena.')
+    expect(itemDetail(kept({ event: 'mcp.status.changed', detail: 'reauth_required' }), t)).toContain('La sesión venció')
+    expect(itemDetail(kept({ event: 'mcp.status.changed', detail: 'error' }), t)).toBe('Prueba de nuevo; si sigue, revisa la configuración del conector.')
+    expect(itemDetail(kept(), t)).toBe('push rejected')
+    expect(attentionText({ kind: 'event', item: kept({ event: 'agency.chain.stopped', detail: 'no_chief' }) }, t)?.body).toBe('Un recado sin destinatario espera: el equipo no tiene jefe todavía.')
     expect(costText(0.0123, 'en')).toBe('$0.01')
     expect(costText(0.004, 'en')).toBe('$0.004')
     expect(costText(null, 'en')).toBeNull()
     expect(triggerText(action(), [order()], t)).toBe('Encargo: «Cuando falle el panel, mira por qué»')
     expect(triggerText(action({ trigger: 'schedule', reason: 'Resumen' }), [], t)).toBe('Tarea programada: «Resumen»')
     expect(triggerText(action({ trigger: 'pulse' }), [], t)).toBe('Su vistazo periódico')
+  })
+
+  it('never tells a scheduled task that did not get done as one that finished', () => {
+    const run = (outcome: PresenceInboxItem['outcome'], detail = '') => kept({ event: 'schedule.run.completed', category: 'schedule', title: 'Resumen diario', detail, outcome })
+    expect(itemText(run('completed'), t)).toBe('Terminó una tarea programada: «Resumen diario»')
+    expect(itemText(run('failed'), t)).toBe('Falló una tarea programada: «Resumen diario»')
+    expect(itemText(run('blocked'), t)).toBe('Una tarea programada quedó bloqueada: «Resumen diario»')
+    expect(itemText(run('cancelled'), t)).toBe('Se canceló una tarea programada: «Resumen diario»')
+    expect(itemText(run('skipped'), t)).toBe('Una tarea programada no corrió: «Resumen diario»')
+    // Un Engine de antes no dice cómo acabó.
+    expect(itemText(run(undefined), t)).toBe('Terminó una tarea programada: «Resumen diario»')
+    const item = run('blocked', 'nobody answered in time: fs.write: D:/nota.md')
+    expect(attentionText({ kind: 'event', item }, t)).toMatchObject({
+      title: 'Una tarea programada quedó bloqueada: «Resumen diario»', body: 'Nadie respondió a tiempo el permiso que pedía: fs.write: D:/nota.md',
+    })
+    usePresenceStore.setState({ orders: [], actions: [], kept: [item] })
+    wrap(<PresenceAutonomy index={2} />)
+    expect(screen.getByTestId('presence-kept-item').textContent).toBe('Una tarea programada quedó bloqueada: «Resumen diario»Nadie respondió a tiempo el permiso que pedía: fs.write: D:/nota.md')
   })
 
   it('does not repeat what the app already tells', () => {
@@ -122,6 +149,37 @@ describe('«Su día» with autonomy', () => {
     expect(screen.queryByTestId('presence-orders')).toBeNull()
     // Nothing to brake: no brake.
     expect(screen.queryByTestId('presence-auto-brake')).toBeNull()
+  })
+
+  it('offers the brake when all she does on her own is watch an inbox, or while she is acting', () => {
+    const inbox = { id: 'inb_page', kind: 'browser' as const, name: 'Mi mensajería', enabled: true, url: 'https://chat.example.com/' }
+    usePresenceStore.setState({ autonomy: AUTONOMY, orders: [], actions: [], kept: [], messages: { inboxes: [inbox], rules: [], unknown: 'nothing', max_in_row: 3 } })
+    const { unmount } = wrap(<PresenceAutonomy index={2} />)
+    expect(screen.getByTestId('presence-auto-pause').textContent).toBe('Pausar autonomía')
+    unmount()
+    // A switched-off inbox is nothing to brake.
+    usePresenceStore.setState({ messages: { inboxes: [{ ...inbox, enabled: false }], rules: [], unknown: 'nothing', max_in_row: 3 } })
+    const again = wrap(<PresenceAutonomy index={2} />)
+    expect(screen.queryByTestId('presence-auto-brake')).toBeNull()
+    again.unmount()
+    usePresenceStore.setState({ messages: null, autonomy: { ...AUTONOMY, running: true } })
+    wrap(<PresenceAutonomy index={2} />)
+    expect(screen.getByTestId('presence-auto-pause')).toBeTruthy()
+  })
+
+  it('says what pausing and switching off really do', () => {
+    // Paused: nothing on her own, but she answers.
+    expect(t('presence.settings.autoPausedHint')).not.toMatch(/Nada la despierta/)
+    expect(t('presence.settings.autoPausedHint')).toContain('Si le hablas, te contesta')
+    // Pause stops what wakes her on her own, never the reports of chats she watches.
+    expect(t('presence.settings.autoPausedHint')).toContain('Los avisos de los chats que dejó trabajando sí le llegan')
+    // Off (presence_off_v1): inboxes and channels are refused and her scheduled tasks end blocked;
+    // only the reports of the chats she left working wait. Nothing promises that all of it waits.
+    expect(t('presence.settings.enableHint')).toBe('Apagada no usa el modelo: no atiende tus bandejas ni tus canales, sus tareas programadas no corren solas y solo los avisos de los chats que dejó trabajando la esperan. Apagarla no borra nada.')
+    for (const key of ['presence.settings.enableHint', 'presence.settings.enableHintOlder', 'presence.settings.autoPausedHint', 'presence.settings.autoPausedOff'] as const) {
+      expect(t(key)).not.toMatch(/lo que llegue te espera|en absoluto/)
+      expect(translate('en', key)).not.toMatch(/whatever arrives waits|at all/)
+    }
   })
 
   it('undoes what she did', async () => {
@@ -162,6 +220,19 @@ describe('«Su día» with autonomy', () => {
 })
 
 describe('Ajustes → Presencia → Autonomía', () => {
+  it('says that off she does not use the model only when the Engine where she lives keeps it (presence_off_v1)', () => {
+    const here = { engine: 'local', name: 'PC', machineName: 'pc', kind: 'local' as const, state: 'ready' as const, environmentId: 'env_pc' }
+    usePresenceStore.setState({ engine: 'local' })
+    useEnvironments.setState({ environments: [{ ...here, capabilities: { presence_v1: true, presence_off_v1: true } }] })
+    const keeps = wrap(<AutonomySettings />)
+    expect(screen.getByText(`${t('presence.settings.autoPausedHint')} Apagada, en cambio, no usa el modelo.`)).toBeTruthy()
+    keeps.unmount()
+    useEnvironments.setState({ environments: [{ ...here, capabilities: { presence_v1: true } }] })
+    wrap(<AutonomySettings />)
+    expect(screen.getByText(t('presence.settings.autoPausedHint'))).toBeTruthy()
+    expect(screen.queryByText(/no usa el modelo/)).toBeNull()
+  })
+
   it('sets the brake, quiet hours, caps and the pulse', async () => {
     const set = vi.spyOn(engineApi, 'presenceSetAutonomy').mockImplementation(async (change) => ({
       presence: { enabled: true, session: null, autonomy: { ...usePresenceStore.getState().autonomy!, ...change } },

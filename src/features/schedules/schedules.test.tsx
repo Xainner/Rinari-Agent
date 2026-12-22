@@ -110,6 +110,14 @@ it('describes schedules in the owner language and checks drafts before sending',
   expect(runTone('blocked')).toBe('warn')
 })
 
+it('a reason cut at two lines is whole on hover: the file it asked for is at its end', async () => {
+  const wanted = 'fs.write: D:\\Informes de ventas\\2026\\diciembre\\resumen final del mes.xlsx'
+  vi.mocked(engineApi.scheduleGet).mockResolvedValue({ task: task(), runs: [run({ status: 'blocked', reason: `nobody answered in time: ${wanted}`, summary: null })] })
+  wrap(<SchedulesView onOpenSession={() => {}} />)
+  const told = `Nadie respondió a tiempo el permiso que pedía: ${wanted}`
+  expect((await screen.findByText(told)).title).toBe(told)
+})
+
 it('lists tasks with their history and opens the conversation of a run', async () => {
   const onOpenSession = vi.fn()
   wrap(<SchedulesView onOpenSession={onOpenSession} />)
@@ -335,7 +343,7 @@ it('a command task runs a command with a cron schedule, and its runs show the ou
   vi.mocked(engineApi.scheduleGet).mockResolvedValue({ task: commandTask, runs: [run({ status: 'failed', reason: 'exit code 3', summary: 'npm ERR! missing script', session_id: null })] })
   wrap(<SchedulesView onOpenSession={() => {}} />)
   expect(await screen.findByText('npm run backup')).toBeTruthy()
-  fireEvent.click(await screen.findByText('exit code 3'))
+  fireEvent.click(await screen.findByText('Código de salida 3'))
   expect(screen.getByText('npm ERR! missing script')).toBeTruthy()
 })
 
@@ -346,6 +354,22 @@ it('a command that went well and only reports failures stays quiet (#50)', async
   expect(toasts.calls).toHaveLength(0)
   act(() => emit({ type: 'event', event: 'schedule.run.completed', payload: { name: 'Copia', kind: 'command', status: 'failed', reason: 'exit code 3', run_id: 'r2' } }))
   expect(toasts.calls.at(-1)).toMatchObject({ kind: 'error', title: 'Copia: Falló' })
+})
+
+it('a run blocked because Presencia was off says so in words (presence_off_v1)', async () => {
+  wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+  await waitFor(() => expect(emit).toBeTypeOf('function'))
+  act(() => emit({ type: 'event', event: 'schedule.run.completed', payload: { name: 'Resumen', kind: 'agent', status: 'blocked', reason: 'presence_off', run_id: 'r9' } }))
+  const call = toasts.calls.at(-1) as { title: string; options?: { description?: string } } | undefined
+  expect(call?.options?.description).toBe(t('schedules.reason.presence_off'))
+  expect(t('schedules.reason.presence_off')).toContain('Presencia')
+})
+
+it('a run that stopped on its own is a failure told in words, not one somebody cancelled', async () => {
+  wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+  await waitFor(() => expect(emit).toBeTypeOf('function'))
+  act(() => emit({ type: 'event', event: 'schedule.run.completed', payload: { name: 'Resumen', kind: 'agent', status: 'failed', reason: 'loop', run_id: 'r10' } }))
+  expect(toasts.calls.at(-1)).toMatchObject({ kind: 'error', title: 'Resumen: Falló', options: { description: 'Se detuvo sola: se repetía sin avanzar.' } })
 })
 
 it('a task that runs in its conversation leaves model, permissions and grants to it, and can move to a new one', async () => {
@@ -476,4 +500,92 @@ it('H-21: switching minutes and seconds keeps the number; the next run shows sec
   expect(formatWhen(at, 'en', { kind: 'interval', seconds: 20 })).toMatch(/:37/)
   expect(formatWhen(at, 'en', { kind: 'interval', minutes: 5 })).not.toMatch(/:37/)
   expect(formatWhen(at, 'en')).not.toMatch(/:37/)
+})
+
+it('a run that needs you stops waiting in the bell once its permission is answered or expires', async () => {
+  wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+  await waitFor(() => expect(emit).toBeTypeOf('function'))
+  act(() => emit({ type: 'event', event: 'schedule.run.needs_you', payload: { name: 'Backup', run_id: 'run_9', approval_id: 'apr_9', session_id: 'ses_run', reason: 'shell.exec' } }))
+  act(() => emit({ type: 'event', event: 'schedule.run.needs_you', payload: { name: 'Limpieza', run_id: 'run_10', approval_id: 'apr_10', session_id: 'ses_two', reason: 'fs.write' } }))
+  await waitFor(() => expect(useNotificationCenter.getState().items.map((item) => [item.id, item.needsYou])).toEqual([['run:run_10', true], ['run:run_9', true]]))
+  // Another conversation's approval settles nothing here.
+  act(() => emit({ type: 'event', event: 'approval.resolved', payload: { approval_id: 'apr_other', session_id: 'ses_x' } }))
+  act(() => emit({ type: 'event', event: 'approval.resolved', payload: { approval_id: 'apr_9', session_id: 'ses_run' } }))
+  await waitFor(() => expect(useNotificationCenter.getState().items.map((item) => item.id)).toEqual(['run:run_10']))
+  act(() => emit({ type: 'event', event: 'approval.expired', payload: { approval_id: 'apr_10', session_id: 'ses_two' } }))
+  await waitFor(() => expect(useNotificationCenter.getState().items).toHaveLength(0))
+})
+
+it('a run with two permissions waiting keeps its «te necesita» until neither waits, saying what still waits', async () => {
+  wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+  await waitFor(() => expect(emit).toBeTypeOf('function'))
+  const needs = (run: string, approval: string, reason: string) => act(() => emit({ type: 'event', event: 'schedule.run.needs_you', payload: { name: 'Backup', run_id: run, approval_id: approval, session_id: 'ses_run', reason } }))
+  const entries = () => useNotificationCenter.getState().items.map((item) => [item.id, item.body, item.needsYou])
+  needs('run_1', 'apr_1', 'shell.exec: a')
+  needs('run_1', 'apr_2', 'shell.exec: b')
+  await waitFor(() => expect(entries()).toEqual([['run:run_1', 'shell.exec: b', true]]))
+  // The other one is answered: it stays as it was.
+  act(() => emit({ type: 'event', event: 'approval.resolved', payload: { approval_id: 'apr_1', session_id: 'ses_run' } }))
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  expect(entries()).toEqual([['run:run_1', 'shell.exec: b', true]])
+  act(() => emit({ type: 'event', event: 'approval.resolved', payload: { approval_id: 'apr_2', session_id: 'ses_run' } }))
+  await waitFor(() => expect(useNotificationCenter.getState().items).toHaveLength(0))
+
+  // The one it shows is answered first: it stays, with what the other one asks.
+  needs('run_2', 'apr_3', 'shell.exec: c')
+  needs('run_2', 'apr_4', 'shell.exec: d')
+  await waitFor(() => expect(entries()).toEqual([['run:run_2', 'shell.exec: d', true]]))
+  act(() => emit({ type: 'event', event: 'approval.expired', payload: { approval_id: 'apr_4', session_id: 'ses_run' } }))
+  await waitFor(() => expect(entries()).toEqual([['run:run_2', 'shell.exec: c', true]]))
+  act(() => emit({ type: 'event', event: 'approval.resolved', payload: { approval_id: 'apr_3', session_id: 'ses_run' } }))
+  await waitFor(() => expect(useNotificationCenter.getState().items).toHaveLength(0))
+})
+
+it('a «te necesita» whose permissions no longer wait when its Engine is read again goes away', async () => {
+  wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+  await waitFor(() => expect(emit).toBeTypeOf('function'))
+  act(() => emit({ type: 'event', event: 'schedule.run.needs_you', payload: { name: 'Backup', run_id: 'run_1', approval_id: 'apr_1', session_id: 'ses_run', reason: 'shell.exec' } }))
+  act(() => emit({ type: 'event', engine: 'srv', event: 'schedule.run.needs_you', payload: { name: 'Remoto', run_id: 'run_2', approval_id: 'apr_2', session_id: 'ses_srv', reason: 'shell.exec' } }))
+  await waitFor(() => expect(useNotificationCenter.getState().items).toHaveLength(2))
+  expect(useNotificationCenter.getState().items.find((item) => item.id === 'run:run_2')?.waitingFor).toEqual({ engine: 'srv', approvals: ['apr_2'] })
+  const ids = () => useNotificationCenter.getState().items.map((item) => item.id)
+  const asked = Date.now() + 1
+  // This computer's Engine came back and nothing waits there: its notice goes; the server's is not its own.
+  useNotificationCenter.getState().settleWaiting('local', [], asked)
+  expect(ids()).toEqual(['run:run_2'])
+  // The server still waits for it.
+  useNotificationCenter.getState().settleWaiting('srv', ['apr_2'], asked)
+  expect(ids()).toEqual(['run:run_2'])
+  // An answer asked before the notice arrived settles nothing.
+  useNotificationCenter.getState().settleWaiting('srv', [], 0)
+  expect(ids()).toEqual(['run:run_2'])
+  useNotificationCenter.getState().settleWaiting('srv', [], asked)
+  expect(ids()).toEqual([])
+})
+
+it('a run that needed you and then ends without a notice of its own does not stay waiting', async () => {
+  wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+  await waitFor(() => expect(emit).toBeTypeOf('function'))
+  const needsYou = (run: string) => act(() => emit({ type: 'event', event: 'schedule.run.needs_you', payload: { name: 'Radar', run_id: run, session_id: 'ses_run', reason: 'shell.exec', notify: 'problems' } }))
+  needsYou('r1')
+  needsYou('r2')
+  needsYou('r3')
+  await waitFor(() => expect(useNotificationCenter.getState().items).toHaveLength(3))
+  // Muted and fine, quiet command, skipped: none of them writes its own entry.
+  act(() => emit({ type: 'event', event: 'schedule.run.completed', payload: { name: 'Radar', kind: 'agent', run_id: 'r1', status: 'completed', notify: 'problems', summary: 'Nada' } }))
+  act(() => emit({ type: 'event', event: 'schedule.run.completed', payload: { name: 'Radar', kind: 'command', run_id: 'r2', status: 'completed', quiet: true } }))
+  act(() => emit({ type: 'event', event: 'schedule.run.completed', payload: { name: 'Radar', kind: 'agent', run_id: 'r3', status: 'skipped', reason: 'missed' } }))
+  await waitFor(() => expect(useNotificationCenter.getState().items).toHaveLength(0))
+})
+
+it('a «needs you» saved by a previous window does not stay waiting forever', async () => {
+  const { NOTIFICATION_CENTER_KEY, reloadNotificationCenterForTests } = await import('../../stores/notificationCenter')
+  window.localStorage.setItem(NOTIFICATION_CENTER_KEY, JSON.stringify([
+    { id: 'run:old', module: 'schedules', title: 'Backup: te necesita', at: 1, read: false, needsYou: true, target: { kind: 'session', sessionId: 'ses_old' } },
+  ]))
+  reloadNotificationCenterForTests()
+  expect(useNotificationCenter.getState().items[0].needsYou).toBeUndefined()
+  useNotificationCenter.getState().markShownRead(['run:old'])
+  expect(useNotificationCenter.getState().items[0].read).toBe(true)
+  window.localStorage.removeItem(NOTIFICATION_CENTER_KEY)
 })

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { installMockPlatform } from '../../test/mockPlatform'
 const mockPlatform = installMockPlatform()
-import { act, cleanup, render } from '@testing-library/react'
+import { act, cleanup, render, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 vi.mock('../../services/desktop', () => ({
@@ -11,6 +11,8 @@ vi.mock('../../services/desktop', () => ({
 import { engineEventAction } from '../activity/turnTimelineReducer'
 import { useBoardStore, defaultBoard } from '../../stores/board'
 import { unreadTurnIds, useBoardAttentionStore } from '../../stores/boardAttention'
+import { useComposerStore } from '../../stores/composer'
+import { notificationSupport } from '../../services/notifications'
 import BoardActivityController from './BoardActivityController'
 import { BoardHarness, engineFixture, sessionFixture } from './testUtils'
 
@@ -22,7 +24,10 @@ beforeEach(() => {
   useBoardStore.getState().hydrate({ ...defaultBoard(), boardId: 'board_1' })
   useBoardAttentionStore.getState().hydrate({})
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  notificationSupport.canSend = false
+})
 
 const sessions = [sessionFixture('ses_a', 'Backend API', 'proj_a')]
 
@@ -185,6 +190,35 @@ it('#64: «Responder» from a system notification sends the text to that convers
   isBusy.mockReturnValue(true)
   act(() => { mockPlatform.bridge.replyNotification({ target: { sessionId: 'ses_a' }, text: 'y el logo en SVG' }) })
   expect(steerTo).toHaveBeenCalledWith('ses_a', 'y el logo en SVG')
+})
+
+it('a «Responder» that does not go waits in that conversation\'s box, below what was written, and a notice opens it', async () => {
+  useComposerStore.setState({ sessionKey: 'draft', text: '', attachments: [], draftsBySession: {} })
+  notificationSupport.canSend = true
+  const sendTo = vi.fn(async () => false)
+  const steerTo = vi.fn(async () => false)
+  const isBusy = vi.fn(() => false)
+  const selectSession = vi.fn(async () => {})
+  const engine = engineFixture({ sessions, historyInfo: { ses_a: { total: 0, hasMore: false } }, sendTo, steerTo, isBusy, selectSession } as never)
+  render(<BoardHarness engine={engine}><BoardActivityController /></BoardHarness>)
+  await act(async () => { await Promise.resolve() })
+  mockPlatform.bridge.sentNotifications.length = 0
+  act(() => { mockPlatform.bridge.replyNotification({ target: { sessionId: 'ses_a' }, text: ' sí, adelante ' }) })
+  await waitFor(() => expect(useComposerStore.getState().getDraft('ses_a').text).toBe('sí, adelante'))
+  expect(mockPlatform.bridge.sentNotifications.at(-1)).toMatchObject({
+    title: 'Tu respuesta no se envió',
+    body: 'Quedó escrita en «Backend API». Ábrela para revisarla y enviarla.',
+    target: { sessionId: 'ses_a' },
+  })
+  // Something written meanwhile is never overwritten: the next one goes below it.
+  useComposerStore.getState().setTextFor('ses_a', 'mi borrador')
+  isBusy.mockReturnValue(true)
+  act(() => { mockPlatform.bridge.replyNotification({ target: { sessionId: 'ses_a' }, text: 'y el logo' }) })
+  await waitFor(() => expect(useComposerStore.getState().getDraft('ses_a').text).toBe('mi borrador\n\ny el logo'))
+  expect(steerTo).toHaveBeenCalledWith('ses_a', 'y el logo')
+  // Its notice opens the conversation where the text waits.
+  act(() => { mockPlatform.bridge.activateNotification({ sessionId: 'ses_a' }) })
+  await waitFor(() => expect(selectSession).toHaveBeenCalledWith('ses_a'))
 })
 
 it('plan 0.4.6 RC-17: what Rinari on a server used here is not an unread result', () => {

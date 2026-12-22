@@ -20,13 +20,13 @@ import { useEngineData } from '../engine/EngineContext'
 import {
   RUN_STATUS_KEYS,
   SCHEDULES_CHANGED_EVENT,
-  SKIP_REASON_KEYS,
   describeSchedule,
   formatWhen,
   runTone,
   runsHere,
   useScheduleForm,
 } from './scheduleModel'
+import { reasonText, runText } from './runReason'
 
 const TONE_CLASS: Record<ReturnType<typeof runTone>, string> = {
   ok: 'border-emerald-500/40 text-[var(--success)]',
@@ -269,14 +269,13 @@ export default function SchedulesView({ onOpenSession }: { onOpenSession: (sessi
                         {selected.kind === 'command' && run.summary ? (
                           <details className="schedule-output">
                             <summary>
-                              {run.reason ? (SKIP_REASON_KEYS[run.reason] ? t(SKIP_REASON_KEYS[run.reason]) : run.reason) : t('schedules.output')}
+                              {run.reason ? reasonText(run.reason, t) : t('schedules.output')}
                             </summary>
                             <pre>{run.summary}</pre>
                           </details>
                         ) : (
-                          <span className="line-clamp-2">
-                            {run.reason ? (SKIP_REASON_KEYS[run.reason] ? t(SKIP_REASON_KEYS[run.reason]) : run.reason) : run.summary ?? ''}
-                          </span>
+                          // Dos líneas pueden dejar fuera lo que pedía el permiso: entero al pasar el ratón.
+                          <span className="line-clamp-2" title={runText(run, t)}>{runText(run, t)}</span>
                         )}
                       </span>
                       {run.session_id && (

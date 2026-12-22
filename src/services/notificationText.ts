@@ -1,6 +1,7 @@
 import { translate } from '../i18n'
 import type { Language } from '../types'
 import { APP_NAME } from '../lib/channel'
+import { clipText } from '../../electron/shared/notificationText'
 
 /**
  * Título y cuerpo de una notificación del sistema (#64), como la de ChatGPT:
@@ -34,7 +35,8 @@ export function plainExcerpt(markdown: string, max = BODY_MAX): string {
     .replace(/\|/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-  return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text
+  // Sin partir un emoji ni, si hay un espacio cerca, una palabra.
+  return clipText(text, max)
 }
 
 export function notificationText(content: NotifyContent, lang: Language, showContent: boolean): { title: string; body: string } {

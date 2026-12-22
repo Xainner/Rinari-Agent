@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { translate } from '../../i18n'
 import { turnFailure } from './turnFailure'
-import { stopText } from './TurnMeta'
+import { stopText } from './stopText'
 
 describe('a stream that ends without its final event', () => {
   it('is its own cause, worded without blaming anyone', () => {

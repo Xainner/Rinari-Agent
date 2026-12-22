@@ -137,6 +137,8 @@ export interface ApprovalTimelineItem extends TimelineItemBase {
   reason?: string
   /** Cuándo caduca, en ms (auditoría 2026-11 A7): la tarjeta cuenta hacia atrás. */
   expiresAt?: number
+  /** Caducó y el turno se quedó esperándote ahí (`approval_pause_v1`), en vez de seguir sin ese paso. */
+  paused?: boolean
 }
 
 export interface ChangeSetTimelineItem extends TimelineItemBase {

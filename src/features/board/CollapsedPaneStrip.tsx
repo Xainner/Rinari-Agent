@@ -11,7 +11,7 @@ import {
 } from '../../components/ui/dropdown-menu'
 import type { ProviderSummary } from '../../services/engine'
 import { cn } from '../../lib/utils'
-import { STATUS_LABEL_KEY, paneFace } from './PaneHeader'
+import { paneFace, paneStatusKey } from './PaneHeader'
 import type { PaneSession } from './usePaneSession'
 import { TitleSwap } from '../../components/TitleSwap'
 import { RinariAvatar } from '../rinari/RinariAvatar'
@@ -85,7 +85,7 @@ function CollapsedPaneStrip({ paneId, session, focused, providers, variant = 'st
   const { record, project, projectRoot, activeModel, status, approvals, pendingQuestions, gitStatus } = session
   const title = record?.title || t('sidebar.newChat')
   const projectName = project?.name ?? projectRoot ?? null
-  const statusLabel = t(STATUS_LABEL_KEY[status.kind])
+  const statusLabel = t(paneStatusKey(status))
   const interventions = approvals.length + pendingQuestions
   const providerAlias = activeModel?.provider ?? null
   const providerRecord = providers.find((provider) => provider.id === activeModel?.provider_id) ?? providers.find((provider) => provider.alias === providerAlias)

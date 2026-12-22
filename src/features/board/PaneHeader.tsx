@@ -22,11 +22,12 @@ import {
 import { projectDisplayName } from '../projects/workspaceModel'
 import { cn } from '../../lib/utils'
 import type { PaneSession } from './usePaneSession'
-import type { PaneStatusKind } from '../engine/sessionSelectors'
+import type { PaneStatus, PaneStatusKind } from '../engine/sessionSelectors'
 import type { I18nKey } from '../../i18n/es'
 import { RinariAvatar, type RinariState } from '../rinari/RinariAvatar'
 import { rinariStateForTurn } from '../rinari/turnState'
 import { activityState, turnIsActive } from '../activity/activityPresentation'
+import { isPaused, stopText } from '../activity/stopText'
 import type { TurnTimeline } from '../activity/types'
 import { TitleSwap } from '../../components/TitleSwap'
 import { pendingLabel } from './paneDigest'
@@ -74,6 +75,11 @@ export const STATUS_LABEL_KEY = {
   unavailable: 'board.status.unavailable',
 } satisfies Record<PaneStatusKind, I18nKey>
 
+/** El estado de un panel en palabras; parado en un permiso que nadie contestó es «En pausa» (A7). */
+export function paneStatusKey(status: Pick<PaneStatus, 'kind' | 'stopReason'>): I18nKey {
+  return status.kind === 'stopped' && isPaused(status.stopReason) ? 'board.status.paused' : STATUS_LABEL_KEY[status.kind]
+}
+
 export interface PaneHeaderProps {
   session: PaneSession
   focused: boolean
@@ -112,7 +118,7 @@ function PaneHeader({
 }: PaneHeaderProps) {
   const { t } = useI18n()
   const { record, project, projectRoot, gitError, busy, approvals, pendingQuestions, status } = session
-  const statusLabel = t(STATUS_LABEL_KEY[status.kind])
+  const statusLabel = t(paneStatusKey(status))
   const face = useMemo(() => paneFace(status.kind, session.timelines), [status.kind, session.timelines])
   const title = record?.title || t('sidebar.newChat')
   const projectName = project?.name ?? projectRoot
@@ -141,7 +147,7 @@ function PaneHeader({
           data-testid="pane-status"
           data-kind={status.kind}
           className="pane-header-status"
-          title={status.error ?? (status.stopReason?.message || statusLabel)}
+          title={status.error ?? (status.stopReason ? stopText(status.stopReason, t) : statusLabel)}
         >
           {statusLabel}
         </span>

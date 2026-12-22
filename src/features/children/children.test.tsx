@@ -82,6 +82,15 @@ it('shows a working child, then its report with the owner\'s merge decision', as
   expect(screen.queryByRole('button', { name: /Integrar rama/ })).toBeNull()
 })
 
+it('a child that paused on a permission waits for you: no shimmer, no decision yet', async () => {
+  vi.mocked(engineApi.sessionChildrenList).mockResolvedValue({ session_id: 'ses_mother', children: [child({ state: 'waiting', report: { summary: 'Paused: nobody answered', text: 'Paused: nobody answered' } })] })
+  dock()
+  const state = await screen.findByText('En pausa, te espera')
+  expect(state.className).not.toContain('activity-text-shimmer')
+  expect(screen.queryByRole('button', { name: /Integrar rama/ })).toBeNull()
+  expect(screen.queryByText('Paused: nobody answered')).toBeNull()
+})
+
 it('a finished child reads like a session: no check, no «Misma carpeta»', async () => {
   vi.mocked(engineApi.sessionChildrenList).mockResolvedValue({ session_id: 'ses_mother', children: [] })
   const { container } = dock()

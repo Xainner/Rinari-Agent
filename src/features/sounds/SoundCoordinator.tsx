@@ -8,6 +8,7 @@ import { requestSound } from '../../services/notificationSounds'
 import { useBoardStore } from '../../stores/board'
 import { useSoundPrefs } from '../../stores/soundPrefs'
 import { useUIStore } from '../../stores/ui'
+import { isPaused } from '../activity/stopText'
 import type { TimelineStatus, TurnTimeline } from '../activity/types'
 
 const ACTIVE: ReadonlySet<TimelineStatus> = new Set(['running', 'approval', 'cancelling'])
@@ -70,6 +71,7 @@ export default function SoundCoordinator({ activeSession }: { activeSession: str
           live.delete(timeline.turnId)
           if (!quiet(timeline.sessionId) && !isDirectUse(timeline.origin) && scheduledAllows(timeline, timeline.status !== 'completed')) {
             if (timeline.status === 'completed') requestSound('success')
+            else if (timeline.status === 'stopped' && isPaused(timeline.stopReason)) requestSound('attention')
             else if (timeline.status === 'failed' || timeline.status === 'stopped') requestSound('error')
             // `cancelled` lo pidió el usuario: silencio.
           }

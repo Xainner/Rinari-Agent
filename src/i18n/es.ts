@@ -2915,7 +2915,7 @@ export const es = {
   'schedules.status.cancelled': 'Cancelada',
   'schedules.status.blocked': 'Bloqueada',
   'schedules.status.skipped': 'Omitida',
-  'schedules.reason.missed': 'La app estaba cerrada a esa hora.',
+  'schedules.reason.missed': 'Rinari no estaba en marcha a su hora.',
   'schedules.reason.previous_run_active': 'La ejecución anterior seguía en curso.',
   'schedules.reason.engine_restarted': 'Rinari se reinició durante la ejecución.',
   'schedules.reason.conversation_deleted': 'La conversación de esta tarea ya no existe: la tarea quedó en pausa.',

@@ -2899,7 +2899,7 @@ export const en: Record<I18nKey, string> = {
   'schedules.status.cancelled': 'Cancelled',
   'schedules.status.blocked': 'Blocked',
   'schedules.status.skipped': 'Skipped',
-  'schedules.reason.missed': 'The app was closed at that time.',
+  'schedules.reason.missed': 'Rinari was not running when it was due.',
   'schedules.reason.previous_run_active': 'The previous run was still going.',
   'schedules.reason.engine_restarted': 'Rinari restarted during the run.',
   'schedules.reason.conversation_deleted': "This task's conversation no longer exists: the task was paused.",

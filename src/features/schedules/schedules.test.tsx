@@ -134,7 +134,7 @@ it('lists tasks with their history and opens the conversation of a run', async (
   expect(await screen.findByRole('heading', { name: 'Resumen diario' })).toBeTruthy()
   expect(screen.getAllByText('Cada día a las 08:30').length).toBeGreaterThan(0)
   expect(await screen.findByText('Todo en orden.')).toBeTruthy()
-  expect(screen.getByText('La app estaba cerrada a esa hora.')).toBeTruthy()
+  expect(screen.getByText('Rinari no estaba en marcha a su hora.')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: /Abrir conversación/ }))
   expect(onOpenSession).toHaveBeenCalledWith('ses_run', 'local')
   fireEvent.click(screen.getByRole('button', { name: /Probar ahora/ }))

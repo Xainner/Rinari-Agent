@@ -37,6 +37,25 @@ it('groups what the app announced by module and counts it in the bell', async ()
   await waitFor(() => expect(useNotificationCenter.getState().items.every((item) => item.read)).toBe(true))
 })
 
+it('offers «mark all» for what only the Engine has unread, not for an environment that is offline', async () => {
+  const { useSessionReads } = await import('../../stores/sessionReads')
+  const { useEnvironments } = await import('../../stores/environments')
+  const local = (state: string) => useEnvironments.setState({
+    environments: [{ engine: 'local', name: null, machineName: null, kind: 'local', state, environmentId: null, capabilities: {} } as never],
+  })
+  local('ready')
+  useSessionReads.getState().apply([{ session_id: 'ses_far', read_seq: 0, result_seq: 4 }])
+  center()
+  const trigger = screen.getByTestId('notification-center-trigger')
+  await userEvent.click(trigger)
+  expect(screen.getByRole('button', { name: 'Marcar todo como leído' })).toBeTruthy()
+  await userEvent.keyboard('{Escape}')
+  local('stopped')
+  await userEvent.click(trigger)
+  expect(screen.queryByRole('button', { name: 'Marcar todo como leído' })).toBeNull()
+  useSessionReads.getState().reset()
+})
+
 it('removes one notification without opening it', async () => {
   useNotificationCenter.getState().push({ module: 'schedules', title: 'Backup: Falló' })
   const onOpenTarget = center()

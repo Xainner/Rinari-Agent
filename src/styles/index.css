@@ -1515,6 +1515,9 @@ html[data-motion='reduced'] .sidebar-signal[data-signal="needs_you"] { animation
 .pane-strip[data-motion='collapse'] { overflow: hidden; animation: pane-fold 0.3s var(--ease-out) both; }
 .pane-strip[data-motion='collapse'] > * { animation: pane-content-in 0.26s 0.14s var(--ease-out) both; }
 .is-fit-to-view .session-pane[data-motion='expand'] { animation-name: pane-unfold-fit; }
+/* The pane you were taken to: its edge lights up and goes out. Without motion it is just lit until it ends. */
+.session-pane[data-pointed]::after { content: ''; position: absolute; inset: 0; z-index: 6; pointer-events: none; box-shadow: inset 0 0 0 2px var(--violet-300); animation: pane-pointed 1.6s var(--ease-in-out); }
+@keyframes pane-pointed { 0%, 55% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes pane-unfold-fit { from { flex-grow: 0; min-width: var(--unfold-from, 48px); } }
 @keyframes pane-unfold { from { width: var(--unfold-from, 48px); } }
 @keyframes pane-fold { from { width: var(--fold-from, 48px); } }

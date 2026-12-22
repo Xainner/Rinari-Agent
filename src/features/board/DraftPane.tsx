@@ -11,6 +11,7 @@ import type { AttachmentRef } from '../../types'
 import type { ModelSummary } from '../../services/engine'
 import { cn } from '../../lib/utils'
 import { movePaneDraft } from '../projects/draftProject'
+import { panesOnFolderOf } from './sharedFolder'
 import { toast } from 'sonner'
 
 const EMPTY_SEARCH = Promise.resolve({ root: '', files: [] })
@@ -24,12 +25,14 @@ const EMPTY_SEARCH = Promise.resolve({ root: '', files: [] })
 export default function DraftPane({
   pane,
   focused,
+  pointed,
   onFocus,
   onRemove,
   onOpenProviders,
 }: {
   pane: BoardPane & { draft: PaneDraft }
   focused: boolean
+  pointed?: boolean
   onFocus: (paneId: string) => void
   onRemove: (paneId: string) => void
   onOpenProviders: () => void
@@ -81,14 +84,7 @@ export default function DraftPane({
     const chosen = data.projects.find((item) => item.id === projectId)
     if (!chosen) return
     const others = useBoardStore.getState().panes.filter((other) => other.paneId !== pane.paneId)
-    const shared = [
-      ...others
-        .map((other) => data.sessionsById[other.sessionId])
-        .filter((session): session is NonNullable<typeof session> => Boolean(session))
-        .filter((session) => session.project_id === chosen.id || (session.project_root !== null && (session.project_root === chosen.root || session.project_root === chosen.canonical_root)))
-        .map((session) => session.title || session.id),
-      ...others.filter((other) => other.draft?.projectId === chosen.id).map(() => t('sidebar.newChat')),
-    ]
+    const shared = panesOnFolderOf(chosen, others, data.sessionsById, t('sidebar.newChat'))
     if (shared.length > 0) {
       toast.warning(t('board.sameProject.title'), { description: t('board.sameProject.body', { project: chosen.name || chosen.root, panes: shared.join(', ') }) })
     }
@@ -111,6 +107,7 @@ export default function DraftPane({
       data-pane-id={pane.paneId}
       data-draft
       data-focused={focused || undefined}
+      data-pointed={pointed || undefined}
       className={cn('session-pane', focused && 'is-focused')}
       style={{ width: pane.width }}
       onPointerDownCapture={focus}

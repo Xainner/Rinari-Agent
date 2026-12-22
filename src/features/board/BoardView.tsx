@@ -22,6 +22,7 @@ import BoardEmptyState from './BoardEmptyState'
 import BoardToolbar from './BoardToolbar'
 import SessionPane from './SessionPane'
 import { COLUMN_WIDTH } from './CollapsedPaneStrip'
+import { openDraftOnBoard, openOnBoard } from './boardCommands'
 import { useBoardNavigation } from './useBoardNavigation'
 import { SESSION_DRAG_TYPE, dropIndex, isSessionDrag } from './boardDrag'
 import { useBoardAttentionStore } from '../../stores/boardAttention'
@@ -33,6 +34,10 @@ export interface BoardActions {
 
 /** Ancho mínimo de un panel desplegado con «Ajustar a la vista» (CSS `.is-fit-to-view`). */
 const FIT_MIN_PANE_WIDTH = 320
+/** After the unfolding of a pane (CSS `pane-unfold`, 0.34 s). */
+const UNFOLDED_MS = 380
+/** Just under the light on the edge of a pane you were taken to (CSS `pane-pointed`, 1.6 s). */
+const POINTED_MS = 1500
 /**
  * Plegado, un panel es una columna con su estado (~200 px) si caben todas
  * junto a los desplegados; si no, todos caen a la tira de 48 px (plan-boards
@@ -86,8 +91,7 @@ export default function BoardView({ actionsRef }: { actionsRef?: MutableRefObjec
   const panes = useProfilePanes()
   const fitToView = useBoardStore((state) => state.fitToView)
   const focusedPaneId = useBoardStore((state) => state.focusedPaneId)
-  const softLimit = useBoardStore((state) => state.softLimit)
-  const addPane = useBoardStore((state) => state.addPane)
+  const pointed = useBoardStore((state) => state.pointedPane)
   const removePane = useBoardStore((state) => state.removePane)
   const focusPane = useBoardStore((state) => state.focusPane)
   const reconcile = useBoardStore((state) => state.reconcileResolvedSessions)
@@ -144,21 +148,9 @@ export default function BoardView({ actionsRef }: { actionsRef?: MutableRefObjec
   }, [fitToView, panes])
 
   // -- alta ----------------------------------------------------------------
-  const warnSoftLimit = useCallback(() => {
-    if (softLimit > 0 && panes.length >= softLimit) {
-      toast.warning(t('board.softLimit', { n: softLimit }), { id: 'board-soft-limit' })
-    }
-  }, [panes.length, softLimit, t])
-
   const addSession = useCallback((sessionId: string) => {
-    warnSoftLimit()
-    addPane(sessionId, { focus: true })
-  }, [addPane, warnSoftLimit])
-  const addDraftPane = useBoardStore((state) => state.addDraftPane)
-  const addDraft = useCallback((projectId: string | null) => {
-    warnSoftLimit()
-    addDraftPane(projectId, { focus: true })
-  }, [addDraftPane, warnSoftLimit])
+    if (!openOnBoard(sessionId)) toast.info(t('board.addPane.alreadyThere'), { id: 'board-already-there' })
+  }, [t])
 
   // -- soltar una conversación de la barra lateral (B.4.2) -------------------
   const [drop, setDrop] = useState<{ index: number; x: number } | null>(null)
@@ -201,12 +193,9 @@ export default function BoardView({ actionsRef }: { actionsRef?: MutableRefObjec
       const pane = all[existing]
       // Quitarlo de su sitio corre una posición lo que estaba detrás.
       useBoardStore.getState().movePane(pane.paneId, target > existing ? target - 1 : target)
-      focusPane(pane.paneId)
-      return
     }
-    warnSoftLimit()
-    addPane(sessionId, { focus: true, atIndex: target })
-  }, [addPane, dropAt, focusPane, panes, warnSoftLimit])
+    openOnBoard(sessionId, { atIndex: target })
+  }, [dropAt, panes])
 
   const openAddDialog = useCallback(() => setDialogOpen(true), [])
   const removeFocused = useCallback(() => {
@@ -262,11 +251,20 @@ export default function BoardView({ actionsRef }: { actionsRef?: MutableRefObjec
   useEffect(() => {
     if (!focusedPaneId || !canvasRef.current) return
     const element = [...canvasRef.current.querySelectorAll<HTMLElement>('[data-pane-id]')].find((node) => node.dataset.paneId === focusedPaneId)
+    if (typeof element?.scrollIntoView !== 'function') return
     const reduced = useUIStore.getState().reduceMotion || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    if (typeof element?.scrollIntoView === 'function') {
-      element.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: reduced ? 'auto' : 'smooth' })
-    }
-  }, [focusedPaneId])
+    const bring = () => element.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: reduced ? 'auto' : 'smooth' })
+    bring()
+    if (element.dataset.motion !== 'expand') return
+    // One that is unfolding is still narrow: once open, all of it comes into view.
+    const timer = window.setTimeout(bring, UNFOLDED_MS)
+    return () => window.clearTimeout(timer)
+  }, [focusedPaneId, pointed])
+  useEffect(() => {
+    if (!pointed) return
+    const timer = window.setTimeout(() => useBoardStore.setState({ pointedPane: null }), POINTED_MS)
+    return () => window.clearTimeout(timer)
+  }, [pointed])
 
   // -- raíces compartidas ---------------------------------------------------
   const sharedRoots = useMemo(() => {
@@ -312,6 +310,7 @@ export default function BoardView({ actionsRef }: { actionsRef?: MutableRefObjec
                     <SessionPane
                       pane={pane}
                       focused={pane.paneId === focusedPaneId}
+                      pointed={pane.paneId === pointed?.paneId}
                       sharedRoot={root !== null && sharedRoots.has(root)}
                       canMoveLeft={index > 0}
                       canMoveRight={index < panes.length - 1}
@@ -329,7 +328,7 @@ export default function BoardView({ actionsRef }: { actionsRef?: MutableRefObjec
           </>
         )}
       </div>
-      <AddPaneDialog open={dialogOpen} onOpenChange={setDialogOpen} onAdded={addSession} onAddDraft={addDraft} />
+      <AddPaneDialog open={dialogOpen} onOpenChange={setDialogOpen} onAdded={addSession} onAddDraft={openDraftOnBoard} />
     </div>
   )
 }

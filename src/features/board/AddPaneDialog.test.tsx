@@ -123,14 +123,27 @@ it('does not reveal an existing folder when duplicate creation is cancelled', as
   expect(useProjectExpansionStore.getState().query).toBe('hidden')
 })
 
-it('lists existing sessions not on the board and adds them without creating anything', async () => {
+it('lists the existing conversations, says which are on the board and creates nothing', async () => {
   useBoardStore.getState().addPane('ses_a')
   const onAdded = vi.fn()
   const engine = engineFixture({ projects, sessions })
   render(<BoardHarness engine={engine}><AddPaneDialog open onOpenChange={vi.fn()} onAdded={onAdded} onAddDraft={vi.fn()} /></BoardHarness>)
   const user = userEvent.setup()
-  expect(screen.queryByRole('button', { name: /Backend chat/ })).toBeNull()
+  expect(screen.getByRole('button', { name: /Backend chat/ }).textContent).toContain('En el board')
+  expect(screen.getByRole('button', { name: /Libre/ }).textContent).not.toContain('En el board')
   await user.click(screen.getByRole('button', { name: /Libre/ }))
+  await user.click(screen.getByRole('button', { name: /Backend chat/ }))
   expect(engine.createSession).not.toHaveBeenCalled()
-  expect(onAdded).toHaveBeenCalledWith('ses_free')
+  // Whoever opened the dialog adds the pane, or goes to the one there is.
+  expect(onAdded.mock.calls).toEqual([['ses_free'], ['ses_a']])
+})
+
+it('a conversation that works in its own copy of the project is not on the same folder', async () => {
+  useBoardStore.getState().addPane('ses_copy')
+  const onAddDraft = vi.fn()
+  const engine = engineFixture({ projects, sessions: [sessionFixture('ses_copy', 'En su copia', 'proj_a', { work_root: '/copies/proj_a-1' })] })
+  render(<BoardHarness engine={engine}><AddPaneDialog open onOpenChange={vi.fn()} onAdded={vi.fn()} onAddDraft={onAddDraft} /></BoardHarness>)
+  await userEvent.click(screen.getByRole('button', { name: /Backend API/ }))
+  expect(screen.queryByRole('alertdialog')).toBeNull()
+  expect(onAddDraft).toHaveBeenCalledWith('proj_a')
 })

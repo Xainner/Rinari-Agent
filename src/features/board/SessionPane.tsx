@@ -22,6 +22,8 @@ import { useRinariMention } from '../presence/useRinariMention'
 export interface SessionPaneProps {
   pane: BoardPane
   focused: boolean
+  /** Someone was just taken to it: its edge lights up for a moment. */
+  pointed?: boolean
   sharedRoot: boolean
   canMoveLeft: boolean
   canMoveRight: boolean
@@ -42,7 +44,7 @@ export interface SessionPaneProps {
 function SessionPane(props: SessionPaneProps) {
   // Un borrador no tiene sesión: ninguno de los hooks de sesión debe correr.
   if (isDraftPane(props.pane)) {
-    return <DraftPane pane={props.pane} focused={props.focused} onFocus={props.onFocus} onRemove={props.onRemove} onOpenProviders={props.onOpenProviders} />
+    return <DraftPane pane={props.pane} focused={props.focused} pointed={props.pointed} onFocus={props.onFocus} onRemove={props.onRemove} onOpenProviders={props.onOpenProviders} />
   }
   return <LiveSessionPane {...props} />
 }
@@ -50,6 +52,7 @@ function SessionPane(props: SessionPaneProps) {
 function LiveSessionPane({
   pane,
   focused,
+  pointed,
   sharedRoot,
   canMoveLeft,
   canMoveRight,
@@ -140,6 +143,7 @@ function LiveSessionPane({
       aria-label={title}
       data-pane-id={pane.paneId}
       data-focused={focused || undefined}
+      data-pointed={pointed || undefined}
       data-status={session.status.kind}
       data-unread={session.status.unreadResultCount > 0 || undefined}
       className={cn('session-pane', focused && 'is-focused')}

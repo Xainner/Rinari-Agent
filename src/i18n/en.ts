@@ -2522,6 +2522,7 @@ export const en: Record<I18nKey, string> = {
   'board.addPane.openFolderHint': 'Creates a project with that folder in the "New project" window; if it already belongs to one, opens it.',
   'board.addPane.existing': 'Existing conversations',
   'board.addPane.noMatches': 'No matches.',
+  'board.addPane.alreadyThere': 'That conversation is already on the board: this is its pane.',
   'board.sameProject.title': 'Project already on the board',
   'board.sameProject.body': '“{project}” is already open in: {panes}. Two agents on the same folder can overwrite each other; this warning does not isolate writes.',
   'board.sameProject.cancel': 'Cancel',

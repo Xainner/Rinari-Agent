@@ -173,6 +173,8 @@ interface BoardState extends PersistedBoard {
   paneErrors: Record<string, string>
   /** Última vez que no se pudo persistir (cuota/storage). */
   persistError: string | null
+  /** The pane someone was just taken to, for the board to bring it into view and point at it (efímero). */
+  pointedPane: { paneId: string } | null
   addPane: (sessionId: string, options?: { focus?: boolean; afterPaneId?: string; atIndex?: number }) => BoardPane
   /**
    * Panel de una conversación nueva que aún no existe (se crea al enviar). The
@@ -196,6 +198,8 @@ interface BoardState extends PersistedBoard {
    * plan-boards B.4.1). En modo foco no cambia nada: ahí enfocar es desplegar.
    */
   selectPane: (paneId: string) => void
+  /** Takes you to a pane that was already there: opened, focused and pointed at, also if it had the focus. */
+  showPane: (paneId: string) => void
   setPaneWidth: (paneId: string, width: number) => void
   setFitToView: (enabled: boolean) => void
   setSoftLimit: (limit: number) => void
@@ -575,6 +579,7 @@ export const useBoardStore = create<BoardState>((set, get) => {
   ...loadBoard(),
   paneErrors: {},
   persistError: null,
+  pointedPane: null,
 
   addPane: (sessionId, options = {}) => {
     const existing = get().panes.find((pane) => pane.sessionId === sessionId)
@@ -681,6 +686,11 @@ export const useBoardStore = create<BoardState>((set, get) => {
     if (state.focusMode || state.focusedPaneId === paneId || !state.panes.some((item) => item.paneId === paneId && onScreen(item))) return state
     return { focusedPaneId: paneId }
   }),
+
+  showPane: (paneId) => {
+    get().focusPane(paneId)
+    if (get().focusedPaneId === paneId) set({ pointedPane: { paneId } })
+  },
 
   setFitToView: (enabled) => set({ fitToView: enabled }),
   setPaneWidth: (paneId, width) => set((state) => state.fitToView ? state : ({
@@ -835,7 +845,7 @@ export const useBoardStore = create<BoardState>((set, get) => {
     return same ? state : { ...board, ...next }
   }),
 
-  hydrate: (layout) => set({ ...normalizeBoard(layout), paneErrors: {} }),
+  hydrate: (layout) => set({ ...normalizeBoard(layout), paneErrors: {}, pointedPane: null }),
   }
 })
 

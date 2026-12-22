@@ -39,6 +39,7 @@ import {
   expandAllPanes,
   expandPaneShortcut,
   markAllBoardResultsRead,
+  openOnBoard,
   requestTurnReveal,
   toggleFocusMode,
 } from './features/board/boardCommands'
@@ -480,8 +481,6 @@ function App() {
   // target and the count on the switch only follow the panes that can be seen.
   const boardPanes = useProfilePanes({ sessionsById: session.sessionsById, projects: session.projects })
   const boardFocusedPaneId = useBoardStore((s) => s.focusedPaneId)
-  const boardAddPane = useBoardStore((s) => s.addPane)
-  const boardFocusPane = useBoardStore((s) => s.focusPane)
   const boardSessionIds = useMemo(() => new Set(boardPanes.map((pane) => pane.sessionId)), [boardPanes])
   const boardCounts = useBoardCounts(boardPanes)
   /**
@@ -563,9 +562,7 @@ function App() {
   const schedulesEnabled = session.status?.capabilities.scheduled_tasks_v1 === true
   const chooseSession = (id: string) => {
     if (view === 'board') {
-      const existing = useBoardStore.getState().paneForSession(id)
-      if (existing) boardFocusPane(existing.paneId)
-      else boardAddPane(id, { focus: true })
+      openOnBoard(id)
       return
     }
     void session.selectSession(id)
@@ -878,9 +875,7 @@ function App() {
   })
 
   const openInBoard = (id: string) => {
-    const existing = useBoardStore.getState().paneForSession(id)
-    if (existing) boardFocusPane(existing.paneId)
-    else boardAddPane(id, { focus: true })
+    openOnBoard(id)
     goBoard()
   }
 

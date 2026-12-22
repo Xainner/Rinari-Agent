@@ -1,9 +1,14 @@
+import { toast } from 'sonner'
+import { translate } from '../../i18n'
+import { commandMessage } from '../../services/engine'
 import { useBoardStore, type CollapsibleStatus } from '../../stores/board'
 import { unreadTurnIds, useBoardAttentionStore } from '../../stores/boardAttention'
 import { useBoardStatusStore } from '../../stores/boardStatus'
+import { useUIStore } from '../../stores/ui'
 import { useProfileStore } from '../profiles/profileStore'
+import { switchToProfileOf } from '../profiles/useProfileWorkspace'
 import { readAllUnread } from '../notifications/readMarks'
-import { focusedPane, visiblePanes } from './profilePanes'
+import { focusedPane, paneProfile, visiblePanes } from './profilePanes'
 
 /**
  * Comandos del board con destino estable (los stores). Toolbar, menú, paleta y
@@ -12,6 +17,39 @@ import { focusedPane, visiblePanes } from './profilePanes'
  * panes on screen (`visiblePanes`): another profile's keep their place, their
  * unread results and their focus.
  */
+
+/** Once there are more panes than the owner asked to be told about. */
+function warnPaneCount(): void {
+  const { softLimit } = useBoardStore.getState()
+  const n = visiblePanes().length
+  if (softLimit > 0 && n > softLimit) toast.warning(translate(useUIStore.getState().lang, 'board.softLimit', { n }), { id: 'board-soft-limit' })
+}
+
+/**
+ * A conversation goes to Boards, from wherever it is asked (the dialog, the
+ * sidebar, a drop): it gets a pane, or you are taken to the one it already has
+ * (`false`). One of another profile brings its board on screen first.
+ */
+export function openOnBoard(sessionId: string, options: { atIndex?: number } = {}): boolean {
+  const board = useBoardStore.getState()
+  const there = board.paneForSession(sessionId)
+  const pane = there ?? board.addPane(sessionId, { focus: true, ...options })
+  if (!visiblePanes().some((item) => item.paneId === pane.paneId)) {
+    void switchToProfileOf(paneProfile(pane))
+      .then(() => useBoardStore.getState().showPane(pane.paneId))
+      .catch((error) => toast.error(commandMessage(error)))
+  } else if (there) board.showPane(pane.paneId)
+  else warnPaneCount()
+  return !there
+}
+
+/** A new conversation in Boards: its draft pane, or the empty one that already waits for the same place. */
+export function openDraftOnBoard(projectId: string | null): void {
+  const before = useBoardStore.getState().panes
+  const pane = useBoardStore.getState().addDraftPane(projectId, { focus: true })
+  if (before.some((item) => item.paneId === pane.paneId)) useBoardStore.getState().showPane(pane.paneId)
+  else warnPaneCount()
+}
 
 export function collapseFocusedPane(): boolean {
   const pane = focusedPane()

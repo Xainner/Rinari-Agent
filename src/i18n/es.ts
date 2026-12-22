@@ -2538,6 +2538,7 @@ export const es = {
   'board.addPane.openFolderHint': 'Crea un proyecto con esa carpeta en la ventana «Nuevo proyecto»; si ya es de un proyecto, lo abre.',
   'board.addPane.existing': 'Conversaciones existentes',
   'board.addPane.noMatches': 'Sin coincidencias.',
+  'board.addPane.alreadyThere': 'Esa conversación ya está en el board: este es su panel.',
   'board.sameProject.title': 'Proyecto ya presente en el board',
   'board.sameProject.body': '«{project}» ya está abierto en: {panes}. Dos agentes sobre la misma carpeta pueden pisarse; el aviso no aísla las escrituras.',
   'board.sameProject.cancel': 'Cancelar',

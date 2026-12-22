@@ -119,6 +119,45 @@ describe('narrative activity timeline', () => {
     })
   })
 
+  it('a request keeps its whole card, from its event and from the list of a window that connects later', () => {
+    const card = {
+      turn_id: 't1', session_id: 's1', approval_id: 'p1', capability: 'shell.exec', target: 'git push', risk: 'high', description: 'shell.exec: git push',
+      choices: ['deny', 'allow_once', 'allow_session', 'allow_project'], rule_id: 'git_remote_mutation', reusable: true, grant_scope: 'project', grant_target: 'C:/repo', binding_mode: 'exact',
+    }
+    const asked = { type: 'approval', approvalId: 'p1', status: 'pending', target: 'git push', risk: 'high', choices: card.choices, ruleId: 'git_remote_mutation', reusable: true, grantScope: 'project', grantTarget: 'C:/repo', exact: true }
+    const live = turnTimelineReducer(createInitialTimelineState(), event('approval.requested', { ...card, activity_seq: 1 }))
+    expect(live.approvals[0].card).toMatchObject(asked)
+    expect(live.timelines.t1.items[0]).toMatchObject(asked)
+    const later = turnTimelineReducer(createInitialTimelineState(), { type: 'approvals/restored', approvals: [card] })
+    expect(later.approvals[0]).toMatchObject({ approval_id: 'p1', session_id: 's1', turn_id: 't1', status: 'pending', card: asked })
+  })
+
+  it('an answer on its way shows in the list and inside a subagent, and only touches its turn', () => {
+    let state = turnTimelineReducer(createInitialTimelineState(), event('approval.requested', { turn_id: 't1', session_id: 's1', approval_id: 'p1', activity_seq: 1, capability: 'shell.exec' }))
+    state = turnTimelineReducer(state, event('approval.requested', { turn_id: 't2', session_id: 's2', approval_id: 'p2', activity_seq: 1, capability: 'shell.exec' }))
+    const [asked] = state.timelines.t1.items
+    state = { ...state, timelines: { ...state.timelines, t1: { ...state.timelines.t1, items: [{ id: 'agent:a', type: 'agent', activitySeq: 1, occurredAt: 1, items: [asked] } as unknown as typeof asked] } } }
+    const inside = (from: typeof state) => (from.timelines.t1.items[0] as unknown as { items: Array<{ status: string }> }).items[0].status
+
+    const sending = turnTimelineReducer(state, { type: 'approval/resolving', approvalId: 'p1' })
+    expect(inside(sending)).toBe('resolving')
+    expect(sending.approvals.map((item) => item.status)).toEqual(['resolving', 'pending'])
+    expect(sending.timelines.t2).toBe(state.timelines.t2)
+    // It did not get through: it can be answered again.
+    const refused = turnTimelineReducer(sending, { type: 'approval/pending', approvalId: 'p1' })
+    expect(inside(refused)).toBe('pending')
+    expect(refused.approvals.map((item) => item.status)).toEqual(['pending', 'pending'])
+  })
+
+  it('a request settled in another window does not open again when the answer from here fails', () => {
+    let state = turnTimelineReducer(createInitialTimelineState(), event('approval.requested', { turn_id: 't1', session_id: 's1', approval_id: 'p1', activity_seq: 1, capability: 'shell.exec' }))
+    state = turnTimelineReducer(state, { type: 'approval/resolving', approvalId: 'p1' })
+    state = turnTimelineReducer(state, event('approval.resolved', { turn_id: 't1', session_id: 's1', approval_id: 'p1', activity_seq: 2, decision: 'deny' }))
+    state = turnTimelineReducer(state, { type: 'approval/pending', approvalId: 'p1' })
+    expect(state.timelines.t1.items[0]).toMatchObject({ status: 'denied' })
+    expect(state.approvals).toEqual([])
+  })
+
   it('keeps a connector tool approval scoped to the tool (mcp_tool_permissions_v1)', () => {
     const state = turnTimelineReducer(createInitialTimelineState(), event('approval.requested', {
       turn_id: 't1', session_id: 's1', approval_id: 'p1', activity_seq: 1,

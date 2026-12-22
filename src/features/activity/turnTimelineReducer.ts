@@ -99,6 +99,69 @@ function expiryOf(value: unknown): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined
 }
 
+function approvalFields(
+  payload: Record<string, unknown>,
+  status: ApprovalTimelineItem['status'],
+  prior?: ApprovalTimelineItem,
+): Omit<ApprovalTimelineItem, 'id' | 'activitySeq' | 'occurredAt'> {
+  return {
+    type: 'approval',
+    approvalId: text(payload.approval_id),
+    status,
+    capability: text(payload.capability) || text(payload.tool) || prior?.capability || '',
+    target: text(payload.target) || prior?.target,
+    risk: text(payload.risk) || prior?.risk || 'medium',
+    description: text(payload.description) || prior?.description || '',
+    decision: text(payload.decision) || prior?.decision,
+    choices: Array.isArray(payload.choices)
+      ? payload.choices.filter((choice): choice is string => typeof choice === 'string')
+      : prior?.choices,
+    ruleId: text(payload.rule_id) || prior?.ruleId,
+    reusable: typeof payload.reusable === 'boolean' ? payload.reusable : prior?.reusable,
+    grantScope: payload.grant_scope === 'project' || payload.grant_scope === 'chats' || payload.grant_scope === 'mcp_tool' ? payload.grant_scope : prior?.grantScope,
+    grantTarget: text(payload.grant_target) || prior?.grantTarget,
+    exact: payload.binding_mode === 'exact' || prior?.exact || undefined,
+    reason: text(payload.reason) || prior?.reason,
+    expiresAt: expiryOf(payload.expires_at) ?? prior?.expiresAt,
+    ...(payload.paused === true || prior?.paused ? { paused: true } : {}),
+  }
+}
+
+/** A request waiting for the owner, with its card: from its event, or from the Engine's list. */
+function pendingApproval(payload: Record<string, unknown>): PendingApproval {
+  const fields = approvalFields(payload, 'pending')
+  return {
+    approval_id: fields.approvalId,
+    session_id: text(payload.session_id),
+    turn_id: text(payload.turn_id),
+    capability: fields.capability,
+    target: fields.target || null,
+    risk: fields.risk,
+    description: fields.description,
+    status: 'pending',
+    ...(fields.expiresAt !== undefined ? { expires_at: fields.expiresAt } : {}),
+    card: { id: `approval:${fields.approvalId}`, activitySeq: 0, occurredAt: 0, ...fields },
+  }
+}
+
+/** The request being answered (or open again), also inside a subagent; the same list if it is not there. */
+function withApprovalStatus(items: TimelineItem[], approvalId: string, status: 'pending' | 'resolving'): TimelineItem[] {
+  let changed = false
+  const next = items.map((item): TimelineItem => {
+    // One that was settled meanwhile (in another window) does not open again.
+    if (item.type === 'approval' && item.approvalId === approvalId && item.status !== status && (item.status === 'pending' || item.status === 'resolving')) {
+      changed = true
+      return { ...item, status }
+    }
+    if (item.type !== 'agent' || !item.items) return item
+    const inner = withApprovalStatus(item.items, approvalId, status)
+    if (inner === item.items) return item
+    changed = true
+    return { ...item, items: inner }
+  })
+  return changed ? next : items
+}
+
 function defaultTimeline(turnId: string, sessionId: string, now: number): TurnTimeline {
   return {
     turnId,
@@ -550,30 +613,7 @@ function mergeEventItem(
           ? 'denied'
           : 'allowed'
         : 'pending'
-    return {
-      id,
-      type: 'approval',
-      activitySeq,
-      occurredAt,
-      approvalId: text(payload.approval_id),
-      status,
-      capability: text(payload.capability) || text(payload.tool) || prior?.capability || '',
-      target: text(payload.target) || prior?.target,
-      risk: text(payload.risk) || prior?.risk || 'medium',
-      description: text(payload.description) || prior?.description || '',
-      decision: decision || prior?.decision,
-      choices: Array.isArray(payload.choices)
-        ? payload.choices.filter((choice): choice is string => typeof choice === 'string')
-        : prior?.choices,
-      ruleId: text(payload.rule_id) || prior?.ruleId,
-      reusable: typeof payload.reusable === 'boolean' ? payload.reusable : prior?.reusable,
-      grantScope: payload.grant_scope === 'project' || payload.grant_scope === 'chats' || payload.grant_scope === 'mcp_tool' ? payload.grant_scope : prior?.grantScope,
-      grantTarget: text(payload.grant_target) || prior?.grantTarget,
-      exact: payload.binding_mode === 'exact' || prior?.exact || undefined,
-      reason: text(payload.reason) || prior?.reason,
-      expiresAt: expiryOf(payload.expires_at) ?? prior?.expiresAt,
-      ...(payload.paused === true || prior?.paused ? { paused: true } : {}),
-    }
+    return { id, activitySeq, occurredAt, ...approvalFields(payload, status, prior) }
   }
   if (event.startsWith('turn.changes.')) {
     const prior = current?.type === 'changeset' ? current : undefined
@@ -936,18 +976,14 @@ export function turnTimelineReducer(state: TurnTimelineState, action: TimelineAc
     }
   }
   if (action.type === 'approval/resolving' || action.type === 'approval/pending') {
-    const timelines = { ...state.timelines }
-    for (const [turnId, timeline] of Object.entries(timelines)) {
-      timelines[turnId] = {
-        ...timeline,
-        items: timeline.items.map((item) =>
-          item.type === 'approval' && item.approvalId === action.approvalId
-            ? { ...item, status: action.type === 'approval/resolving' ? 'resolving' : 'pending' }
-            : item,
-        ),
-      }
+    const status = action.type === 'approval/resolving' ? 'resolving' : 'pending'
+    let timelines = state.timelines
+    for (const [turnId, timeline] of Object.entries(state.timelines)) {
+      const items = withApprovalStatus(timeline.items, action.approvalId, status)
+      if (items !== timeline.items) timelines = { ...timelines, [turnId]: { ...timeline, items } }
     }
-    return { ...state, timelines }
+    const approvals = state.approvals.map((item) => (item.approval_id === action.approvalId ? { ...item, status } as const : item))
+    return { ...state, timelines, approvals }
   }
   if (action.type === 'approvals/restored') {
     const known = new Set(state.approvals.map((item) => item.approval_id))
@@ -959,17 +995,7 @@ export function turnTimelineReducer(state: TurnTimelineState, action: TimelineAc
       const sessionId = text(card.session_id)
       if (!approvalId || !sessionId || known.has(approvalId)) continue
       known.add(approvalId)
-      added.push({
-        approval_id: approvalId,
-        session_id: sessionId,
-        turn_id: text(card.turn_id),
-        capability: text(card.capability) || text(card.tool),
-        target: text(card.target) || null,
-        risk: text(card.risk) || 'medium',
-        description: text(card.description),
-        status: 'pending',
-        ...(expiryOf(card.expires_at) !== undefined ? { expires_at: expiryOf(card.expires_at) } : {}),
-      })
+      added.push(pendingApproval(card))
     }
     return added.length === 0 ? state : { ...state, approvals: [...state.approvals, ...added] }
   }
@@ -1078,17 +1104,7 @@ export function turnTimelineReducer(state: TurnTimelineState, action: TimelineAc
   const approvals: PendingApproval[] = event === 'approval.requested'
     ? [
         ...state.approvals.filter((item) => item.approval_id !== text(payload.approval_id)),
-        {
-          approval_id: text(payload.approval_id),
-          session_id: sessionId,
-          turn_id: turnId,
-          capability: text(payload.capability) || text(payload.tool),
-          target: text(payload.target) || null,
-          risk: text(payload.risk) || 'medium',
-          description: text(payload.description),
-          status: 'pending',
-          ...(expiryOf(payload.expires_at) !== undefined ? { expires_at: expiryOf(payload.expires_at) } : {}),
-        },
+        pendingApproval(payload),
       ]
     : event === 'approval.resolved' || event === 'approval.expired'
       ? state.approvals.filter((item) => item.approval_id !== text(payload.approval_id))

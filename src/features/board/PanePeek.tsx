@@ -4,6 +4,9 @@ import { ArrowRight, CircleHelp, ShieldAlert } from 'lucide-react'
 import { RinariAvatar, type RinariState } from '../rinari/RinariAvatar'
 import { useI18n } from '../../i18n'
 import { plainExcerpt } from '../../services/notificationText'
+import type { PendingApproval } from '../../types'
+import { ApprovalActions, ScheduledRunContext, approvalCard, scheduledRunOf } from '../activity/ApprovalActions'
+import { approvalCopy, approvalCovers, approvalStep } from '../activity/approvalCopy'
 import type { PaneSession } from './usePaneSession'
 import type { PaneDigest } from './paneDigest'
 
@@ -38,21 +41,35 @@ export function usePeek() {
   return { open, setOpen, enter, leave, show, hide }
 }
 
-/** Botones para lo que el panel te pide, sin desplegarlo: aprobar o denegar, o ir a responder. */
+const quickButton = (decision: string) => `pane-needs-button${decision === 'allow_once' ? ' is-primary' : ''}`
+
+/** Una solicitud sin desplegar el panel: dice y ofrece lo mismo que su tarjeta en la conversación. */
+function QuickApproval({ session, approval }: { session: PaneSession; approval: PendingApproval }) {
+  const { t } = useI18n()
+  const card = approvalCard(approval)
+  const copy = approvalCopy(card, t)
+  const covers = approvalCovers(card, t)
+  const step = approvalStep(copy)
+  return (
+    <div className="pane-needs" data-kind="approval">
+      <p className="pane-needs-text" title={step}><ShieldAlert size={12} aria-hidden="true" /><span>{step}</span></p>
+      {copy.note && <p className="pane-needs-note is-warning">{copy.note}</p>}
+      {covers && <p className="pane-needs-note">{covers}</p>}
+      <div className="pane-needs-actions">
+        <ScheduledRunContext.Provider value={scheduledRunOf(session.timelines[approval.turn_id ?? ''])}>
+          <ApprovalActions item={card} disabled={approval.status === 'resolving'} onResolve={session.resolveApproval} buttonClass={quickButton} />
+        </ScheduledRunContext.Provider>
+      </div>
+    </div>
+  )
+}
+
+/** Botones para lo que el panel te pide, sin desplegarlo: contestar una solicitud, o ir a responder. */
 export function NeedsYouActions({ session, onAnswer }: { session: PaneSession; onAnswer: () => void }) {
   const { t } = useI18n()
-  const approval = session.approvals.find((item) => item.status !== 'resolving')
-  if (approval) {
-    return (
-      <div className="pane-needs" data-kind="approval">
-        <p className="pane-needs-text"><ShieldAlert size={12} aria-hidden="true" /><span>{approval.description || approval.target || approval.capability}</span></p>
-        <div className="pane-needs-actions">
-          <button type="button" className="pane-needs-button is-primary" onClick={() => session.resolveApproval(approval.approval_id, 'allow_once')}>{t('approval.choice.once')}</button>
-          <button type="button" className="pane-needs-button" onClick={() => session.resolveApproval(approval.approval_id, 'deny')}>{t('approval.choice.deny')}</button>
-        </div>
-      </div>
-    )
-  }
+  // The one being answered stays until it is settled: the next one does not take its place under the click.
+  const approval = session.approvals[0]
+  if (approval) return <QuickApproval key={approval.approval_id} session={session} approval={approval} />
   if (session.pendingQuestions > 0) {
     return (
       <div className="pane-needs" data-kind="question">

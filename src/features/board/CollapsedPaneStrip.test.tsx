@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { installMockPlatform } from '../../test/mockPlatform'
 installMockPlatform()
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { I18nProvider } from '../../i18n'
 import { useChecklistStore } from '../checklist/checklistStore'
 import type { TurnTimeline } from '../activity/types'
+import TurnTimelineView from '../activity/TurnTimelineView'
+import { createInitialTimelineState, turnTimelineReducer } from '../activity/turnTimelineReducer'
 import type { PaneSession } from './usePaneSession'
 import type { BoardPane } from '../../stores/board'
 import CollapsedPaneStrip, { COLUMN_WIDTH } from './CollapsedPaneStrip'
@@ -87,6 +89,66 @@ describe('collapsed pane as a column (plan-boards B.2)', () => {
     expect(screen.getByText('Correr npm test')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Permitir una vez' }))
     expect(resolve).toHaveBeenCalledWith('apr_1', 'allow_once')
+  })
+
+  const ask = (id: string, card: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => {
+    const events: Array<Record<string, unknown>> = [
+      { event: 'turn.started', payload: { session_id: 'ses_a', turn_id: 't2', message: 'Migra', ...extra } },
+      { event: 'approval.requested', payload: { session_id: 'ses_a', turn_id: 't2', approval_id: id, activity_seq: 1, capability: 'shell.exec', target: 'git push', risk: 'high', description: 'shell.exec: git push', ...card } },
+    ]
+    return events.reduce((state, event) => turnTimelineReducer(state, { type: 'engine/event', event: event as never, now: 1_000 }), createInitialTimelineState())
+  }
+  const asking = (state: ReturnType<typeof ask>, resolve = vi.fn()) => session({ approvals: state.approvals, timelines: state.timelines, resolveApproval: resolve })
+  const answers = (box: HTMLElement) => within(box).getAllByRole('button').map((button) => button.textContent)
+
+  it.each([
+    ['in a project', { choices: ['deny', 'allow_once', 'allow_session', 'allow_project'], grant_scope: 'project', rule_id: 'git_remote_mutation' }, {}],
+    ['in a loose chat', { choices: ['deny', 'allow_once', 'allow_session'], grant_scope: 'chats', rule_id: 'write_outside_root', grant_target: 'C:/notas' }, {}],
+    ['a connector tool', { choices: ['deny', 'allow_once', 'allow_session', 'allow_project'], grant_scope: 'mcp_tool', rule_id: 'mcp_tool_ask' }, {}],
+    ['one that cannot be left allowed', { choices: ['deny', 'allow_once'], grant_scope: 'project', rule_id: 'external_content_send', reusable: false }, {}],
+    ['a scheduled run', { choices: ['deny', 'allow_once', 'allow_session'], grant_scope: 'project', rule_id: 'network_host' }, { origin: { kind: 'schedule', task_id: 'task_1' } }],
+  ])('%s: its request is answered folded with the same choices as in the chat', (_name, card, extra) => {
+    const state = ask('apr_1', card, extra)
+    render(<I18nProvider lang="es"><TurnTimelineView timeline={state.timelines.t2} onResolveApproval={vi.fn()} /></I18nProvider>)
+    const full = document.querySelector<HTMLElement>('.approval-card')!
+    const offered = answers(full)
+    expect(offered).toHaveLength(card.choices.length + ('origin' in extra ? 1 : 0))
+    const title = full.querySelector('[title]')!.childNodes[0].textContent!
+    const covers = within(full).queryByTestId('approval-covers')?.textContent
+    cleanup()
+
+    const resolve = vi.fn()
+    mount(asking(state, resolve))
+    const quick = document.querySelector<HTMLElement>('.pane-needs')!
+    expect(answers(quick)).toEqual(offered)
+    expect(quick.textContent).toContain(title)
+    if (covers) expect(quick.textContent).toContain(covers)
+    if (card.rule_id === 'external_content_send') expect(quick.querySelector('.is-warning')?.textContent).toBeTruthy()
+    fireEvent.click(within(quick).getAllByRole('button').at(-1)!)
+    if (!('origin' in extra)) expect(resolve).toHaveBeenCalledWith('apr_1', card.choices.at(-1))
+  })
+
+  it('a request being answered stays with its buttons off, and a double click does not answer the next one', () => {
+    const state = ask('apr_1')
+    const [first] = state.approvals
+    const second = { ...first, approval_id: 'apr_2', card: { ...first.card!, approvalId: 'apr_2' } }
+    const resolve = vi.fn()
+    const view = (approvals: typeof state.approvals) => (
+      <I18nProvider lang="es">
+        <CollapsedPaneStrip paneId="pane_0" session={{ ...asking(state, resolve), approvals }} focused={false} providers={[]} variant="column" onExpand={vi.fn()} onOpenSingle={vi.fn()} onRemove={vi.fn()} />
+      </I18nProvider>
+    )
+    const { rerender } = render(view([first, second]))
+    const allow = () => screen.getByRole('button', { name: 'Permitir una vez' }) as HTMLButtonElement
+    fireEvent.click(allow(), { detail: 1 })
+    expect(resolve.mock.calls).toEqual([['apr_1', 'allow_once']])
+    rerender(view([{ ...first, status: 'resolving' }, second]))
+    expect(allow().disabled).toBe(true)
+    rerender(view([second]))
+    fireEvent.click(allow(), { detail: 2 })
+    expect(resolve).toHaveBeenCalledTimes(1)
+    fireEvent.click(allow(), { detail: 1 })
+    expect(resolve).toHaveBeenLastCalledWith('apr_2', 'allow_once')
   })
 
   it('a finished session shows its result in one line, marked new while unread', () => {

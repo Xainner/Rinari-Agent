@@ -141,6 +141,18 @@ export function attentionNeedsYou(payload: Record<string, unknown>): boolean {
   return WAITS_FOR_OWNER.has((payload.item as PresenceInboxItem).event)
 }
 
+/**
+ * Lo mismo sin su contenido («Mostrar el contenido en la notificación»
+ * apagado): de quién y qué fue. Sus palabras y el texto de una respuesta no
+ * salen, y de un evento que la app no conoce no se sabe qué lleva el título.
+ */
+export function attentionDiscreet(payload: Record<string, unknown>, t: Translate): string {
+  const proposal = proposalOf(payload)
+  if (proposal) return replyTitle(proposal, t, 'notify')
+  const item = payload.kind === 'event' ? payload.item as PresenceInboxItem | undefined : undefined
+  return item && item.event !== 'presence.note' && EVENTS.has(item.event) ? itemText(item, t) : t('presence.attention.hidden')
+}
+
 /** ms epoch de una fecha ISO del Engine (0 si no se entiende). */
 export const isoMs = (iso: string | null | undefined) => (iso ? Date.parse(iso) || 0 : 0)
 

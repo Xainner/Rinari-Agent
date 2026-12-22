@@ -1,6 +1,7 @@
 import { platform, type NotificationReply, type NotificationTarget, type SystemNotification } from '../platform'
 import type { NotificationDeliverySupport, SystemPermission } from './notificationPolicy'
 import { ownSoundsEnabled } from './notificationSounds'
+import { APP_NAME } from '../lib/channel'
 import { notificationPrefs, useNotificationPrefs } from '../stores/notificationPrefs'
 
 /**
@@ -62,6 +63,11 @@ export async function requestSystemPermission(): Promise<SystemPermission> {
 export interface NativeNotification {
   title: string
   body: string
+  /**
+   * The one line it says with «Mostrar el contenido en la notificación» off:
+   * who and what kind, never the text. Without it, there is nothing to hide.
+   */
+  discreet?: string
   /** It waits for the owner: it also follows «Avisar cuando Rinari te necesita». */
   needsYou?: boolean
   target?: NotificationTarget
@@ -81,11 +87,15 @@ export async function sendSystemNotification(notification: NativeNotification): 
   const prefs = notificationPrefs()
   if (!notificationSupport.canSend || !prefs.system) return false
   if (notification.needsYou && !prefs.needsYou) return false
+  const discreet = prefs.showContent ? undefined : notification.discreet
+  // «Enviar» sends the text of the notice: hidden, it is opened to be read
+  // first, as the host does with one it had to cut.
+  const actions = notification.actions?.filter((action) => discreet === undefined || action.id !== 'send-reply')
   const payload: SystemNotification = {
-    title: notification.title,
-    body: notification.body,
+    title: discreet === undefined ? notification.title : APP_NAME,
+    body: discreet ?? notification.body,
     target: notification.target,
-    ...(notification.actions ? { actions: notification.actions } : {}),
+    ...(actions?.length ? { actions } : {}),
     ...(notification.reply ? { reply: notification.reply } : {}),
     // Con los tonos de Rinari activos, ellos son el único sonido del aviso.
     silent: ownSoundsEnabled(),

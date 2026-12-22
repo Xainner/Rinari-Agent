@@ -110,10 +110,11 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
     }
     const approvalsOf = (entryId: string) => [...waiting].filter(([, item]) => item.entryId === entryId).map(([approvalId]) => approvalId)
 
-    const notify = (title: string, body: string, about: { sessionId?: string; needsYou?: boolean } = {}) => {
-      const { sessionId, needsYou } = about
+    /** `discreet`: the same without its text, for whoever hides the content. */
+    const notify = (title: string, body: string, about: { discreet?: string; sessionId?: string; needsYou?: boolean } = {}) => {
+      const { discreet, sessionId, needsYou } = about
       if (sessionId) notified.current.add(sessionId)
-      void sendSystemNotification({ title, body, needsYou, target: sessionId ? { sessionId } : undefined })
+      void sendSystemNotification({ title, body, discreet, needsYou, target: sessionId ? { sessionId } : undefined })
     }
 
     const tellMissed = (runs: MissedRun[]) => {
@@ -225,10 +226,11 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
       }
       if (event.event === 'schedule.run.needs_you') {
         const wanted = String(payload.reason ?? payload.capability ?? '')
+        const title = tr('schedules.needsYouToast', { name })
         if (runNotifies(notifyLevel, true)) {
-          if (prefs.toasts && prefs.needsYou) toast.warning(tr('schedules.needsYouToast', { name }), { id: runToast, description: wanted, duration: 30_000, action: openAction })
+          if (prefs.toasts && prefs.needsYou) toast.warning(title, { id: runToast, description: wanted, duration: 30_000, action: openAction })
           requestSound('attention')
-          notify(tr('schedules.needsYouToast', { name }), wanted, { sessionId, needsYou: true })
+          notify(title, wanted, { discreet: title, sessionId, needsYou: true })
         }
         const entryId = `run:${payload.run_id}`
         const approvalId = typeof payload.approval_id === 'string' && payload.approval_id ? payload.approval_id : null
@@ -236,7 +238,7 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
         const show = () => {
           const approvals = approvalsOf(entryId)
           record(runHint, {
-            id: entryId, title: tr('schedules.needsYouToast', { name }), body: wanted, tone: 'warning', target: runTarget, needsYou: true,
+            id: entryId, title, body: wanted, tone: 'warning', target: runTarget, needsYou: true,
             ...(approvals.length > 0 ? { waitingFor: { engine, approvals } } : {}),
           })
         }
@@ -262,13 +264,14 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
       }
       if (payload.kind === 'reminder') {
         const text = plainExcerpt(String(payload.summary ?? ''), 600)
+        const title = tr('schedules.reminderToast', { name })
         if (runNotifies(notifyLevel, false)) {
-          if (prefs.toasts) toast(tr('schedules.reminderToast', { name }), { id: runToast, description: text, duration: 30_000 })
+          if (prefs.toasts) toast(title, { id: runToast, description: text, duration: 30_000 })
           // Recordar es su razón de ser: suena aunque la app esté a la vista.
           requestSound('reminder')
-          notify(name, text)
+          notify(name, text, { discreet: title })
         }
-        record(runHint, { id: runEntry, title: tr('schedules.reminderToast', { name }), body: text, tone: 'info', target: { kind: 'schedules' } })
+        record(runHint, { id: runEntry, title, body: text, tone: 'info', target: { kind: 'schedules' } })
         return
       }
       const reason = typeof payload.reason === 'string' ? payload.reason : ''
@@ -281,7 +284,7 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
           if (!problem) toast.success(title, { id: runToast, description: detail, action: openAction, cancel: notifyLevel === 'all' ? silence : undefined })
           else toast.error(title, { id: runToast, description: detail, action: openAction })
         }
-        if (windowAway()) notify(title, detail, { sessionId })
+        if (windowAway()) notify(title, detail, { discreet: title, sessionId })
       } else if (!problem) {
         // Callada y bien: solo su historial, sin entrada en la campana.
         return settle(runEntry)

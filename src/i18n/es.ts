@@ -1752,7 +1752,7 @@ export const es = {
   'workspace.point.nothing': 'No hay nada que restaurar.',
   'workspace.point.done': '{n} archivos restaurados.',
   'workspace.point.doneOne': '1 archivo restaurado.',
-  'workspace.point.failed': 'No se pudo escribir: {files}',
+  'workspace.point.failed': 'No se pudo restaurar: {files}',
 
   /* Agentes (Fase 7) */
   'agents.live': 'Subagentes en vivo',

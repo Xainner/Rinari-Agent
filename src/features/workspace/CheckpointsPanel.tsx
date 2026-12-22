@@ -128,7 +128,8 @@ export default function CheckpointsPanel({ path }: { path: string }) {
       const { result } = await engineApi.checkpointRestore({ path, checkpoint_id: openId })
       const restored = rows(result['applied']).length
       const failed = rows(result['skipped']).filter(row => row['code'] === 'failed').map(row => str(row['path']))
-      if (failed.length > 0) toast.error(t('workspace.point.failed', { files: failed.join(', ') }))
+      const more = failed.length > 3 ? ` (+${failed.length - 3})` : ''
+      if (failed.length > 0) toast.error(t('workspace.point.failed', { files: failed.slice(0, 3).join(', ') + more }))
       if (restored > 0) toast.success(restored === 1 ? t('workspace.point.doneOne') : t('workspace.point.done', { n: restored }))
       else if (failed.length === 0) toast.success(t('workspace.point.nothing'))
       setConfirming(false)

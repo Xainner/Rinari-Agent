@@ -91,10 +91,10 @@ it('dice de cada archivo del punto lo que no se va a tocar, y en la vista previa
 
 it.each([
   [{ applied: ['a.ts', 'b.ts'], skipped: [{ path: 'notas.md', code: 'user' }] }, ['2 archivos restaurados.'], []],
-  [{ applied: ['a.ts'], skipped: [{ path: 'b.ts', code: 'failed' }] }, ['1 archivo restaurado.'], ['No se pudo escribir: b.ts']],
+  [{ applied: ['a.ts'], skipped: [{ path: 'b.ts', code: 'failed' }] }, ['1 archivo restaurado.'], ['No se pudo restaurar: b.ts']],
   [{ applied: [], skipped: [] }, ['No hay nada que restaurar.'], []],
-  [{ applied: [], skipped: [{ path: 'b.ts', code: 'failed' }] }, [], ['No se pudo escribir: b.ts']],
-])('al restaurar dice lo que volvió y lo que no se pudo escribir (%#)', async (result, done, failed) => {
+  [{ applied: [], skipped: ['b.ts', 'c.ts', 'd.ts', 'e.ts', 'f.ts'].map(path => ({ path, code: 'failed' })) }, [], ['No se pudo restaurar: b.ts, c.ts, d.ts (+2)']],
+])('al restaurar dice lo que volvió y lo que no se pudo (%#)', async (result, done, failed) => {
   vi.mocked(toast.success).mockClear()
   await openPoint(result)
   fireEvent.click(screen.getByRole('button', { name: 'Restaurar' }))

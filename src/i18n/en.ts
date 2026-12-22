@@ -1735,7 +1735,7 @@ export const en: Record<I18nKey, string> = {
   'workspace.point.nothing': 'Nothing to restore.',
   'workspace.point.done': '{n} files restored.',
   'workspace.point.doneOne': '1 file restored.',
-  'workspace.point.failed': 'Could not write: {files}',
+  'workspace.point.failed': 'Could not restore: {files}',
 
   /* Agents (Phase 7) */
   'agents.live': 'Live subagents',

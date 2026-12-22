@@ -37,11 +37,6 @@ export const orbStateKey = (state: OrbState) => `orb.state.${state}` as I18nKey
 
 type DictationPhase = 'idle' | 'recording' | 'transcribing'
 
-/**
- * La burbuja (idea-orbe.md §3, boceto «La burbuja»): la carita de Rinari con
- * su estado, el último intercambio, la acción en curso con «Detener», la
- * aprobación que espera y la caja para escribir, con archivos y dictado.
- */
 /** Lo que la burbuja mandó, por si la ventana principal no pudo enviarlo (`OrbView.returned`). */
 export interface OrbSent {
   id: string
@@ -49,6 +44,11 @@ export interface OrbSent {
   files: OrbFile[]
 }
 
+/**
+ * La burbuja (idea-orbe.md §3, boceto «La burbuja»): la carita de Rinari con
+ * su estado, el último intercambio, la acción en curso con «Detener», la
+ * aprobación que espera y la caja para escribir, con archivos y dictado.
+ */
 export function OrbBubble({ view, bridge, focusTick, onActivity, onSent, returned, onReturnedTaken }: {
   view: OrbView
   bridge: OrbBridge

@@ -72,11 +72,13 @@ export function recentUrl(url: string): string | null {
   if (!rememberable(url)) return null
   try {
     const parsed = new URL(url)
-    const kept = new URLSearchParams()
-    for (const param of parsed.searchParams) if (!secretParam(param)) kept.append(param[0], param[1])
-    const query = kept.toString()
+    const params = [...parsed.searchParams]
+    const kept = params.filter((param) => !secretParam(param))
+    // Sin nada que quitar, la consulta queda como vino: volver a escribirla
+    // cambia «?pagina» por «?pagina=» y «%20» por «+», y hay sitios que los distinguen.
+    const query = kept.length === params.length ? parsed.search : kept.length > 0 ? `?${new URLSearchParams(kept)}` : ''
     const hash = fragmentWithParams(parsed.hash) ? '' : parsed.hash
-    return `${parsed.origin}${parsed.pathname}${query ? `?${query}` : ''}${hash}`
+    return `${parsed.origin}${parsed.pathname}${query}${hash}`
   } catch {
     return null
   }

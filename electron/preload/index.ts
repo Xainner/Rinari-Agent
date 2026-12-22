@@ -284,6 +284,7 @@ const api = {
     support: () => call<NotificationSupport>(CHANNEL.notificationsSupport),
     /** `false` si no se mostró: por soporte o por deduplicación. */
     send: (notification: SystemNotificationRequest) => call<boolean>(CHANNEL.notificationsSend, notification),
+    setEnabled: (enabled: boolean) => call<void>(CHANNEL.notificationsSetEnabled, enabled),
     /** Clic en una notificación: solo el destino, nunca una acción. */
     onActivated: (callback: (target: NotificationTarget) => void) =>
       subscribe<NotificationTarget>(PUSH.notificationActivated, callback),

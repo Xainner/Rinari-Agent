@@ -6,7 +6,7 @@ import { onNotificationActivated, onNotificationReplied, sendSystemNotification 
 import { toast } from 'sonner'
 import { useNotificationCenter } from '../../stores/notificationCenter'
 import { usePresenceStore } from '../../stores/presence'
-import { attentionText, proposalOf, sendLabel } from './autonomy'
+import { attentionNeedsYou, attentionText, proposalOf, sendLabel } from './autonomy'
 
 /** Varios cambios seguidos se leen una vez. */
 const REFRESH_MS = 400
@@ -64,12 +64,14 @@ export default function AutonomyNotifier({ onOpenSession, onOpenReplies }: {
       const sessionId = told.sessionId ?? presence.sessionId
       const proposal = proposalOf(event.payload)
       const key = proposal ? `proposal:${proposal.id}` : event.payload.kind === 'action' ? event.payload.action?.id : event.payload.item?.id
+      const needsYou = attentionNeedsYou(event.payload)
       if (proposal) {
         void usePresenceStore.getState().refreshAutonomy().catch(() => {})
         if (proposal.status === 'unconfirmed' && sessionId) replyNotices.add(sessionId)
         void sendSystemNotification({
           title: told.title,
           body: told.body,
+          needsYou,
           ...(proposal.status === 'unconfirmed' ? { target: sessionId ? { sessionId } : undefined } : {
             target: { ...(sessionId ? { sessionId } : {}), proposalId: proposal.id },
             actions: [{ id: 'send-reply', label: sendLabel(proposal, latest.current) }],
@@ -78,7 +80,7 @@ export default function AutonomyNotifier({ onOpenSession, onOpenReplies }: {
         })
       } else {
         if (sessionId) sessionNotices.add(sessionId)
-        void sendSystemNotification({ title: told.title, body: told.body, target: sessionId ? { sessionId } : undefined })
+        void sendSystemNotification({ title: told.title, body: told.body, needsYou, target: sessionId ? { sessionId } : undefined })
       }
       useNotificationCenter.getState().push({
         id: key ? `presence:${key}` : undefined,

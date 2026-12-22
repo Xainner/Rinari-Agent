@@ -7,7 +7,9 @@
  *
  * La decisión de *si* notificar no está aquí: la toma `notificationPolicy` en
  * el renderer, que ya comprueba foco y visibilidad del destino. Este módulo
- * solo sabe mostrarla y decir la verdad sobre lo que puede hacer.
+ * solo sabe mostrarla y decir la verdad sobre lo que puede hacer. El
+ * interruptor del dueño sí se respeta aquí también: main da avisos propios
+ * (la app sigue en la bandeja) que no pasan por el renderer.
  */
 
 import { Notification } from 'electron'
@@ -71,6 +73,8 @@ export interface NotificationsDeps {
 export function createNotifications(deps: NotificationsDeps) {
   const recent = new Map<string, number>()
   const live = new Set<Notification>()
+  /** On until the renderer says what the owner chose. */
+  let enabled = true
   const keep = (native: Notification) => {
     live.add(native)
     while (live.size > LIVE_LIMIT) live.delete(live.values().next().value as Notification)
@@ -86,9 +90,13 @@ export function createNotifications(deps: NotificationsDeps) {
       return { canSend, canActivateTarget: canSend }
     },
 
-    /** `false` si no se mostró, por soporte o por dedupe. Nunca miente. */
+    setEnabled(next: boolean): void {
+      enabled = next
+    },
+
+    /** `false` si no se mostró: apagadas, sin soporte o por dedupe. Nunca miente. */
     send(notification: SystemNotification): boolean {
-      if (!Notification.isSupported()) return false
+      if (!enabled || !Notification.isSupported()) return false
 
       const key = keyOf(notification)
       const now = Date.now()

@@ -33,8 +33,9 @@ vi.mock('sonner', () => {
   const make = (kind: string) => (title: string, options?: never) => toasts.calls.push({ kind, title, options })
   return { toast: Object.assign(make('info'), { success: make('success'), error: make('error'), warning: make('warning') }) }
 })
-const sent = vi.hoisted(() => ({ notifications: [] as Array<{ title: string; body: string; target?: { sessionId?: string } }> }))
+const sent = vi.hoisted(() => ({ notifications: [] as Array<{ title: string; body: string; needsYou?: boolean; target?: { sessionId?: string } }>, support: { canSend: true } }))
 vi.mock('../../services/notifications', () => ({
+  notificationSupport: sent.support,
   sendSystemNotification: vi.fn(async (notification) => { sent.notifications.push(notification); return true }),
   onNotificationActivated: vi.fn(async () => () => {}),
 }))
@@ -48,6 +49,7 @@ import SchedulesView from './SchedulesView'
 import { resetMissedRunsForTests } from './missedRuns'
 import { describeSchedule, draftProblem, emptyDraft, formatWhen, runTone, useScheduleForm } from './scheduleModel'
 import { resetNotificationCenterForTests, useNotificationCenter } from '../../stores/notificationCenter'
+import { resetNotificationPrefsForTests } from '../../stores/notificationPrefs'
 import { translate } from '../../i18n'
 
 const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate('es', key, vars)
@@ -87,6 +89,8 @@ beforeEach(() => {
   sent.notifications.length = 0
   useScheduleForm.setState({ open: null })
   resetNotificationCenterForTests()
+  resetNotificationPrefsForTests()
+  sent.support.canSend = true
   resetMissedRunsForTests()
   vi.mocked(engineApi.scheduleList).mockResolvedValue({ tasks: [task()], now: 0 })
   vi.mocked(engineApi.scheduleGet).mockResolvedValue({ task: task(), runs: [run(), run({ id: 'run_0', status: 'skipped', reason: 'missed', session_id: null, summary: null })] })
@@ -273,6 +277,75 @@ it('turns engine events into a proposal card, a needs-you alert and a reminder',
   const count = sent.notifications.length
   act(() => emit({ type: 'event', event: 'schedule.run.completed', payload: { name: 'Agua', kind: 'reminder', status: 'skipped' } }))
   expect(sent.notifications).toHaveLength(count)
+})
+
+it('Settings → Notifications rules what a task says as it does for conversations; the bell keeps it all', async () => {
+  wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+  await waitFor(() => expect(emit).toBeTypeOf('function'))
+  const day = (n: number) => act(() => {
+    emit({ type: 'event', event: 'schedule.run.needs_you', payload: { task_id: 'sch_1', run_id: `ask_${n}`, name: 'Copia', reason: 'shell.exec: backup.ps1' } })
+    emit({ type: 'event', event: 'schedule.run.completed', payload: { task_id: 'sch_2', run_id: `agua_${n}`, name: 'Agua', kind: 'reminder', status: 'completed', summary: 'Tomar agua' } })
+    emit({ type: 'event', event: 'schedule.run.completed', payload: { task_id: 'sch_3', run_id: `fail_${n}`, name: 'Informe', kind: 'agent', status: 'failed', summary: 'Sin red' } })
+  })
+  const titles = () => toasts.calls.splice(0).map((call) => call.title)
+  day(1)
+  expect(titles()).toEqual(['«Copia» te necesita', 'Recordatorio: Agua', 'Informe: Falló'])
+
+  // «Avisar cuando Rinari te necesita» off: only that one. The system's side of it is the service's.
+  resetNotificationPrefsForTests({ needsYou: false })
+  day(2)
+  expect(titles()).toEqual(['Recordatorio: Agua', 'Informe: Falló'])
+  expect(sent.notifications.filter((notice) => notice.needsYou).map((notice) => notice.title)).toEqual(['«Copia» te necesita', '«Copia» te necesita'])
+  expect(sent.notifications.filter((notice) => !notice.needsYou).every((notice) => !notice.title.includes('te necesita'))).toBe(true)
+
+  // «Avisos dentro de la app» off: none of the three, and each one is in the bell.
+  resetNotificationPrefsForTests({ toasts: false })
+  day(3)
+  expect(titles()).toEqual([])
+  await waitFor(() => expect(useNotificationCenter.getState().items.filter((item) => item.id.endsWith('_3')).map((item) => item.title).sort())
+    .toEqual(['Informe: Falló', 'Recordatorio: Agua', '«Copia» te necesita']))
+
+  // What the owner asked for carries «Deshacer»: that one is an answer, not a notice.
+  act(() => emit({ type: 'event', event: 'schedule.proposed', payload: { created: true, proposal: { ...emptyDraft(), name: 'Agua', prompt: 'p' }, task: task({ name: 'Agua' }) } }))
+  expect(titles()).toEqual(['Tarea programada: Agua'])
+})
+
+it('a reminder that could not interrupt says where it will stay when it is scheduled', async () => {
+  const inApp = 'Sin notificaciones del sistema, en este equipo solo saldrá dentro de Rinari.'
+  const inBell = 'Con los avisos apagados, en este equipo solo quedará en la campana.'
+  const reminder = { ...emptyDraft(), kind: 'reminder' as const, name: 'Agua', prompt: 'Tomar agua' }
+  const open = (draft: Parameters<ReturnType<typeof useScheduleForm.getState>['openProposal']>[0]) => {
+    cleanup()
+    useScheduleForm.getState().openProposal(draft)
+    wrap(<ScheduleForm />)
+  }
+  open(reminder)
+  expect(screen.queryByText(inApp)).toBeNull()
+
+  resetNotificationPrefsForTests({ system: false })
+  open(reminder)
+  expect(screen.getByText(inApp)).toBeTruthy()
+  // The owner silenced it: its «Avisos» already say so. And a task that works is not a reminder.
+  open({ ...reminder, notify: 'none' })
+  expect(screen.queryByText(inApp)).toBeNull()
+  open({ ...reminder, kind: 'agent' })
+  expect(screen.queryByText(inApp)).toBeNull()
+
+  // A computer without system notifications is the same case.
+  resetNotificationPrefsForTests()
+  sent.support.canSend = false
+  open(reminder)
+  expect(screen.getByText(inApp)).toBeTruthy()
+  resetNotificationPrefsForTests({ toasts: false })
+  open(reminder)
+  expect(screen.getByText(inBell)).toBeTruthy()
+
+  // Most reminders are asked for in a chat: the notice that one was created says it too.
+  cleanup()
+  wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+  await waitFor(() => expect(emit).toBeTypeOf('function'))
+  act(() => emit({ type: 'event', event: 'schedule.proposed', payload: { created: true, proposal: reminder, task: task({ kind: 'reminder', name: 'Agua' }) } }))
+  expect(toasts.calls.at(-1)).toMatchObject({ kind: 'success', title: 'Tarea programada: Agua', options: { description: expect.stringContaining(`. ${inBell}`) } })
 })
 
 /** A run the Engine skipped as late, recorded just now. */

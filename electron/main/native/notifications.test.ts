@@ -72,6 +72,20 @@ describe('disponibilidad', () => {
   })
 })
 
+describe('the owner’s switch', () => {
+  it('off, nothing goes out, not even what main says by itself; on again, it does', () => {
+    const notifications = service()
+    const notice = { title: 'Rinari is still in the tray', body: 'demo' }
+    notifications.setEnabled(false)
+    expect(notifications.send(notice)).toBe(false)
+    expect(shown).toEqual([])
+    // It was not taken as given: with the switch on it goes out at once.
+    notifications.setEnabled(true)
+    expect(notifications.send(notice)).toBe(true)
+    expect(shown).toHaveLength(1)
+  })
+})
+
 describe('deduplicación', () => {
   it('el mismo aviso repetido no sale dos veces', () => {
     const notifications = service()

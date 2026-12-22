@@ -7,13 +7,14 @@ import { onNotificationActivated, sendSystemNotification } from '../../services/
 import { requestSound } from '../../services/notificationSounds'
 import { plainExcerpt } from '../../services/notificationText'
 import { useNotificationCenter, type CenterNotification } from '../../stores/notificationCenter'
+import { notificationPrefs } from '../../stores/notificationPrefs'
 import { useUIStore } from '../../stores/ui'
 import { collectMissedRuns, wasMissed, type MissedRun } from './missedRuns'
 import { reasonText, summaryText } from './runReason'
 import { RUN_STATUS_KEYS, SCHEDULES_CHANGED_EVENT, describeSchedule, formatWhen, useScheduleForm } from './scheduleModel'
 import { scheduleProfileOf, type ScheduleOwnerHint } from './scheduleProfile'
 import { LOCAL_ENGINE } from '../../platform/environments'
-import { runNotifies } from './NotifyField'
+import { quietReminder, runNotifies } from './NotifyField'
 
 /** El nombre de un agente para un aviso: el que la app ya sabe, o el que diga el Engine. */
 async function agentName(agentId: string): Promise<string | null> {
@@ -47,6 +48,11 @@ const TONE: Partial<Record<ScheduledRunStatus, CenterNotification['tone']>> = {
  * - a run whose time went by with Rinari not running is a problem too: it is
  *   told with the time it was for. The other skipped ones (nothing new, the
  *   one before still going) stay in the history.
+ *
+ * Settings → Notifications rules all of it as it does for conversations: the
+ * switch for the ones inside the app, the one for the system's, and «Avisar
+ * cuando Rinari te necesita». The bell keeps them whatever they say. A toast
+ * that answers a click, or that carries «Deshacer», always shows.
  *
  * Pulsar una notificación del sistema abre la conversación de esa ejecución.
  * Cada entrada de la campana lleva el perfil de su tarea (el de su
@@ -104,9 +110,10 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
     }
     const approvalsOf = (entryId: string) => [...waiting].filter(([, item]) => item.entryId === entryId).map(([approvalId]) => approvalId)
 
-    const notify = (title: string, body: string, sessionId?: string) => {
+    const notify = (title: string, body: string, about: { sessionId?: string; needsYou?: boolean } = {}) => {
+      const { sessionId, needsYou } = about
       if (sessionId) notified.current.add(sessionId)
-      void sendSystemNotification({ title, body, target: sessionId ? { sessionId } : undefined })
+      void sendSystemNotification({ title, body, needsYou, target: sessionId ? { sessionId } : undefined })
     }
 
     const tellMissed = (runs: MissedRun[]) => {
@@ -125,7 +132,7 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
       const names = loud.slice(0, 3).map(({ task }) => task.name).join(', ') + (loud.length > 3 ? ` (+${loud.length - 3})` : '')
       const [title, body] = loud.length === 1 ? [loud[0].title, loud[0].body] : [tr('schedules.missedMany', { n: loud.length }), names]
       const id = loud.length === 1 && loud[0].task.id ? `schedule-run:${loud[0].task.id}` : 'schedule-missed'
-      toast.warning(title, { id, description: body, duration: 12_000, action: { label: tr('schedules.view'), onClick: go } })
+      if (notificationPrefs().toasts) toast.warning(title, { id, description: body, duration: 12_000, action: { label: tr('schedules.view'), onClick: go } })
       if (windowAway()) notify(title, body)
     }
     const missed = collectMissedRuns(tellMissed)
@@ -142,6 +149,7 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
       const runHint: ScheduleOwnerHint = { sessionId, taskId: typeof payload.task_id === 'string' ? payload.task_id : undefined }
       // Cuánto avisa esta tarea (`schedule_notify_v1`): lo que no salta queda en la campana.
       const notifyLevel = payload.notify === 'problems' || payload.notify === 'none' ? payload.notify : 'all'
+      const prefs = notificationPrefs()
       const taskId = typeof payload.task_id === 'string' ? payload.task_id : null
       // M-6: una tarea que corre cada pocos minutos apilaba un aviso por vuelta.
       // Con el id de la tarea, la vuelta nueva reemplaza a la anterior.
@@ -191,7 +199,8 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
         // card for it any more, the agent creates its rules itself.
         if (proposal.agent_id) return
         if (task) {
-          const when = `${describeSchedule(task.schedule, tr, locale)} · ${tr('schedules.next', { when: formatWhen(task.next_run_at, locale, task.schedule) })}`
+          const quiet = quietReminder(task)
+          const when = `${describeSchedule(task.schedule, tr, locale)} · ${tr('schedules.next', { when: formatWhen(task.next_run_at, locale, task.schedule) })}${quiet ? `. ${tr(quiet)}` : ''}`
           toast.success(tr('schedules.createdToast', { name: task.name }), {
             description: when,
             duration: 12_000,
@@ -217,9 +226,9 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
       if (event.event === 'schedule.run.needs_you') {
         const wanted = String(payload.reason ?? payload.capability ?? '')
         if (runNotifies(notifyLevel, true)) {
-          toast.warning(tr('schedules.needsYouToast', { name }), { id: runToast, description: wanted, duration: 30_000, action: openAction })
+          if (prefs.toasts && prefs.needsYou) toast.warning(tr('schedules.needsYouToast', { name }), { id: runToast, description: wanted, duration: 30_000, action: openAction })
           requestSound('attention')
-          notify(tr('schedules.needsYouToast', { name }), wanted, sessionId)
+          notify(tr('schedules.needsYouToast', { name }), wanted, { sessionId, needsYou: true })
         }
         const entryId = `run:${payload.run_id}`
         const approvalId = typeof payload.approval_id === 'string' && payload.approval_id ? payload.approval_id : null
@@ -254,7 +263,7 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
       if (payload.kind === 'reminder') {
         const text = plainExcerpt(String(payload.summary ?? ''), 600)
         if (runNotifies(notifyLevel, false)) {
-          toast(tr('schedules.reminderToast', { name }), { id: runToast, description: text, duration: 30_000 })
+          if (prefs.toasts) toast(tr('schedules.reminderToast', { name }), { id: runToast, description: text, duration: 30_000 })
           // Recordar es su razón de ser: suena aunque la app esté a la vista.
           requestSound('reminder')
           notify(name, text)
@@ -268,9 +277,11 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
       const problem = status !== 'completed'
       if (runNotifies(notifyLevel, problem)) {
         // Una vuelta que salió bien ofrece «Silenciar» si la tarea avisa de todo.
-        if (!problem) toast.success(title, { id: runToast, description: detail, action: openAction, cancel: notifyLevel === 'all' ? silence : undefined })
-        else toast.error(title, { id: runToast, description: detail, action: openAction })
-        if (windowAway()) notify(title, detail, sessionId)
+        if (prefs.toasts) {
+          if (!problem) toast.success(title, { id: runToast, description: detail, action: openAction, cancel: notifyLevel === 'all' ? silence : undefined })
+          else toast.error(title, { id: runToast, description: detail, action: openAction })
+        }
+        if (windowAway()) notify(title, detail, { sessionId })
       } else if (!problem) {
         // Callada y bien: solo su historial, sin entrada en la campana.
         return settle(runEntry)

@@ -75,6 +75,8 @@ export interface TestBridge extends DesktopBridge {
   /** Notificaciones mostradas, para comprobar qué salió y qué no. */
   readonly sentNotifications: SystemNotification[]
   notificationSupport: NotificationSupport
+  /** The owner's switch, as the renderer told the host. */
+  noticesEnabled: boolean | null
   /** Simula el clic del usuario en una notificación. */
   activateNotification(target: NotificationTarget): void
   replyNotification(reply: NotificationReply): void
@@ -328,6 +330,7 @@ function emptyFlow(scope: FlowScopeRequest): FlowResult {
     menus: [],
     sentNotifications: [],
     notificationSupport: { canSend: true, canActivateTarget: true },
+    noticesEnabled: null,
     openedUrls: [],
     nextFileSelection: null,
     filePaths: new Map(),
@@ -717,6 +720,9 @@ function emptyFlow(scope: FlowScopeRequest): FlowResult {
         // Sin soporte no se muestra; decirlo es el contrato.
         return bridge.notificationSupport.canSend
       },
+      async setEnabled(enabled) {
+        bridge.noticesEnabled = enabled
+      },
       async onActivated(callback) {
         notificationListeners.add(callback)
         return () => notificationListeners.delete(callback)
@@ -828,6 +834,7 @@ function emptyFlow(scope: FlowScopeRequest): FlowResult {
       bridge.menus.length = 0
       bridge.sentNotifications.length = 0
       bridge.notificationSupport = { canSend: true, canActivateTarget: true }
+      bridge.noticesEnabled = null
       notificationListeners.clear()
       replyListeners.clear()
       bridge.openedUrls.length = 0

@@ -261,6 +261,8 @@ export interface HostServices {
   notifications: {
     support(): { canSend: boolean; canActivateTarget: boolean }
     send(notification: SystemNotificationRequest): boolean
+    /** El interruptor del dueño: apagado, tampoco salen los avisos propios de main. */
+    setEnabled(enabled: boolean): void
   }
   updates: {
     check(): Promise<unknown>
@@ -700,6 +702,13 @@ export function registerIpc(registry: SenderRegistry, services: HostServices): (
     [
       CHANNEL.notificationsSend,
       guarded(registry, (_event, request) => services.notifications.send(assertNotification(request))),
+    ],
+    [
+      CHANNEL.notificationsSetEnabled,
+      guarded(registry, (_event, enabled) => {
+        if (typeof enabled !== 'boolean') throw new ValidationError('enabled must be a boolean')
+        services.notifications.setEnabled(enabled)
+      }),
     ],
     [CHANNEL.updatesCheck, guarded(registry, () => services.updates.check())],
     [CHANNEL.updatesDownload, guarded(registry, () => services.updates.download())],

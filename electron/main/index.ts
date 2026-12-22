@@ -2347,6 +2347,9 @@ function attachSmoke(window: BrowserWindow): void {
  * acceso en ese minuto): avisa y sale sin arrancar nada. La versión vieja
  * abierta bloquearía la carpeta que el instalador tiene que mover, y antes
  * encontraba la actualización otra vez y lanzaba un segundo instalador.
+ *
+ * It answers the click that opened the app, and nothing else would: this one
+ * notice does not follow the switch of «Notificaciones del sistema».
  */
 function announceUpdateRunning(): void {
   logUpdate('info', 'an update is being installed (the installer holds its lock); this launch exits')

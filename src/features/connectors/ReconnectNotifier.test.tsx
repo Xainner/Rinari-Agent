@@ -36,7 +36,7 @@ it('tells once when a connector needs to sign in again, also with the app in the
   status('gmail', 'reauth_required')
   status('gmail', 'reauth_required')
   expect(sendSystemNotification).toHaveBeenCalledTimes(1)
-  expect(sendSystemNotification).toHaveBeenCalledWith(expect.objectContaining({ title: 'Hay que reconectar gmail' }))
+  expect(sendSystemNotification).toHaveBeenCalledWith(expect.objectContaining({ title: 'Hay que reconectar gmail', needsYou: true }))
   expect(push).toHaveBeenCalledWith(expect.objectContaining({ id: 'reauth:gmail', tone: 'warning', target: { kind: 'connector', name: 'gmail' } }))
   status('gmail', 'connected')
   status('gmail', 'reauth_required')

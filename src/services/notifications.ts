@@ -1,6 +1,7 @@
 import { platform, type NotificationReply, type NotificationTarget, type SystemNotification } from '../platform'
 import type { NotificationDeliverySupport, SystemPermission } from './notificationPolicy'
 import { ownSoundsEnabled } from './notificationSounds'
+import { notificationPrefs, useNotificationPrefs } from '../stores/notificationPrefs'
 
 /**
  * Adaptador de notificaciones del sistema.
@@ -32,6 +33,16 @@ export async function refreshNotificationSupport(): Promise<NotificationDelivery
   return notificationSupport
 }
 
+/**
+ * Tells the host the owner's switch, now and whenever it changes: what the
+ * host says by itself (Rinari stays in the tray) follows it like the rest.
+ */
+export function followNoticeSwitch(): () => void {
+  const tell = (enabled: boolean) => void platform().notifications.setEnabled(enabled).catch(() => undefined)
+  tell(notificationPrefs().system)
+  return useNotificationPrefs.subscribe((state, before) => { if (state.system !== before.system) tell(state.system) })
+}
+
 export async function querySystemPermission(): Promise<SystemPermission> {
   const support = await refreshNotificationSupport()
   return support.canSend ? 'granted' : 'unsupported'
@@ -51,14 +62,25 @@ export async function requestSystemPermission(): Promise<SystemPermission> {
 export interface NativeNotification {
   title: string
   body: string
+  /** It waits for the owner: it also follows «Avisar cuando Rinari te necesita». */
+  needsYou?: boolean
   target?: NotificationTarget
   actions?: SystemNotification['actions']
   reply?: SystemNotification['reply']
 }
 
-/** `false` si no se mostró: sin soporte, o deduplicada por el host. */
+/**
+ * The one way out for what Rinari says through the system. The owner's
+ * switches are read here, so they rule whoever sends it: with
+ * «Notificaciones del sistema» off none goes out. The bell and the badges do
+ * not pass through here and keep working.
+ *
+ * `false` si no se mostró: apagadas, sin soporte, o deduplicada por el host.
+ */
 export async function sendSystemNotification(notification: NativeNotification): Promise<boolean> {
-  if (!notificationSupport.canSend) return false
+  const prefs = notificationPrefs()
+  if (!notificationSupport.canSend || !prefs.system) return false
+  if (notification.needsYou && !prefs.needsYou) return false
   const payload: SystemNotification = {
     title: notification.title,
     body: notification.body,

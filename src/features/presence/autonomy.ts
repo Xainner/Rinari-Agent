@@ -131,6 +131,16 @@ export function attentionText(payload: Record<string, unknown>, t: Translate): {
   return null
 }
 
+/** Lo que pasó y espera la respuesta del dueño: un permiso, una pregunta o alguien que pide entrar. */
+const WAITS_FOR_OWNER = new Set(['approval.requested', 'question.requested', 'channel.requested'])
+
+/** Si lo que avisa `presence.attention` espera al dueño (una respuesta por aprobar o revisar, un permiso, una pregunta) o solo lo cuenta. */
+export function attentionNeedsYou(payload: Record<string, unknown>): boolean {
+  if (proposalOf(payload)) return true
+  if (payload.kind !== 'event' || !payload.item || typeof payload.item !== 'object') return false
+  return WAITS_FOR_OWNER.has((payload.item as PresenceInboxItem).event)
+}
+
 /** ms epoch de una fecha ISO del Engine (0 si no se entiende). */
 export const isoMs = (iso: string | null | undefined) => (iso ? Date.parse(iso) || 0 : 0)
 

@@ -430,6 +430,7 @@ describe('the notice of a proposal', () => {
     expect(send.mock.calls[0][0]).toMatchObject({
       title: 'Respuesta para Ana · Mi mensajería',
       body: 'Sí, a las 7 estoy.',
+      needsYou: true,
       target: { sessionId: 'p', proposalId: 'rep_1' },
       actions: [{ id: 'send-reply', label: 'Enviar' }],
       reply: { placeholder: 'Escribe otra respuesta…' },

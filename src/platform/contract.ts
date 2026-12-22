@@ -440,8 +440,10 @@ export interface DesktopBridge {
      * como no disponible, nunca como éxito simulado (documento 02 §7).
      */
     support(): Promise<NotificationSupport>
-    /** `false` si no se mostró: por soporte o por deduplicación. */
+    /** `false` si no se mostró: apagadas, sin soporte o por deduplicación. */
     send(notification: SystemNotification): Promise<boolean>
+    /** The owner's switch for system notices. The host's own ones follow it too. */
+    setEnabled(enabled: boolean): Promise<void>
     /** Clic del usuario: el renderer resuelve el destino y no envía nada. */
     onActivated(callback: (target: NotificationTarget) => void): Promise<Unsubscribe>
     /** «Responder» desde la notificación: el texto va a esa conversación (#64). */

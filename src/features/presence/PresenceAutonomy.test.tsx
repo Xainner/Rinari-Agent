@@ -10,7 +10,7 @@ import { I18nProvider, translate } from '../../i18n'
 import { engineApi, type PresenceAction, type PresenceAutonomy as Autonomy, type PresenceInboxItem, type PresenceOrder } from '../../services/engine'
 import { usePresenceStore } from '../../stores/presence'
 import { useEnvironments } from '../../stores/environments'
-import { attentionText, costText, itemDetail, itemText, triggerText } from './autonomy'
+import { attentionNeedsYou, attentionText, costText, itemDetail, itemText, triggerText } from './autonomy'
 import AutonomySettings from './AutonomySettings'
 import { buildBriefing } from './briefing'
 import PresenceAutonomy from './PresenceAutonomy'
@@ -125,6 +125,14 @@ describe('the words', () => {
     expect(attentionText({ kind: 'event', item: kept() }, t)).toEqual({ title: 'No se pudo abrir un PR: «Panel»', body: 'push rejected', sessionId: null })
     expect(attentionText({ kind: 'action', action: action() }, t)).toMatchObject({ title: 'Rinari te avisa', body: action().summary })
     expect(attentionText({ kind: 'nope' }, t)).toBeNull()
+  })
+
+  it('tells what waits for the owner from what it only reports', () => {
+    const waits = (event: string) => attentionNeedsYou({ kind: 'event', item: kept({ event }) })
+    expect(['approval.requested', 'question.requested', 'channel.requested'].map(waits)).toEqual([true, true, true])
+    expect(['repo.pr.failed', 'presence.note', 'turn.completed'].map(waits)).toEqual([false, false, false])
+    expect(attentionNeedsYou({ kind: 'action', action: action() })).toBe(false)
+    expect(attentionNeedsYou({ kind: 'nope' })).toBe(false)
   })
 })
 

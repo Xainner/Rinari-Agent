@@ -83,6 +83,8 @@ export const CHANNEL = {
   contextMenuShow: 'rinari:contextMenu.show',
   notificationsSupport: 'rinari:notifications.support',
   notificationsSend: 'rinari:notifications.send',
+  /** Ajustes → Notificaciones → «Notificaciones del sistema»: main's own notices follow it too. */
+  notificationsSetEnabled: 'rinari:notifications.setEnabled',
   updatesCheck: 'rinari:updates.check',
   updatesDownload: 'rinari:updates.download',
   updatesApply: 'rinari:updates.apply',

@@ -3,7 +3,7 @@ import { dispatchAction, resolveContextualAction, type DesktopAction } from './s
 import { bugReportUrl } from './services/support'
 import { useDesktopShortcuts } from './hooks/useDesktopShortcuts'
 import { platform } from './platform'
-import { refreshNotificationSupport } from './services/notifications'
+import { followNoticeSwitch, refreshNotificationSupport } from './services/notifications'
 import { toast } from 'sonner'
 import { warnUntrusted } from './features/projects/trustWarning'
 import { ProjectOffersPrompt } from './features/connectors/ProjectOffersPrompt'
@@ -282,6 +282,7 @@ function App() {
   // hasta entonces el ajuste lo muestra como no disponible.
   useEffect(() => {
     void refreshNotificationSupport()
+    return followNoticeSwitch()
   }, [])
 
   // El menú nativo, la bandeja y los diálogos de main siguen el idioma de la

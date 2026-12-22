@@ -126,6 +126,7 @@ interface DesktopHostApi {
   notifications: {
     support(): Promise<NotificationSupport>
     send(notification: SystemNotification): Promise<boolean>
+    setEnabled(enabled: boolean): Promise<void>
     onActivated(callback: (target: NotificationTarget) => void): Unsubscribe
     onReplied?(callback: (reply: NotificationReply) => void): Unsubscribe
   }
@@ -456,6 +457,7 @@ export const electronBridge: DesktopBridge = {
   notifications: {
     support: () => required().notifications.support(),
     send: (notification) => required().notifications.send(notification),
+    setEnabled: (enabled) => required().notifications.setEnabled(enabled),
     onActivated: (callback) => ready(required().notifications.onActivated(callback)),
     // Un host anterior sin «Responder» no lo ofrece: nada que escuchar.
     onReplied: (callback) => ready(required().notifications.onReplied?.(callback) ?? (() => {})),

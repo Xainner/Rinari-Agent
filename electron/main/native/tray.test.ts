@@ -1,6 +1,29 @@
-import { describe, expect, it, vi } from 'vitest'
-import { trayMenuEntries } from './tray'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { hostText, type HostLanguage } from './hostText'
+
+/** The system may refuse the icon: then `Tray` throws. */
+let refused = false
+const icons: Array<{ destroyed: boolean }> = []
+
+vi.mock('electron', () => ({
+  Menu: { buildFromTemplate: (template: unknown) => template },
+  Tray: class {
+    destroyed = false
+    constructor() {
+      if (refused) throw new Error('no notification area')
+      icons.push(this)
+    }
+    destroy() { this.destroyed = true }
+    setImage() {}
+    setToolTip() {}
+    setContextMenu() {}
+    on() {}
+  },
+  app: { isPackaged: false, getFileIcon: async () => ({ isEmpty: () => false }) },
+  nativeImage: { createEmpty: () => ({}), createFromPath: () => ({ isEmpty: () => true }) },
+}))
+
+const { createTrayController, trayMenuEntries } = await import('./tray')
 
 function fixture(language: HostLanguage = 'es') {
   const events: string[] = []
@@ -65,5 +88,54 @@ describe('system tray menu', () => {
     const { deps } = fixture()
     deps.text = () => hostText('en')
     expect(trayMenuEntries(deps).some(e => e.label === 'Report a bug…')).toBe(true)
+  })
+})
+
+describe('putting the window away', () => {
+  beforeEach(() => {
+    refused = false
+    icons.length = 0
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+  const windowSpy = () => ({ hide: vi.fn(), minimize: vi.fn() })
+
+  it('hides it while the icon is there to bring it back', async () => {
+    const tray = createTrayController(fixture().deps)
+    await tray.show()
+    const window = windowSpy()
+    expect(tray.putAway(window)).toBe(true)
+    expect(window.hide).toHaveBeenCalledOnce()
+    expect(window.minimize).not.toHaveBeenCalled()
+  })
+
+  it('without the icon it goes to the taskbar, never out of sight; once the icon appears it hides again', async () => {
+    refused = true
+    const tray = createTrayController(fixture().deps)
+    await tray.show()
+    const window = windowSpy()
+    expect(tray.putAway(window)).toBe(false)
+    expect(window.minimize).toHaveBeenCalledOnce()
+    expect(window.hide).not.toHaveBeenCalled()
+
+    // Each time it asks for the icon again: this one works.
+    refused = false
+    await tray.show()
+    tray.putAway(window)
+    await vi.waitFor(() => expect(icons).toHaveLength(1))
+    expect(tray.putAway(window)).toBe(true)
+    expect(window.hide).toHaveBeenCalled()
+  })
+
+  it('an icon that is still loading does not count as there', async () => {
+    const tray = createTrayController(fixture().deps)
+    const loading = tray.show()
+    const window = windowSpy()
+    expect(tray.putAway(window)).toBe(false)
+    expect(window.minimize).toHaveBeenCalledOnce()
+    await loading
+    expect(icons).toHaveLength(1)
+    // Turned off, there is no icon either.
+    tray.hide()
+    expect(tray.putAway(window)).toBe(false)
   })
 })

@@ -20,6 +20,9 @@ describe('segundo plano', () => {
     const path = settingsPath()
     const background = createBackground({ settingsPath: path, loginItems: null })
     expect(background.onCloseRequested()).toEqual({ action: 'hide', notice: true })
+    // It was not said (there was no icon, or no notice): the next close says it.
+    expect(background.onCloseRequested()).toEqual({ action: 'hide', notice: true })
+    background.trayNoticeSeen()
     expect(background.onCloseRequested()).toEqual({ action: 'hide', notice: false })
     // El aviso ya mostrado sobrevive a un reinicio.
     expect(createBackground({ settingsPath: path, loginItems: null }).onCloseRequested().notice).toBe(false)

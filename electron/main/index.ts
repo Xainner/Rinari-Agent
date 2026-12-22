@@ -1803,8 +1803,9 @@ const quitCoordinator = new QuitCoordinator({
       const { response } = target ? await dialog.showMessageBox(target, turnsOptions) : await dialog.showMessageBox(turnsOptions)
       if (toTray && response === 0) {
         background?.update({ backgroundMode: true })
-        target?.hide()
-        notifications.send({ title: text.trayNoticeTitle, body: text.trayNoticeBody })
+        // The tray may have been off until now: its icon first, then the window.
+        await tray.show()
+        if (target && !target.isDestroyed() && tray.putAway(target)) sayItIsInTheTray()
         return false
       }
       return response === (toTray ? 1 : 0)
@@ -1935,9 +1936,17 @@ async function runUpdateE2E(resultPath: string): Promise<void> {
   }
 }
 
+/** Where the app went and how to really quit it. Said once it is in the tray, not before. */
+function sayItIsInTheTray(): void {
+  const text = currentHostText()
+  if (notifications.send({ title: text.trayNoticeTitle, body: text.trayNoticeBody })) background?.trayNoticeSeen()
+}
+
 function openWindow(): void {
   const preloadPath = join(__dirname, 'preload.cjs')
   const startUrl = DEV_SERVER ?? `${APP_ORIGIN}/index.html`
+  // Solo la primera ventana: el sistema la abrió al iniciar sesión.
+  const startHidden = !mainWindow && (background?.startsHidden(process.argv) ?? false)
 
   mainWindow = createMainWindow({
     preloadPath,
@@ -1950,11 +1959,7 @@ function openWindow(): void {
       // La primera vez se dice dónde quedó la app y cómo salir de verdad.
       const decision = background?.onCloseRequested() ?? { action: 'quit' as const, notice: false }
       if (decision.action === 'hide') {
-        window.hide()
-        if (decision.notice) {
-          const text = currentHostText()
-          notifications.send({ title: text.trayNoticeTitle, body: text.trayNoticeBody })
-        }
+        if (tray.putAway(window) && decision.notice) sayItIsInTheTray()
         return
       }
       // El manejador de ventana no detiene el Engine por su cuenta: delega.
@@ -1962,9 +1967,15 @@ function openWindow(): void {
     },
     isQuitCommitted: () => quitCoordinator.isCommitted(),
     onRevealed: () => markStartup('window'),
-    // Solo la primera ventana: el sistema la abrió al iniciar sesión.
-    startHidden: !mainWindow && (background?.startsHidden(process.argv) ?? false),
+    startHidden,
   })
+  if (startHidden) {
+    // Already hidden, but only the icon brings it back: without one it goes to the taskbar.
+    const window = mainWindow
+    void tray.show().then(() => {
+      if (!window.isDestroyed() && !window.isVisible()) tray.putAway(window)
+    })
+  }
 
   registry.trust(mainWindow.webContents.id)
   const spellWindow = mainWindow

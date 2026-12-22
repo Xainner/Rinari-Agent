@@ -8,7 +8,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { Menu, Tray, app, nativeImage, type NativeImage } from 'electron'
+import { Menu, Tray, app, nativeImage, type BrowserWindow, type NativeImage } from 'electron'
 
 import { PRODUCT_NAME } from '../channel'
 import type { HostText } from './hostText'
@@ -120,6 +120,22 @@ export function createTrayController(deps: TrayDeps) {
       wanted = false
       tray?.destroy()
       tray = null
+    },
+
+    /**
+     * Out of the way, with the work going on: hidden in the tray or, while
+     * there is no icon to come back from, minimised in the taskbar. It asks
+     * for the icon again, so the next close may hide it as usual. `true` if
+     * it went to the tray.
+     */
+    putAway(window: Pick<BrowserWindow, 'hide' | 'minimize'>): boolean {
+      if (tray) {
+        window.hide()
+        return true
+      }
+      window.minimize()
+      void this.show()
+      return false
     },
 
     /** Marca de atención y texto; `null` vuelve a la cara de siempre. */

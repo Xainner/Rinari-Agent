@@ -135,7 +135,10 @@ export interface ApprovalTimelineItem extends TimelineItemBase {
   grantTarget?: string
   /** Dejarlo permitido cubre solo lo que muestra la tarjeta (`binding_mode: exact`). */
   exact?: boolean
-  /** Por qué se cerró sin tu respuesta: `permission_changed` (los permisos nuevos no lo dejan, `permission_live_v1`). */
+  /**
+   * Por qué se cerró sin tu respuesta: `permission_changed` (los permisos nuevos no lo dejan, `permission_live_v1`),
+   * `timeout` (nadie contestó a tiempo) o `turn_cancelled` (se detuvo quien lo pedía).
+   */
   reason?: string
   /** Cuándo caduca, en ms (auditoría 2026-11 A7): la tarjeta cuenta hacia atrás. */
   expiresAt?: number

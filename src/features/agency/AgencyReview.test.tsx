@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { I18nProvider, translate } from '../../i18n'
 import type { ScheduledTask } from '../../services/engine'
+import { chainStopText } from './chainStop'
 import type { AgencyAgent, AgencyTeam, OfficeMessage } from './types'
 
 type Listener = (event: { event: string; payload: unknown }) => void
@@ -134,6 +135,29 @@ it('a cut chain stays as a line in the office, in plain words, and «Continuar»
   expect(api.agencyOfficePost).toHaveBeenCalledWith('team_1', 'Listo, @Writer revísalo')
   expect((screen.getByTestId('agency-chain-continue') as HTMLButtonElement).disabled).toBe(true)
   api.agencyOfficePost.mockImplementation(() => new Promise(() => {}))
+})
+
+it('says in words why the agent a chain needed could not start', async () => {
+  const stopped = (id: string, detail: string) => ({
+    id, team_id: 'team_1', author_kind: 'agent' as const, agent_id: null, text: '', mentions: [], errand_id: null, chain_id: id, hop: 1, created_at: 1, system: true,
+    notice: { kind: 'stopped' as const, reason: 'could_not_start', chain_id: id, detail },
+  })
+  const details: [string, string][] = [
+    ["Ana used today's budget; raise it or wait until tomorrow.", 'Ana gastó su presupuesto de hoy'],
+    ["The team Ventas used today's budget.", 'el equipo Ventas gastó su presupuesto de hoy'],
+    ['This agent was archived; its conversation is read-only.', 'su agente está archivado'],
+    ['Session session_01K is closed; resume it before starting turns.', 'su conversación está cerrada'],
+    ['Sin red', 'Sin red'],
+  ]
+  officeMessages = details.map(([detail], index) => stopped(`c${index}`, detail))
+  wrap(<OfficeView team={team} agents={[agent('w', 'Writer')]} />)
+  const lines = await screen.findAllByTestId('agency-chain-stopped')
+  for (const [index, [detail, words]] of details.entries()) {
+    expect(lines[index].textContent).toContain(`Un agente mencionado no pudo empezar. · ${words}`)
+    // El aviso y la campana dicen lo mismo.
+    expect(chainStopText({ reason: 'could_not_start', detail }, (key, vars) => translate('es', key, vars))).toBe(`Un agente mencionado no pudo empezar. · ${words}`)
+  }
+  expect(chainStopText({ reason: 'too_many_hops' }, (key, vars) => translate('es', key, vars))).toBe('Llegó a 8 saltos entre agentes, el tope de una cadena.')
 })
 
 it('a stop reason this version does not know is still said in words', async () => {

@@ -96,7 +96,7 @@ import { AgencyDataContext, officeDockKey } from './features/agency/AgencyData'
 import { APP_VERSION } from './lib/channel'
 import TemplatePicker from './features/agency/TemplatePicker'
 import { AGENCY_OPEN_RUN_EVENT, type AgencyOpenRunDetail } from './features/agency/RulesView'
-import { CHAIN_MAX_HOPS, chainReasonKey } from './features/agency/chainStop'
+import { chainStopText } from './features/agency/chainStop'
 import agencyHero from './assets/agency/agency-hero.webp'
 import { useProfileStore } from './features/profiles/profileStore'
 import ReconnectNotifier from './features/connectors/ReconnectNotifier'
@@ -797,7 +797,7 @@ function App() {
     void onEngineEvent((event) => {
       if (event.event !== 'agency.chain.stopped') return
       const payload = event.payload as { reason?: string; detail?: string; team_id?: string; chain_id?: string } | undefined
-      const why = [translate(lang, chainReasonKey(payload?.reason), { max: CHAIN_MAX_HOPS }), payload?.detail].filter(Boolean).join(' · ')
+      const why = chainStopText(payload, (key, vars) => translate(lang, key, vars))
       const teamId = typeof payload?.team_id === 'string' ? payload.team_id : null
       const team = teamId ? agencyTeamsRef.current.find((item) => item.id === teamId) ?? null : null
       const open = teamId ? () => { useAgencyStore.getState().openOffice(teamId); goChat() } : undefined

@@ -46,9 +46,9 @@ export function eventLabel(event: string, t: Translate): string {
   return t(EVENTS.has(event) ? (`presence.auto.event.${event}` as I18nKey) : 'presence.auto.event.other')
 }
 
-/** «No se pudo abrir un PR: «Panel»». */
-export function itemText(item: Pick<PresenceInboxItem, 'event' | 'title'>, t: Translate): string {
-  const label = eventLabel(item.event, t)
+/** «No se pudo abrir un PR: «Panel»». Una tarea programada dice cómo acabó: su evento es el mismo si falló. */
+export function itemText(item: Pick<PresenceInboxItem, 'event' | 'title' | 'outcome'>, t: Translate): string {
+  const label = item.outcome && item.outcome !== 'completed' ? t(`presence.auto.run.${item.outcome}`) : eventLabel(item.event, t)
   return item.title ? t('presence.auto.eventIn', { label, title: item.title }) : label
 }
 

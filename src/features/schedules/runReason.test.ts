@@ -38,8 +38,19 @@ describe('why a run ended that way', () => {
     ["Ana used today's budget; raise it or wait until tomorrow.", 'Ana gastó su presupuesto de hoy: súbelo o espera a mañana.'],
     ["The team Ventas used today's budget.", 'El equipo Ventas gastó su presupuesto de hoy.'],
     ["The Agency used today's budget.", 'La Agency gastó su presupuesto de hoy.'],
+    ['Session session_01K is closed; resume it before starting turns.', 'Su conversación está cerrada.'],
+    ['This agent was archived; its conversation is read-only.', 'Su agente está archivado.'],
+    ['An archived team runs no flows.', 'Su equipo está archivado: no corre flujos.'],
+    ['No flow named flow_01K in the team «Ventas».', 'Su flujo ya no está en el equipo Ventas.'],
+    [
+      'The flow «Informe» waits for what Ana, Beto (ventas) still need (the team\'s «To get started» list).',
+      'El flujo «Informe» espera lo que le falta a Ana, Beto (ventas): míralo en «Para empezar» del equipo.',
+    ],
   ])('says «%s» in the owner’s language', (reason, words) => {
     expect(reasonText(reason, t)).toBe(words)
+    // Con una nota detrás se dice igual, y en inglés no se queda en español.
+    expect(reasonText(`${reason} (${TRUNCATED})`, t)).toContain('la carpeta tiene más de 5000 archivos')
+    expect(reasonText(reason, en)).not.toBe(words)
   })
 
   it.each([
@@ -50,6 +61,7 @@ describe('why a run ended that way', () => {
     ['Ana is no longer in Ventas', 'No se entregó: Ana ya no está en Ventas.'],
     ['Sin red', 'No se entregó: Sin red'],
     ['posted, but not woken: Pedro (unknown_name), Ana María (too_many_mentions)', 'Se publicó en la oficina, pero no despertó a Pedro, Ana María.'],
+    ['posted, but not woken: Beto (ventas) (not_in_team), Ana (turno_b) (too_many_hops)', 'Se publicó en la oficina, pero no despertó a Beto (ventas), Ana (turno_b).'],
   ])('a result that did not arrive because «%s»', (why, words) => {
     expect(reasonText(`not delivered: ${why}`, t)).toBe(words)
   })

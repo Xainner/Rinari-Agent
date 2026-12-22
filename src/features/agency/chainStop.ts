@@ -1,5 +1,8 @@
 import type { I18nKey } from '../../i18n'
+import { agencyReason } from './agencyReason'
 import type { OfficeMessage } from './types'
+
+type Translate = (key: I18nKey, vars?: Record<string, string | number>) => string
 
 /**
  * Por qué se cortó una cadena de la oficina, como lo manda el Engine (un
@@ -25,6 +28,12 @@ export const isChainReason = (reason: string): boolean => REASONS.has(reason)
 
 export function chainReasonKey(reason: string | null | undefined): I18nKey {
   return (reason && isChainReason(reason) ? `agency.chain.${reason}` : 'agency.chain.unknown') as I18nKey
+}
+
+/** Lo que dice el aviso de una cadena cortada: por qué y, si el Engine lo cuenta, el detalle («Ana gastó su presupuesto de hoy»). */
+export function chainStopText(stop: { reason?: string; detail?: string } | undefined, t: Translate): string {
+  const why = t(chainReasonKey(stop?.reason), { max: CHAIN_MAX_HOPS })
+  return stop?.detail ? `${why} · ${agencyReason(stop.detail, t)}` : why
 }
 
 /**

@@ -49,8 +49,14 @@ const PHRASES: readonly EnginePhrase[] = [
   [/^exit code (?<value>-?\d+)$/, 'schedules.reason.exit_code'],
   [/^timed out after (?<value>\d+(?:\.\d+)?)s$/, 'schedules.reason.timed_out'],
   [/^Not run: (?<value>.+)$/s, 'schedules.reason.not_run'],
-  // Una regla o una rutina de la Agency que no pudo empezar.
+  // Su conversación no la deja correr.
+  [/^Session .+ is closed; resume it before starting turns\.$/, 'schedules.reason.conversation_closed'],
+  // Una regla o una rutina de la Agency que no pudo empezar, ella o su flujo.
   [/^Its agent was archived\.$/, 'schedules.reason.agent_archived'],
+  [/^This agent was archived; its conversation is read-only\.$/, 'schedules.reason.agent_archived'],
+  [/^An archived team runs no flows\.$/, 'schedules.reason.team_archived'],
+  [/^No flow named .+ in the team «(?<team>.+)»\.$/s, 'schedules.reason.flow_gone'],
+  [/^The flow «(?<name>.+)» waits for what (?<agents>.+) still need \(the team's «To get started» list\)\.$/s, 'schedules.reason.flow_waits_setup'],
   [/^The Agency is not running\.$/, 'schedules.reason.agency_off'],
   [/^The connector (?<server>.+) is not available to this rule\.$/, 'schedules.reason.connector_unavailable'],
   [/^(?<server>.+) · (?<tool>.+) is blocked in its permissions\.$/, 'schedules.reason.tool_blocked'],
@@ -94,8 +100,8 @@ export function reasonText(reason: string, t: Translate): string {
   const said = phraseText(PHRASES, reason, t)
   if (said) return said
   const unwoken = NOT_WOKEN.exec(reason)?.[1]
-  // Cada nombre trae detrás su código («Ana (unknown_name)»): basta con el nombre.
-  if (unwoken) return t('schedules.reason.not_woken', { names: unwoken.replace(/ \([a-z_]+\)/g, '') })
+  // Cada nombre trae detrás su código («Beto (ventas) (unknown_name)»): basta con el nombre, con sus propios paréntesis.
+  if (unwoken) return t('schedules.reason.not_woken', { names: unwoken.replace(/ \([a-z]+(?:_[a-z]+)+\)(?=, |$)/g, '') })
   const why = UNDELIVERED.exec(reason)?.[1]
   return why ? t('schedules.reason.not_delivered', { value: phraseText(UNDELIVERED_WHY, why, t) ?? why }) : reason
 }

@@ -102,6 +102,24 @@ describe('the words', () => {
     expect(triggerText(action({ trigger: 'pulse' }), [], t)).toBe('Su vistazo periódico')
   })
 
+  it('never tells a scheduled task that did not get done as one that finished', () => {
+    const run = (outcome: PresenceInboxItem['outcome'], detail = '') => kept({ event: 'schedule.run.completed', category: 'schedule', title: 'Resumen diario', detail, outcome })
+    expect(itemText(run('completed'), t)).toBe('Terminó una tarea programada: «Resumen diario»')
+    expect(itemText(run('failed'), t)).toBe('Falló una tarea programada: «Resumen diario»')
+    expect(itemText(run('blocked'), t)).toBe('Una tarea programada quedó bloqueada: «Resumen diario»')
+    expect(itemText(run('cancelled'), t)).toBe('Se canceló una tarea programada: «Resumen diario»')
+    expect(itemText(run('skipped'), t)).toBe('Una tarea programada no corrió: «Resumen diario»')
+    // Un Engine de antes no dice cómo acabó.
+    expect(itemText(run(undefined), t)).toBe('Terminó una tarea programada: «Resumen diario»')
+    const item = run('blocked', 'nobody answered in time: fs.write: D:/nota.md')
+    expect(attentionText({ kind: 'event', item }, t)).toMatchObject({
+      title: 'Una tarea programada quedó bloqueada: «Resumen diario»', body: 'Nadie respondió a tiempo el permiso que pedía: fs.write: D:/nota.md',
+    })
+    usePresenceStore.setState({ orders: [], actions: [], kept: [item] })
+    wrap(<PresenceAutonomy index={2} />)
+    expect(screen.getByTestId('presence-kept-item').textContent).toBe('Una tarea programada quedó bloqueada: «Resumen diario»Nadie respondió a tiempo el permiso que pedía: fs.write: D:/nota.md')
+  })
+
   it('does not repeat what the app already tells', () => {
     expect(attentionText({ kind: 'event', item: kept({ event: 'schedule.run.needs_you', category: 'schedule' }) }, t)).toBeNull()
     expect(attentionText({ kind: 'event', item: kept() }, t)).toEqual({ title: 'No se pudo abrir un PR: «Panel»', body: 'push rejected', sessionId: null })

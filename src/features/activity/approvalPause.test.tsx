@@ -95,4 +95,11 @@ describe('a permission nobody answered', () => {
     view(lapsed({}))
     expect(screen.getByTestId('approval-retry').textContent).toContain('Rinari siguió sin ese paso')
   })
+
+  it('does not say that an hour went by when who asked stopped before', () => {
+    view(lapsed({ reason: 'turn_cancelled' }))
+    const card = screen.getByTestId('approval-retry').textContent
+    expect(card).toContain('Se detuvo antes de tu respuesta: ese paso no se hizo.')
+    expect(card).not.toContain('hora')
+  })
 })

@@ -13,6 +13,7 @@ import { RinariAvatar } from '../rinari/RinariAvatar'
 import { OfficeApprovals } from './OfficeApprovals'
 import { openErrand } from './OfficePanels'
 import { useAgencyData } from './AgencyData'
+import { agencyReason } from './agencyReason'
 import { CHAIN_MAX_HOPS, chainReasonKey, chainResumeText } from './chainStop'
 import { postState, type PostState } from './postState'
 import ScrollToBottom from '../../components/chat/ScrollToBottom'
@@ -179,7 +180,7 @@ function ChainStopped({ message, messages, team }: { message: OfficeMessage; mes
         <p className="agency-office-stop-title">{t('agency.chain.stoppedLine')}</p>
         <p className="agency-office-stop-why">
           {t(chainReasonKey(notice.reason), { max: CHAIN_MAX_HOPS })}
-          {notice.detail ? <span className="agency-office-stop-detail"> · {notice.detail}</span> : null}
+          {notice.detail ? <span className="agency-office-stop-detail"> · {agencyReason(notice.detail, t)}</span> : null}
         </p>
       </div>
       {text && (

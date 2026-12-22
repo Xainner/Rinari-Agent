@@ -670,9 +670,10 @@ function ApprovalBadge({ expiresAt }: { expiresAt?: number }) {
 }
 
 /**
- * Una aprobación que caducó sin respuesta (plan «Entornos», R28): tu turno se
- * quedó esperándote ahí (`paused`), o el trabajo siguió sin ese paso (una tarea
- * programada, un subagente). «Reintentar» manda un mensaje nuevo pidiendo
+ * Una aprobación que se cerró sin respuesta (plan «Entornos», R28): tu turno se
+ * quedó esperándote ahí (`paused`), el trabajo siguió sin ese paso (una tarea
+ * programada, un subagente), o quien la pedía se detuvo antes: el turno, o un
+ * subagente al que se le acabó su tiempo. «Reintentar» manda un mensaje nuevo pidiendo
  * repetirlo, con su nombre; el modelo vuelve a pedir el permiso. Con el turno en
  * curso, el mensaje sigue las reglas de escribir mientras trabaja.
  */
@@ -691,7 +692,7 @@ function ApprovalRetry({ item, step }: { item: ApprovalTimelineItem; step: strin
   }
   return (
     <div className="mt-2.5 flex flex-wrap items-center gap-2" data-testid="approval-retry" data-approval={item.approvalId}>
-      <span className="min-w-0 flex-1 text-[12px] text-[var(--text-muted)]">{t(item.paused ? 'approval.pausedHint' : 'approval.expiredHint')}</span>
+      <span className="min-w-0 flex-1 text-[12px] text-[var(--text-muted)]">{t(item.paused ? 'approval.pausedHint' : item.reason === 'turn_cancelled' ? 'approval.cutHint' : 'approval.expiredHint')}</span>
       <button type="button" className="btn btn-secondary btn-sm" disabled={state !== 'idle'} onClick={() => void retry()}>
         {state === 'sent' ? t('approval.retrySent') : t('approval.retry')}
       </button>

@@ -131,6 +131,12 @@ export function attentionText(payload: Record<string, unknown>, t: Translate): {
   return null
 }
 
+/** The bell's row of something she could not wait to tell: what happened, or what she did on her own. */
+export const toldRow = (id: string) => `presence:${id}`
+
+/** The bell's row of a reply she proposed. */
+export const replyRow = (id: string) => toldRow(`proposal:${id}`)
+
 /** Lo que pasó y espera la respuesta del dueño: un permiso, una pregunta o alguien que pide entrar. */
 const WAITS_FOR_OWNER = new Set(['approval.requested', 'question.requested', 'channel.requested'])
 

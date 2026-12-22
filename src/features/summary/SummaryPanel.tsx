@@ -20,6 +20,7 @@ import { showUsageReport } from '../usage/usageReport'
 import { useAgentRunningCount } from '../terminal/agentTab'
 import { useFileWorkspace } from '../files/FileWorkspace'
 import { branchChangeText } from '../engine/useSessionList'
+import { workRoot } from '../projects/workRoot'
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover'
 import type { TurnTimeline } from '../activity/types'
 import { compareUrl, useConversationSummary, useRepoStatus } from './summaryData'
@@ -110,8 +111,9 @@ function Panel({ sessionId, record, timelines, onClose }: { sessionId: string; r
   // --- datos ---------------------------------------------------------------
   const project = record?.project_id ? data?.projects.find((item) => item.id === record.project_id) ?? null : null
   const root = record?.project_root ?? null
-  const folder = root ?? record?.current_cwd ?? null
-  const gitStatus = root ? data?.projectStatusByRoot[root] ?? null : null
+  const work = workRoot(record)
+  const folder = work ?? record?.current_cwd ?? null
+  const gitStatus = work ? data?.projectStatusByRoot[work] ?? null : null
   const git = gitStatus?.status?.available ? gitStatus.status : null
   const branchNotice = useBranchNoticeStore((state) => state.bySession[sessionId])
   const model = record ? data?.models.find((item) => item.id === record.model_id)?.alias ?? record.model_id : null

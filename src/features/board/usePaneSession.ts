@@ -18,6 +18,7 @@ import {
 } from '../engine/sessionSelectors'
 import { unreadResultCount, unreadTurnIds, useBoardAttentionStore } from '../../stores/boardAttention'
 import { useProjectRootWatch } from '../projects/useProjectRootWatch'
+import { workRoot } from '../projects/workRoot'
 import { readAllUnread } from '../notifications/readMarks'
 import { usePendingQuestions } from '../questions/usePendingQuestions'
 import { selectReasoning, useSessionUiStore } from '../../stores/sessionUi'
@@ -109,14 +110,15 @@ export function usePaneSession(sessionId: string): PaneSession {
   }, [commands, sessionId, attempt, data.engineGeneration])
 
   const projectRoot = record?.kind === 'PROJECT' ? (record.project_root ?? null) : null
-  useProjectRootWatch(projectRoot, commands.loadProjectStatus, { enabled: data.ready })
+  const gitRoot = record?.kind === 'PROJECT' ? workRoot(record) : null
+  useProjectRootWatch(gitRoot, commands.loadProjectStatus, { enabled: data.ready })
   const project = useMemo(() => {
     if (!record) return null
     if (record.project_id) return data.projects.find((item) => item.id === record.project_id) ?? null
     return data.projects.find((item) => item.root === record.project_root) ?? null
   }, [data.projects, record])
-  const gitStatus = projectRoot ? (data.projectStatusByRoot[projectRoot] ?? null) : null
-  const gitError = projectRoot ? (data.projectStatusErrorByRoot[projectRoot] ?? null) : null
+  const gitStatus = gitRoot ? (data.projectStatusByRoot[gitRoot] ?? null) : null
+  const gitError = gitRoot ? (data.projectStatusErrorByRoot[gitRoot] ?? null) : null
   const activeModel = useMemo(() => selectSessionModel(data.models, record), [data.models, record])
 
   const send = useCallback(

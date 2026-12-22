@@ -10,6 +10,7 @@ import { useEngineConnection } from './useEngineConnection'
 import { useProjects } from '../projects/useProjects'
 import { useProjectPromotionReveal } from '../projects/useProjectPromotionReveal'
 import { useProjectRootWatch } from '../projects/useProjectRootWatch'
+import { workRoot } from '../projects/workRoot'
 import { useSessionList } from './useSessionList'
 import { useTurnRuntime } from './useTurnRuntime'
 import { selectSessionModel, selectSessionTimelines } from './sessionSelectors'
@@ -144,9 +145,10 @@ export function useEngineSession() {
   }, [contextEngine])
   const activeProjectRoot =
     activeRecord?.kind === 'PROJECT' ? (activeRecord.project_root ?? null) : null
+  const activeWorkRoot = activeRecord?.kind === 'PROJECT' ? workRoot(activeRecord) : null
 
-  /** Git vivo de la raíz Normal activa; los paneles del board vigilan la suya. */
-  useProjectRootWatch(activeProjectRoot, projects.loadStatus, { enabled: connection.ready })
+  /** Git vivo de la carpeta de la sesión Normal activa; los paneles del board vigilan la suya. */
+  useProjectRootWatch(activeWorkRoot, projects.loadStatus, { enabled: connection.ready })
 
   const afterEngineReady = useCallback(async () => {
     runtime.resetForNewEngine()
@@ -519,9 +521,9 @@ export function useEngineSession() {
   const historyPhase = sessions.activeSession !== ''
     ? (sessions.historyPhases[sessions.activeSession] ?? 'unloaded')
     : 'loaded'
-  const activeGitStatus = activeProjectRoot ? (projects.statusByRoot[activeProjectRoot] ?? null) : null
-  const activeGitError = activeProjectRoot
-    ? (projects.statusErrorByRoot[activeProjectRoot] ?? null)
+  const activeGitStatus = activeWorkRoot ? (projects.statusByRoot[activeWorkRoot] ?? null) : null
+  const activeGitError = activeWorkRoot
+    ? (projects.statusErrorByRoot[activeWorkRoot] ?? null)
     : null
 
   // Normal keeps its historical semantics: a session with no explicit model

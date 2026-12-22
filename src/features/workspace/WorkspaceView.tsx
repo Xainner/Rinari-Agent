@@ -3,6 +3,7 @@ import { useI18n } from '../../i18n'
 import { motion } from 'framer-motion'
 import { instant, spring, useCalmMotion } from '../../lib/motion'
 import type { SessionSummary } from '../../services/engine'
+import { workRoot } from '../projects/workRoot'
 import ChangesPanel from './ChangesPanel'
 import CheckpointsPanel from './CheckpointsPanel'
 import ArtifactsPanel from './ArtifactsPanel'
@@ -34,8 +35,8 @@ interface WorkspaceViewProps {
 }
 
 /**
- * Vista workspace: cambios, tareas, verificación y checkpoints del proyecto
- * de la sesión (project_root, o cwd en CHAT); artefactos y contexto de la
+ * Vista workspace: cambios, tareas, verificación y checkpoints de la carpeta
+ * en la que trabaja la sesión (`workRoot`, o cwd en CHAT); artefactos y contexto de la
  * sesión. Solo lectura salvo restaurar checkpoint (con preview + confirmación).
  */
 export default function WorkspaceView({
@@ -55,7 +56,7 @@ export default function WorkspaceView({
     else setLocalTab(next)
   }
 
-  const path = session?.project_root ?? session?.current_cwd ?? null
+  const path = workRoot(session) ?? session?.current_cwd ?? null
 
   const scope = WORKSPACE_TAB_SCOPE[tab]
 

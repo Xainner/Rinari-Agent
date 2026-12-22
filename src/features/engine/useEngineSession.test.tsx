@@ -243,6 +243,21 @@ describe('useEngineSession per-session primitives', () => {
     await waitFor(() => expect(toastWarning).toHaveBeenCalled())
   })
 
+  it('follows the Git state of the folder the session works in: a child, its own copy of the project', async () => {
+    const copy = 'C:/repo/.rinari-worktrees/rinari/idea'
+    const hook = await mount([
+      session('mother', { kind: 'PROJECT', project_root: 'C:/repo', work_root: 'C:/repo' }),
+      session('child', { kind: 'PROJECT', project_root: 'C:/repo', current_cwd: copy, work_root: copy }),
+    ])
+    calls.length = 0
+    await act(async () => { await hook.result.current.selectSession('child') })
+    await waitFor(() => expect(commandsNamed('project_status').at(-1)?.[1]).toEqual({ path: copy }))
+    // Its project is still the project's folder.
+    expect(hook.result.current.activeProjectRoot).toBe('C:/repo')
+    await act(async () => { await hook.result.current.selectSession('mother') })
+    await waitFor(() => expect(commandsNamed('project_status').at(-1)?.[1]).toEqual({ path: 'C:/repo' }))
+  })
+
   it('forgets a deleted session, from here or from the Engine command', async () => {
     const hook = await mount([session('s1'), session('s2'), session('s3')])
     expect(hook.result.current.sessionsById.s2).toBeTruthy()

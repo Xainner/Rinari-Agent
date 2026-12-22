@@ -110,6 +110,14 @@ it('describes schedules in the owner language and checks drafts before sending',
   expect(runTone('blocked')).toBe('warn')
 })
 
+it('a reason cut at two lines is whole on hover: the file it asked for is at its end', async () => {
+  const wanted = 'fs.write: D:\\Informes de ventas\\2026\\diciembre\\resumen final del mes.xlsx'
+  vi.mocked(engineApi.scheduleGet).mockResolvedValue({ task: task(), runs: [run({ status: 'blocked', reason: `nobody answered in time: ${wanted}`, summary: null })] })
+  wrap(<SchedulesView onOpenSession={() => {}} />)
+  const told = `Nadie respondió a tiempo el permiso que pedía: ${wanted}`
+  expect((await screen.findByText(told)).title).toBe(told)
+})
+
 it('lists tasks with their history and opens the conversation of a run', async () => {
   const onOpenSession = vi.fn()
   wrap(<SchedulesView onOpenSession={onOpenSession} />)

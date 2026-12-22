@@ -2,7 +2,7 @@
 // Rinari Agency (D-18): las reglas de un agente en el panel lateral. Van por
 // permisos: la que crea el agente o el dueño ya existe (no hay propuestas);
 // se editan, se prueban, se pausan y muestran su historial.
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { chooseOption } from '../../test/select'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -181,8 +181,9 @@ it('its history lists the runs and opens the conversation of one', async () => {
   render(<I18nProvider lang="es"><RulesView sessionId="ses_1" /></I18nProvider>)
   await userEvent.click(await screen.findByTestId('agency-rule-history'))
   const list = await screen.findByTestId('agency-rule-runs')
-  expect(list.textContent).toContain('gmail no respondió')
-  expect(list.textContent).toContain('Nada nuevo')
+  // Cut at one line, whole on hover.
+  expect(within(list).getByText('gmail no respondió').title).toBe('gmail no respondió')
+  expect(within(list).getByText('Nada nuevo').title).toBe('Nada nuevo')
   // Only a run with a conversation offers to open it.
   const open = screen.getAllByTestId('agency-rule-run-open')
   expect(open).toHaveLength(1)

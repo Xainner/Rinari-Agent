@@ -26,7 +26,7 @@ import {
   runsHere,
   useScheduleForm,
 } from './scheduleModel'
-import { reasonText, summaryText } from './runReason'
+import { reasonText, runText } from './runReason'
 
 const TONE_CLASS: Record<ReturnType<typeof runTone>, string> = {
   ok: 'border-emerald-500/40 text-[var(--success)]',
@@ -274,9 +274,8 @@ export default function SchedulesView({ onOpenSession }: { onOpenSession: (sessi
                             <pre>{run.summary}</pre>
                           </details>
                         ) : (
-                          <span className="line-clamp-2">
-                            {run.reason ? reasonText(run.reason, t) : summaryText(run.summary ?? '', t)}
-                          </span>
+                          // Dos líneas pueden dejar fuera lo que pedía el permiso: entero al pasar el ratón.
+                          <span className="line-clamp-2" title={runText(run, t)}>{runText(run, t)}</span>
                         )}
                       </span>
                       {run.session_id && (

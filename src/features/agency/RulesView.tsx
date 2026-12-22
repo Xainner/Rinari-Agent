@@ -6,7 +6,7 @@ import { useI18n, type I18nKey } from '../../i18n'
 import { cn } from '../../lib/utils'
 import { JobCancelledError, JobTimeoutError, runJob, useJobSignal } from './jobEvents'
 import { commandMessage, engineApi, onEngineEvent, type ScheduledRun, type ScheduledTask, type ScheduledTaskInput, type ScheduledToolSpec } from '../../services/engine'
-import { reasonText, summaryText } from '../schedules/runReason'
+import { reasonText, runText } from '../schedules/runReason'
 import { describeSchedule, formatWhen, SCHEDULES_CHANGED_EVENT } from '../schedules/scheduleModel'
 import { useAgencyStore } from '../../stores/agency'
 import { useOptionalEngineData } from '../engine/EngineContext'
@@ -168,7 +168,7 @@ function RuleRuns({ rule, agentId }: { rule: ScheduledTask; agentId: string }) {
               {formatWhen(run.started_at ?? run.scheduled_for, locale)}
               {run.trigger === 'manual' ? ` · ${t('agency.rules.runManual')}` : ''}
             </span>
-            {(run.reason || run.summary) && <span className="block truncate text-[11.5px] text-[var(--text-subtle)]">{run.reason ? reasonText(run.reason, t) : summaryText(run.summary ?? '', t)}</span>}
+            {(run.reason || run.summary) && <span className="block truncate text-[11.5px] text-[var(--text-subtle)]" title={runText(run, t)}>{runText(run, t)}</span>}
           </span>
           {run.session_id && (
             <button

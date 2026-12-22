@@ -100,6 +100,11 @@ export function reasonText(reason: string, t: Translate): string {
   return why ? t('schedules.reason.not_delivered', { value: phraseText(UNDELIVERED_WHY, why, t) ?? why }) : reason
 }
 
+/** Lo que cuenta la fila de una ejecución en un historial: por qué terminó así o, si salió bien, qué hizo. */
+export function runText(run: { reason: string | null; summary: string | null }, t: Translate): string {
+  return run.reason ? reasonText(run.reason, t) : summaryText(run.summary ?? '', t)
+}
+
 /** Lo que hizo una ejecución que salió bien: lo que dijo el modelo o el programa, o una frase del Engine. */
 export function summaryText(summary: string, t: Translate): string {
   return phraseText([[/^Started the flow «(?<name>.+)» \(run [^()]+\)\.$/, 'schedules.summary.flow_started']], summary, t) ?? summary

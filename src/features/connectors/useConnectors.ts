@@ -10,10 +10,13 @@ import {
   type ConnectorCapabilities,
   type ConnectorState,
 } from './connectorModel'
-import { listenConnectorEvents, useConnectorEvents } from './connectorStore'
+import { useShownEngine } from '../../stores/environments'
+import { connectorsOf, listenConnectorEvents, useConnectorEvents } from './connectorStore'
 
 export interface ConnectorItem {
   key: string
+  /** El entorno donde está guardado. */
+  engine: string
   server: McpServer
   entry: McpCatalogEntry | null
   auth: McpAuthStatus | null
@@ -27,12 +30,13 @@ export interface ConnectorItem {
  * describe y, para los de OAuth, si hay sesión iniciada.
  */
 export function useConnectors(caps: ConnectorCapabilities) {
+  const engine = useShownEngine()
   const [servers, setServers] = useState<McpServer[] | null>(null)
   const [catalog, setCatalog] = useState<McpCatalogEntry[]>([])
   const [auth, setAuth] = useState<Record<string, McpAuthStatus>>({})
   const [error, setError] = useState<string | null>(null)
-  const live = useConnectorEvents((state) => state.live)
-  const tick = useConnectorEvents((state) => state.tick)
+  const live = useConnectorEvents((state) => connectorsOf(state, engine).live)
+  const tick = useConnectorEvents((state) => connectorsOf(state, engine).tick)
   const capsRef = useRef(caps)
   capsRef.current = caps
   const running = useRef<Promise<void> | null>(null)
@@ -40,25 +44,26 @@ export function useConnectors(caps: ConnectorCapabilities) {
 
   const load = useCallback(async () => {
     const { catalog: withCatalog, oauth: withOAuth } = capsRef.current
+    // The environment is named in every call: the ones after a wait still ask the same one.
     try {
       const [list, entries] = await Promise.all([
-        engineApi.mcpList(),
-        withCatalog ? engineApi.mcpCatalogList().then((result) => result.entries).catch(() => [] as McpCatalogEntry[]) : Promise.resolve([] as McpCatalogEntry[]),
+        engineApi.mcpList(engine),
+        withCatalog ? engineApi.mcpCatalogList(engine).then((result) => result.entries).catch(() => [] as McpCatalogEntry[]) : Promise.resolve([] as McpCatalogEntry[]),
       ])
       setServers(list.servers)
-      useConnectorEvents.getState().prune(list.servers.map((server) => server.name))
+      useConnectorEvents.getState().prune(engine, list.servers.map((server) => server.name))
       setCatalog(entries)
       setError(null)
       if (withOAuth) {
         const oauth = list.servers.filter((server) => server.auth?.kind === 'oauth')
-        const statuses = await Promise.all(oauth.map((server) => engineApi.mcpAuthStatus(server.name).catch(() => null)))
+        const statuses = await Promise.all(oauth.map((server) => engineApi.mcpAuthStatus(server.name, engine).catch(() => null)))
         setAuth(Object.fromEntries(statuses.filter((status): status is McpAuthStatus => status !== null).map((status) => [status.name, status])))
       }
     } catch (err) {
       setError(commandMessage(err))
       setServers((current) => current ?? [])
     }
-  }, [])
+  }, [engine])
 
   // Una recarga pedida durante otra no se pierde: se hace una más al terminar,
   // con las capacidades de ese momento, y quien la pidió espera esa.
@@ -88,9 +93,9 @@ export function useConnectors(caps: ConnectorCapabilities) {
       const server = withLive(raw, live[raw.name])
       const entry = byServer.get(serverKey(server)) ?? null
       const status = auth[server.name] ?? null
-      return { key: serverKey(server), server, entry, auth: status, state: connectorState(server, status), name: displayName(server, entry) }
+      return { key: serverKey(server), engine, server, entry, auth: status, state: connectorState(server, status), name: displayName(server, entry) }
     }))
-  }, [servers, catalog, auth, live])
+  }, [servers, catalog, auth, live, engine])
 
-  return { items, servers, catalog, error, loaded: servers !== null, reload }
+  return { engine, items, servers, catalog, error, loaded: servers !== null, reload }
 }

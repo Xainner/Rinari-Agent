@@ -1886,21 +1886,23 @@ export const engineApi = {
   /** «Reconectar»: vuelve a conectar ya, en segundo plano; el resultado llega con `mcp.status.changed`. */
   mcpReconnect: (name: string) => platform().command<{ server: McpServer }>("mcp_reconnect", { name }),
   /** Inicia sesión con OAuth: Rinari abre el navegador predeterminado y espera la vuelta. */
-  mcpAuthStart: (name: string, options: { open_browser?: boolean; timeout_s?: number } = {}) =>
-    platform().command<McpAuthStart>("mcp_auth_start", { name, ...options }),
-  mcpAuthStatus: (name: string) => platform().command<McpAuthStatus>("mcp_auth_status", { name }),
-  mcpAuthCancel: (name: string) => platform().command<{ name: string, cancelled: boolean }>("mcp_auth_cancel", { name }),
+  mcpAuthStart: (name: string, engine?: string) =>
+    platform().command<McpAuthStart>("mcp_auth_start", { name }, engine ? { engine } : undefined),
+  mcpAuthStatus: (name: string, engine?: string) =>
+    platform().command<McpAuthStatus>("mcp_auth_status", { name }, engine ? { engine } : undefined),
+  mcpAuthCancel: (name: string, engine?: string) =>
+    platform().command<{ name: string, cancelled: boolean }>("mcp_auth_cancel", { name }, engine ? { engine } : undefined),
   mcpAuthSignout: (name: string) =>
     platform().command<{ name: string, revoked: boolean, removed: boolean, cancelled: boolean }>("mcp_auth_signout", { name }),
-  mcpToolsList: (name: string, scope?: string) =>
-    platform().command<{ server: McpToolPermissions }>("mcp_tools_list", { name, scope }),
+  mcpToolsList: (name: string, scope?: string, engine?: string) =>
+    platform().command<{ server: McpToolPermissions }>("mcp_tools_list", { name, scope }, engine ? { engine } : undefined),
   /** `decision: null` vuelve al valor por defecto del servidor; una anotación `null`, a la del servidor. */
   mcpToolsSet: (request: { name: string; tool: string; decision?: McpDecision | null; annotations?: McpHints | null; scope?: string }) =>
     platform().command<{ server: McpToolPermissions, tool: McpToolPermission }>("mcp_tools_set", { request }),
   mcpToolsSetDefault: (request: { name: string; decision: McpDecision | null; scope?: string }) =>
     platform().command<{ server: McpToolPermissions }>("mcp_tools_set_default", { request }),
-  mcpCatalogList: () =>
-    platform().command<{ version: string | number, verified_at?: string | null, entries: McpCatalogEntry[] }>("mcp_catalog_list"),
+  mcpCatalogList: (engine?: string) =>
+    platform().command<{ version: string | number, verified_at?: string | null, entries: McpCatalogEntry[] }>("mcp_catalog_list", undefined, engine ? { engine } : undefined),
   mcpCatalogAdd: (input: McpCatalogAddInput) =>
     platform().command<{ server: McpServer, entry_id: string, next: 'sign_in' | 'connect' }>("mcp_catalog_add", { ...input }),
   /** Lo que otras apps de este equipo declaran, o un JSON pegado: solo nombres de secretos, nunca valores. */

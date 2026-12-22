@@ -393,6 +393,22 @@ describe('Ajustes → Presencia → Mensajes', () => {
     expect(screen.queryByTestId('presence-msg-inbox-form')).toBeNull()
   })
 
+  it('offers the connectors of where Presence lives, not those of the environment in use', async () => {
+    usePresenceStore.setState({ engine: 'srv' })
+    const server = (name: string) => ({ name, enabled: true, connected: true }) as engine.McpServer
+    const list = vi.spyOn(engineApi, 'mcpList').mockImplementation(async (from) => ({ servers: [server(from === 'srv' ? 'server-mail' : 'desk-mail')] }))
+    const tools = vi.spyOn(engineApi, 'mcpToolsList').mockResolvedValue({ server: { tools: [{ tool: 'list_messages', title: 'Listar', description: '' }] } } as never)
+    wrap(<MessagesSettings />)
+    await userEvent.click(screen.getByTestId('presence-msg-add-inbox'))
+    await userEvent.click(screen.getByTestId('presence-msg-kind'))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /^Conector/ }))
+    await waitFor(() => expect(list).toHaveBeenCalledWith('srv'))
+    await userEvent.click(await screen.findByRole('button', { name: /^Conector/ }))
+    expect(screen.queryByRole('menuitem', { name: 'desk-mail' })).toBeNull()
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'server-mail' }))
+    await waitFor(() => expect(tools).toHaveBeenCalledWith('server-mail', undefined, 'srv'))
+  })
+
   it('adds a rule for everyone else, and refuses one without a name', async () => {
     const set = echo()
     wrap(<MessagesSettings />)

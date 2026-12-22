@@ -20,7 +20,7 @@ import { ConnectorLogo } from './ConnectorLogo'
 import { TestResult } from './McpServerDialog'
 import { SegChoice } from './SegChoice'
 import { SegTabPanel, SegTabs } from './SegTabs'
-import { useConnectorEvents, type ConnectorLogEntry } from './connectorStore'
+import { connectorsOf, useConnectorEvents, type ConnectorLogEntry } from './connectorStore'
 import { AccountLine, KindChip, PrimaryButton, serverSummary, StateChip, StateHint, type ConnectorActions } from './ConnectorParts'
 import type { ConnectorItem } from './useConnectors'
 
@@ -113,13 +113,13 @@ type HintChoice = 'server' | 'yes' | 'no'
 
 function ToolsPanel({ item, actions }: { item: ConnectorItem; actions: ConnectorActions }) {
   const { t } = useI18n()
-  const { server } = item
+  const { engine, server } = item
   const scope = server.scope === 'project' ? 'project' : undefined
   const [data, setData] = useState<McpToolPermissions | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [saving, setSaving] = useState<string | null>(null)
-  const tick = useConnectorEvents((state) => state.tick)
+  const tick = useConnectorEvents((state) => connectorsOf(state, engine).tick)
   // Cada lectura lleva su número y un cambio guardado sube el contador: una lectura
   // que empezó antes y vuelve después no deshace lo que el dueño acaba de elegir.
   const version = useRef(0)
@@ -347,7 +347,7 @@ function logText(t: (key: I18nKey, vars?: Record<string, string | number>) => st
 
 function ActivityPanel({ item }: { item: ConnectorItem }) {
   const { t, lang } = useI18n()
-  const log = useConnectorEvents((state) => state.log)
+  const log = useConnectorEvents((state) => connectorsOf(state, item.engine).log)
   const entries = log.filter((entry) => entry.server === item.server.name)
   return (
     <div className="space-y-2" data-testid="connector-activity">

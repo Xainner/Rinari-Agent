@@ -79,7 +79,7 @@ it('signs in with progress from the events and says «signed in», not «connect
   mount()
   const user = userEvent.setup()
   await user.click(await within(await findCard('notion')).findByRole('button', { name: 'Iniciar sesión' }))
-  expect(start).toHaveBeenCalledWith('notion')
+  expect(start).toHaveBeenCalledWith('notion', 'local')
   const dialog = await screen.findByTestId('connector-signin')
   expect(await within(dialog).findByText('Abrí tu navegador. Termina de iniciar sesión ahí.')).toBeTruthy()
   act(() => bridge.emitEngineEvent({ type: 'event', event: 'mcp.auth.progress', payload: { name: 'notion', flow_id: 'f1', stage: 'exchanging_code' } }))
@@ -98,7 +98,7 @@ it('cancels a pending sign-in and explains a refused one', async () => {
   const dialog = await screen.findByTestId('connector-signin')
   expect(await within(dialog).findByText(/No pude abrir el navegador/)).toBeTruthy()
   await user.click(within(dialog).getByRole('button', { name: 'Cancelar inicio de sesión' }))
-  expect(cancel).toHaveBeenCalledWith('notion')
+  expect(cancel).toHaveBeenCalledWith('notion', 'local')
   await waitFor(() => expect(screen.queryByTestId('connector-signin')).toBeNull())
 
   vi.spyOn(engineApi, 'mcpAuthStart').mockRejectedValueOnce({ code: 'MCP_AUTH_FAILED', message: 'no client', details: { code: 'OAUTH_CLIENT_REQUIRED', hint: 'oauth_client_required', message: 'needs a client' } })
@@ -120,7 +120,7 @@ it('cancelling while the sign-in still starts cancels it in the Engine, and the 
   act(() => bridge.emitEngineEvent({ type: 'event', event: 'mcp.auth.progress', payload: { name: 'notion', flow_id: 'f9', stage: 'registering' } }))
   await waitFor(() => expect(dialog.querySelector('[data-state="current"]')?.textContent).toContain('Preparar el cliente'))
   await user.click(within(dialog).getByRole('button', { name: 'Cancelar inicio de sesión' }))
-  expect(cancel).toHaveBeenCalledWith('notion')
+  expect(cancel).toHaveBeenCalledWith('notion', 'local')
   await waitFor(() => expect(screen.queryByTestId('connector-signin')).toBeNull())
   // If the Engine still answered with a sign-in waiting for the browser, it is cancelled too.
   await act(async () => resolve({ name: 'notion', flow_id: 'f9', authorize_url: 'https://auth.example/a', redirect_uri: 'http://127.0.0.1:5555/callback', browser_opened: true, client: 'registered' }))
@@ -135,12 +135,43 @@ it('leaving Conectores mid sign-in cancels it and does not start another on retu
   await user.click(await within(await findCard('notion')).findByRole('button', { name: 'Iniciar sesión' }))
   await screen.findByTestId('connector-signin')
   view.unmount()
-  expect(cancel).toHaveBeenCalledWith('notion')
+  expect(cancel).toHaveBeenCalledWith('notion', 'local')
   expect(useSignIn.getState().name).toBeNull()
   mount()
   await findCard('notion')
   expect(screen.queryByTestId('connector-signin')).toBeNull()
   expect(start).toHaveBeenCalledTimes(1)
+})
+
+it('cancels a sign-in where it was asked, whatever environment is in use by then', async () => {
+  const { setContextEngine } = await import('../../platform/environments')
+  vi.spyOn(engineApi, 'mcpAuthStart').mockReturnValue(new Promise(() => {}))
+  const cancel = vi.spyOn(engineApi, 'mcpAuthCancel').mockResolvedValue({ name: 'notion', cancelled: true })
+  const view = mount()
+  const user = userEvent.setup()
+  await user.click(await within(await findCard('notion')).findByRole('button', { name: 'Iniciar sesión' }))
+  await screen.findByTestId('connector-signin')
+  try {
+    // Leaving Settings goes back to the environment of the open conversation.
+    act(() => setContextEngine('srv'))
+    view.unmount()
+    expect(cancel).toHaveBeenCalledWith('notion', 'local')
+  } finally {
+    setContextEngine('local')
+  }
+})
+
+it('what a connector of the same name does in another environment is not told here', async () => {
+  mount()
+  const user = userEvent.setup()
+  const files = await findCard('files')
+  act(() => bridge.emitEngineEvent({ type: 'event', event: 'mcp.status.changed', payload: { name: 'files', status: 'connected', connection: { tools: 3, resources: false, attempts: 1 } } }))
+  act(() => bridge.emitEngineEvent({ type: 'event', event: 'mcp.status.changed', engine: 'srv', payload: { name: 'files', status: 'reauth_required' } }))
+  expect(await within(files).findByText('Conectado')).toBeTruthy()
+  expect(within(files).queryByText('Hay que reconectar')).toBeNull()
+  await user.click(within(files).getByRole('button', { name: 'Detalles' }))
+  await user.click(within(await screen.findByTestId('connector-detail')).getByRole('tab', { name: 'Actividad' }))
+  expect((await screen.findByTestId('connector-activity')).querySelectorAll('li')).toHaveLength(1)
 })
 
 it('sets Allow / Ask / Block per tool, the connector default and corrects an annotation', async () => {

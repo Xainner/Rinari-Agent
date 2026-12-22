@@ -8,11 +8,12 @@
  * `platform/environments.ts`; aquí está lo que se pinta.
  */
 
+import { useSyncExternalStore } from 'react'
 import { create } from 'zustand'
 
 import type { EngineStatus } from '../platform/engineStatus'
 import type { EnginesView } from '../../electron/shared/contracts'
-import { LOCAL_ENGINE, forgetEngine } from '../platform/environments'
+import { LOCAL_ENGINE, contextEngine, forgetEngine, onContextEngineChange } from '../platform/environments'
 
 export interface EnvironmentView {
   /** `local` o el id del servidor emparejado: a dónde van sus llamadas. */
@@ -144,6 +145,17 @@ export const useEnvironments = create<EnvironmentsState>((set, get) => ({
     set({ settingsEngine: engine })
   },
 }))
+
+/**
+ * The environment of what a screen shows: the one being edited in Settings or,
+ * anywhere else, the one its calls go to. Settings knows it while it draws;
+ * the calls follow once it has drawn.
+ */
+export function useShownEngine(): string {
+  const editing = useEnvironments((state) => state.settingsEngine)
+  const context = useSyncExternalStore(onContextEngineChange, contextEngine)
+  return editing ?? context
+}
 
 /** El entorno `engine`, si existe. */
 export function environmentOf(engine: string | null | undefined): EnvironmentView | undefined {

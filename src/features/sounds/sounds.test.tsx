@@ -94,6 +94,18 @@ it('a turn that finishes while you are elsewhere sounds; one loaded from history
   expect(played).toEqual(['soft/success.mp3', 'soft/error.mp3'])
 })
 
+it('a turn that paused on a permission calls you; it did not fail (A7)', () => {
+  const { dispatch } = mountCoordinator()
+  dispatch('turn.started', { session_id: 'ses_a', turn_id: 't1' })
+  dispatch('turn.stopped', { session_id: 'ses_a', turn_id: 't1', reason: 'approval_expired', recoverable: true })
+  settle()
+  expect(played).toEqual(['soft/attention.mp3'])
+  dispatch('turn.started', { session_id: 'ses_a', turn_id: 't2' })
+  dispatch('turn.stopped', { session_id: 'ses_a', turn_id: 't2', reason: 'loop', recoverable: true })
+  settle()
+  expect(played).toEqual(['soft/attention.mp3', 'soft/error.mp3'])
+})
+
 it('the conversation you are looking at stays quiet unless you ask for it', () => {
   vi.spyOn(document, 'hasFocus').mockReturnValue(true)
   refreshWindowAttentionForTests()

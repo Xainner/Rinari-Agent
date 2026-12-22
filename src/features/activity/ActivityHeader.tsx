@@ -6,6 +6,7 @@ import { elapsedLabel } from './TurnMeta'
 import TokenUsage from './TokenUsageIndicator'
 import type { TurnTimeline } from './types'
 import { ActivityText } from './ActivityText'
+import { isPaused } from './stopText'
 
 type Translate = ReturnType<typeof useI18n>['t']
 
@@ -60,8 +61,10 @@ export function ActivityHeader({ timeline, now, previous = false }: { timeline: 
   const duration = turnDuration(timeline, now)
   let label: string
   if (state.kind !== 'action' && !active) {
-    // G-1: cortado por el límite de salida no es «completada».
-    const ending = timeline.status === 'completed' && timeline.cut ? 'cut' : timeline.status
+    // G-1: cortado por el límite de salida no es «completada»; parado en un
+    // permiso que nadie contestó, no es «detenido»: te espera (A7).
+    const ending = timeline.status === 'completed' && timeline.cut ? 'cut'
+      : timeline.status === 'stopped' && isPaused(timeline.stopReason) ? 'paused' : timeline.status
     label = t(`activity.terminal.${ending}` as I18nKey)
     if (duration !== null) label = t(`activity.terminal.${ending}Duration` as I18nKey, { duration: elapsedLabel(duration) })
     else label += ` · ${t('activity.durationUnknown')}`

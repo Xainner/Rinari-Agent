@@ -14,6 +14,7 @@ import { useSessionDockStore } from '../../stores/sessionDock'
 import { useUIStore } from '../../stores/ui'
 import type { RuntimeStore } from '../engine/runtimeStore'
 import type { TurnTimeline } from '../activity/types'
+import { isPaused } from '../activity/stopText'
 import { getPendingQuestions, subscribePendingQuestions } from '../questions/usePendingQuestions'
 import { parsePlan } from '../plan/planModel'
 import { revealBoardAttention } from './boardCommands'
@@ -166,10 +167,12 @@ export function useBoardNotifications(options: UseBoardNotificationsOptions): vo
         const turn = runtime.getState().timelines[item.turnId]
         const text = finalText(turn)
         const plan = item.outcome === 'completed' && turn?.mode === 'plan' && notificationPrefs().planReady
-        const outcome: NotifyOutcome = plan ? 'plan' : OUTCOME[item.outcome]
+        // Paró en un permiso que nadie contestó: no terminó, te espera (A7).
+        const waits = item.outcome === 'stopped' && isPaused(turn?.stopReason)
+        const outcome: NotifyOutcome = plan ? 'plan' : waits ? 'needsYou' : OUTCOME[item.outcome]
         const detail = plan
           ? (text ? parsePlan(text).title || null : null)
-          : item.outcome === 'completed' ? text : turn?.error ?? null
+          : waits ? t('notify.approvalPaused') : item.outcome === 'completed' ? text : turn?.error ?? null
         notify('terminal', item.sessionId, outcome, detail, item.turnId)
         return
       }

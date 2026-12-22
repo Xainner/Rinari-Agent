@@ -571,6 +571,7 @@ function mergeEventItem(
       grantTarget: text(payload.grant_target) || prior?.grantTarget,
       reason: text(payload.reason) || prior?.reason,
       expiresAt: expiryOf(payload.expires_at) ?? prior?.expiresAt,
+      ...(payload.paused === true || prior?.paused ? { paused: true } : {}),
     }
   }
   if (event.startsWith('turn.changes.')) {
@@ -739,6 +740,20 @@ function terminalStatus(event: string): TimelineStatus | null {
   return null
 }
 
+/** Por qué paró un turno (`turn.stopped`): lo mismo en vivo que al reabrir la conversación. */
+function stopReasonOf(payload: Record<string, unknown>): TurnStopReason {
+  const details = (payload.details ?? {}) as Record<string, unknown>
+  const stop = (details.stop ?? {}) as Record<string, unknown>
+  return {
+    code: text(payload.reason) || 'stopped',
+    message: text(details.content),
+    loop: text(stop.loop) || undefined,
+    budget: text(stop.budget) || undefined,
+    limit: number(stop.limit),
+    recoverable: payload.recoverable === true || undefined,
+  }
+}
+
 function normalizePersistedTurn(turn: TimelineTurn): TurnTimeline {
   let timeline: TurnTimeline = {
     turnId: turn.turn_id,
@@ -757,6 +772,8 @@ function normalizePersistedTurn(turn: TimelineTurn): TurnTimeline {
     errorDetails: turn.terminal?.error && typeof turn.terminal.error === 'object'
       ? (turn.terminal.error as { details?: Record<string, unknown> }).details : undefined,
     cut: turn.status === 'completed' && turn.terminal?.kind === 'truncated' ? true : undefined,
+    // Sin él, un turno reabierto no decía por qué paró ni ofrecía «Continuar».
+    stopReason: turn.status === 'stopped' && turn.terminal ? stopReasonOf(turn.terminal) : undefined,
     items: [],
   }
   for (const item of turn.items) {
@@ -1026,16 +1043,7 @@ export function turnTimelineReducer(state: TurnTimelineState, action: TimelineAc
         errorRetryable: event === 'turn.failed' ? errorRetryable(payload.error) : timeline.errorRetryable,
         errorDetails: event === 'turn.failed' && payload.error && typeof payload.error === 'object' ? (payload.error as { details?: Record<string, unknown> }).details : timeline.errorDetails,
         cut: event === 'turn.completed' ? (text(payload.kind) === 'truncated' || undefined) : timeline.cut,
-        stopReason: event === 'turn.stopped'
-          ? {
-              code: text(payload.reason) || 'stopped',
-              message: text((payload.details as Record<string, unknown> | undefined)?.content),
-              loop: text(((payload.details as Record<string, unknown> | undefined)?.stop as Record<string, unknown> | undefined)?.loop) || undefined,
-              budget: text(((payload.details as Record<string, unknown> | undefined)?.stop as Record<string, unknown> | undefined)?.budget) || undefined,
-              limit: number(((payload.details as Record<string, unknown> | undefined)?.stop as Record<string, unknown> | undefined)?.limit),
-              recoverable: payload.recoverable === true || undefined,
-            } satisfies TurnStopReason
-          : timeline.stopReason,
+        stopReason: event === 'turn.stopped' ? stopReasonOf(payload) : timeline.stopReason,
       }
     } else if (event === 'steer.returned') {
       // Lo que el turno no llegó a leer vuelve al compositor (useTurnRuntime).

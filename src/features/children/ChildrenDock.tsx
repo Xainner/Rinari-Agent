@@ -192,7 +192,7 @@ export function ChildRow({ child, decisions = true, compact = false }: { child: 
         </span>
         <button type="button" className="child-row-title" onClick={open} title={t('children.open')}>
           <span className="child-row-name">{title}</span>
-          <span className={cn('child-row-state', working && 'activity-text-shimmer')}>{t(`children.state.${child.state}`)}</span>
+          <span className={cn('child-row-state', child.state === 'working' && 'activity-text-shimmer')}>{t(`children.state.${child.state}`)}</span>
         </button>
         {child.branch && <span className="child-chip is-branch" title={child.worktree_path ?? undefined}><GitBranch size={11} aria-hidden="true" /><code>{child.branch}</code></span>}
         {files.length > 0 && !compact && <span className="child-chip" title={files.join('\n')}><FileText size={11} aria-hidden="true" />{t('children.files', { n: files.length })}</span>}

@@ -77,6 +77,20 @@ it('toasts a live unread result once, with a "go to pane" action, and never twic
   expect(toastCalls).toHaveLength(1)
 })
 
+it('a turn that paused on a permission needs you; it did not just stop (A7)', () => {
+  const runtime = createRuntimeStore()
+  render(<I18nProvider lang="es"><Harness runtime={runtime} memberKey="a|b" /></I18nProvider>)
+  const stop = (session_id: string, turn_id: string, reason: string) => {
+    runtime.getState().dispatch(event('turn.started', { session_id, turn_id }))
+    runtime.getState().dispatch(event('turn.stopped', { session_id, turn_id, reason, recoverable: true, details: { content: 'x' } }))
+    useBoardAttentionStore.getState().observeTerminal(session_id, turn_id, 'stopped', 'live')
+    vi.advanceTimersByTime(NOTIFICATION_GROUP_WINDOW_MS + 10)
+  }
+  act(() => stop('ses_a', 't1', 'approval_expired'))
+  act(() => stop('ses_b', 't2', 'loop'))
+  expect(toastCalls.map((call) => call.text)).toEqual(['«Backend API» necesita tu intervención.', '«Docs» se detuvo.'])
+})
+
 it('groups a burst of terminals into one toast and ignores baseline history', () => {
   const runtime = createRuntimeStore()
   render(<I18nProvider lang="es"><Harness runtime={runtime} memberKey="a|b" /></I18nProvider>)

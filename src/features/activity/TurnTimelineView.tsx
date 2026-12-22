@@ -66,7 +66,7 @@ import { copyText } from '../../lib/clipboard'
 import { useOptionalEngineCommands, useOptionalEngineData } from '../engine/EngineContext'
 import { ImageActivity, ImageThumb } from './ImageActivity'
 import type { ApprovalTimelineItem, ContextTimelineItem, TimelineItem, TurnTimeline, VisionTimelineItem } from './types'
-import { approvalCopy, approvalCovers } from './approvalCopy'
+import { approvalCopy, approvalCovers, approvalStep } from './approvalCopy'
 import { activityBlocks, activityState, isChecklistCall, operationIsActive, projectActivity, turnDuration, turnIsActive } from './activityPresentation'
 import { ActivityMotion, ActivityText } from './ActivityText'
 import { ActivityDisclosure, InspectionDetails, InspectionItem, InspectionScope, childInspectionKey } from './ActivityDisclosure'
@@ -639,7 +639,6 @@ type AgentItem = Extract<TimelineItem, { type: 'agent' }>
  * ya terminado se abre desde el principio, para leerlo; uno en marcha, por
  * el final. Nunca mueve la conversación exterior ni otras tarjetas.
  */
-/** El nombre del paso que pedía permiso, como lo dice su tarjeta. */
 /** Los últimos minutos de una aprobación se marcan en aviso. */
 const APPROVAL_WARN_MS = 5 * 60_000
 
@@ -669,15 +668,12 @@ function ApprovalBadge({ expiresAt }: { expiresAt?: number }) {
   )
 }
 
-function approvalStep(copy: ReturnType<typeof approvalCopy>): string {
-  return `${copy.title}${copy.tool ? ` (${copy.tool})` : ''}${copy.target ? `: ${copy.target}` : ''}`
-}
-
 /**
- * Una aprobación que caducó sin respuesta (plan «Entornos», R28): el turno
- * siguió sin ese paso. «Reintentar» manda un mensaje nuevo pidiendo repetirlo,
- * con su nombre; el modelo vuelve a pedir el permiso. Con el turno en curso,
- * el mensaje sigue las reglas de escribir mientras trabaja.
+ * Una aprobación que caducó sin respuesta (plan «Entornos», R28): tu turno se
+ * quedó esperándote ahí (`paused`), o el trabajo siguió sin ese paso (una tarea
+ * programada, un subagente). «Reintentar» manda un mensaje nuevo pidiendo
+ * repetirlo, con su nombre; el modelo vuelve a pedir el permiso. Con el turno en
+ * curso, el mensaje sigue las reglas de escribir mientras trabaja.
  */
 function ApprovalRetry({ item, step }: { item: ApprovalTimelineItem; step: string }) {
   const { t } = useI18n()
@@ -694,7 +690,7 @@ function ApprovalRetry({ item, step }: { item: ApprovalTimelineItem; step: strin
   }
   return (
     <div className="mt-2.5 flex flex-wrap items-center gap-2" data-testid="approval-retry" data-approval={item.approvalId}>
-      <span className="min-w-0 flex-1 text-[12px] text-[var(--text-muted)]">{t('approval.expiredHint')}</span>
+      <span className="min-w-0 flex-1 text-[12px] text-[var(--text-muted)]">{t(item.paused ? 'approval.pausedHint' : 'approval.expiredHint')}</span>
       <button type="button" className="btn btn-secondary btn-sm" disabled={state !== 'idle'} onClick={() => void retry()}>
         {state === 'sent' ? t('approval.retrySent') : t('approval.retry')}
       </button>

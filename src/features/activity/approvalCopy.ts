@@ -190,3 +190,9 @@ export function approvalCopy(item: ApprovalTimelineItem, t: Translate): Approval
     risk: RISK[item.risk] ? t(RISK[item.risk]) : item.risk,
   }
 }
+
+/** El nombre del paso que pedía permiso, como lo dice su tarjeta; el destino, una sola vez. */
+export function approvalStep(copy: ReturnType<typeof approvalCopy>): string {
+  const target = copy.target && !copy.title.includes(copy.target) ? `: ${copy.target}` : ''
+  return `${copy.title}${copy.tool ? ` (${copy.tool})` : ''}${target}`
+}

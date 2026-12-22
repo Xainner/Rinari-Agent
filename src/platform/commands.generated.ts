@@ -128,7 +128,6 @@ export type DesktopCommand =
   | "mcp_catalog_add"
   | "mcp_catalog_list"
   | "mcp_create"
-  | "mcp_get"
   | "mcp_import_apply"
   | "mcp_import_scan"
   | "mcp_list"
@@ -196,8 +195,6 @@ export type DesktopCommand =
   | "presence_set"
   | "process_orphan_stop"
   | "process_orphans_list"
-  | "process_persistent_list"
-  | "process_persistent_stop"
   | "project_add"
   | "project_changes"
   | "project_create"
@@ -531,7 +528,6 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   "mcp_catalog_add",
   "mcp_catalog_list",
   "mcp_create",
-  "mcp_get",
   "mcp_import_apply",
   "mcp_import_scan",
   "mcp_list",
@@ -599,8 +595,6 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   "presence_set",
   "process_orphan_stop",
   "process_orphans_list",
-  "process_persistent_list",
-  "process_persistent_stop",
   "project_add",
   "project_changes",
   "project_create",
@@ -949,7 +943,6 @@ export const ENGINE_BACKED_COMMANDS: readonly EngineBackedCommand[] = [
   "mcp_catalog_add",
   "mcp_catalog_list",
   "mcp_create",
-  "mcp_get",
   "mcp_import_apply",
   "mcp_import_scan",
   "mcp_list",
@@ -1017,8 +1010,6 @@ export const ENGINE_BACKED_COMMANDS: readonly EngineBackedCommand[] = [
   "presence_set",
   "process_orphan_stop",
   "process_orphans_list",
-  "process_persistent_list",
-  "process_persistent_stop",
   "project_add",
   "project_changes",
   "project_create",

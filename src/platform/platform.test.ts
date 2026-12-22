@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { DESKTOP_COMMANDS, platform, setPlatformForTests } from './index'
+import { ENGINE_BACKED_COMMANDS } from './commands.generated'
 import { createTestBridge, type TestBridge } from './testBridge'
 
 let bridge: TestBridge
@@ -25,6 +26,15 @@ describe('contrato de plataforma', () => {
     expect(new Set(DESKTOP_COMMANDS).size).toBe(DESKTOP_COMMANDS.length)
     expect(DESKTOP_COMMANDS).toContain('engine_status')
     expect(DESKTOP_COMMANDS).toContain('turn_start')
+  })
+
+  it('every command for the Engine is asked for somewhere in the app', () => {
+    const sources = import.meta.glob('/{src,electron}/**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+    const quoted = new Set(Object.entries(sources)
+      .filter(([file]) => !/\.(test|generated)\./.test(file))
+      .flatMap(([, source]) => [...source.matchAll(/['"`]([a-z0-9_]+)['"`]/g)].map((match) => match[1])))
+    // A name here is a row to take out: what the host asks for itself does not need one.
+    expect(ENGINE_BACKED_COMMANDS.filter((name) => !quoted.has(name))).toEqual([])
   })
 
   it('`platform()` resuelve al puente instalado y se restaura al terminar', () => {

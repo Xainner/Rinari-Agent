@@ -9,7 +9,6 @@ Repasado entrada por entrada contra el código y el `git log` el 2026-10-12.
 
 ## Lo que sigue abierto
 
-- `mcp_get` en el inventario sin ningún llamador.
 - Concurrencia por cuenta en Claude Subscription.
 - Flujos: abrir cada turno dentro del detalle de una etapa.
 - Conflictos de escritura entre paneles del mismo proyecto.
@@ -119,10 +118,6 @@ Repasado entrada por entrada contra el código y el `git log` el 2026-10-12.
 - **Tests que montaban el host directamente** — `DONE` (entrega H). Los tests
   heredados usan `createTestBridge()` y prueban el contrato de plataforma sin
   simular módulos `@tauri-apps`.
-- **`mcp_get` sin llamador** — `OPEN` (revisado 2026-10-12). Está en el
-  inventario (`desktop-command-contract.json`), en la allowlist generada y en
-  `commandMap.generated.ts`, y el Engine registra `mcp.get`, pero nada en
-  `src/` lo llama. Decidir si se retira: es superficie que nadie usa.
 - **Validación en ejecución de la allowlist** — `DONE` (entrega D).
   `electron/shared/validation.ts` usa el mismo inventario generado como
   allowlist en ejecución, y `electron/main/ipc/register.ts` valida emisor,

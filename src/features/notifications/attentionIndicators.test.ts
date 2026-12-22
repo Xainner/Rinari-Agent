@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { describeAttention, indicatorTexts, pendingBySession, summarizeAttention, type SessionPending } from './attentionIndicators'
+import { describeAttention, indicatorTexts, pendingBySession, signalOf, summarizeAttention, type SessionPending } from './attentionIndicators'
 import { emptySessionAttention, type SessionAttention } from '../../stores/boardAttention'
 
 const session = (patch: Partial<SessionPending>): SessionPending => ({ sessionId: 's', needsYou: false, unread: [], working: false, ...patch })
@@ -49,6 +49,37 @@ describe('pendingBySession', () => {
     expect(byId.b).toMatchObject({ working: true, needsYou: true })
     expect(byId.c.needsYou).toBe(true)
     expect(byId.d).toBeUndefined()
+  })
+})
+
+describe('a result that ended out of this window\'s sight', () => {
+  const runtime = { timelines: {}, approvals: [] }
+  const marks = { far: { readSeq: 4, resultSeq: 9, unread: true } }
+  const unreadOf = (attention: Record<string, SessionAttention>, outcomes = {}) =>
+    pendingBySession(runtime, attention, () => 0, marks, outcomes).find((row) => row.sessionId === 'far')!.unread
+  const receipts = (turns: SessionAttention['turns']): Record<string, SessionAttention> => ({ far: { ...emptySessionAttention(), initialized: true, turns } })
+
+  it('is unread and nothing else until somebody knows how it ended', () => {
+    const rows = pendingBySession(runtime, {}, () => 0, marks)
+    expect(rows[0].unread).toEqual(['unknown'])
+    expect(signalOf(rows[0])).toBe('unread')
+    expect(summarizeAttention(rows)).toMatchObject({ count: 1, category: 'other' })
+    // What was learnt about an older result does not speak for this one.
+    expect(unreadOf({}, { far: { seq: 4, outcome: 'failed' } })).toEqual(['unknown'])
+  })
+
+  it('counts as failed when it failed, also behind a finished one nobody read', () => {
+    const outcomes = { far: { seq: 9, outcome: 'failed' as const } }
+    expect(unreadOf({}, outcomes)).toEqual(['failed'])
+    const rows = pendingBySession(runtime, receipts({ t1: { turnId: 't1', state: 'unread', outcome: 'completed', seq: 6 } }), () => 0, marks, outcomes)
+    expect(rows[0].unread).toEqual(['completed', 'failed'])
+    expect(signalOf(rows[0])).toBe('failed')
+    expect(summarizeAttention(rows).category).toBe('failed')
+  })
+
+  it('its receipt says how it ended, also one this window had already seen', () => {
+    expect(unreadOf(receipts({ t1: { turnId: 't1', state: 'seen', outcome: 'failed', seq: 9 } }))).toEqual(['failed'])
+    expect(unreadOf(receipts({ t1: { turnId: 't1', state: 'unread', outcome: 'completed', seq: 9 } }))).toEqual(['completed'])
   })
 })
 

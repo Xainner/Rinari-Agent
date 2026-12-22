@@ -10,6 +10,10 @@ import { useSessionReads, type ReadMarks } from '../../stores/sessionReads'
 import { getPendingQuestions, subscribePendingQuestions } from '../questions/usePendingQuestions'
 import { useIndicatorPrefs } from '../../stores/indicatorPrefs'
 import { APP_NAME } from '../../lib/channel'
+import { askResultOutcome, useResultOutcomes, type ResultOutcome } from './resultOutcomes'
+
+/** How an unread result ended. `unknown`: it ended out of this window's sight and nobody has said yet. */
+export type UnreadOutcome = TerminalOutcome | 'unknown'
 
 /** Lo que pesa de una sesión para los indicadores fuera de la ventana. */
 export interface SessionPending {
@@ -17,7 +21,7 @@ export interface SessionPending {
   /** Pregunta o permiso esperando al dueño. */
   needsYou: boolean
   /** Resultado de cada turno terminado y todavía sin leer. */
-  unread: TerminalOutcome[]
+  unread: UnreadOutcome[]
   working: boolean
   /** Perfil de Rinari de la conversación, si se conoce (#34). */
   profileId?: string | null
@@ -106,13 +110,17 @@ function unreadOutcomes(receipts: SessionAttention | undefined): TerminalOutcome
 /**
  * Lo sin leer de una conversación. Con marcas del Engine (E5), él decide: leída
  * allí, no queda nada aunque un recibo local diga otra cosa; sin leer allí,
- * cuenta aunque aquí no haya recibo (terminó lejos o con la app cerrada).
+ * cuenta aunque aquí no haya recibo (terminó lejos o con la app cerrada). How
+ * that last result ended comes from its receipt or from what the Engine
+ * answered (`known`); with neither, it is `unknown`, not finished.
  */
-function unreadOf(receipts: SessionAttention | undefined, marks: ReadMarks | undefined): TerminalOutcome[] {
+function unreadOf(receipts: SessionAttention | undefined, marks: ReadMarks | undefined, known: ResultOutcome | undefined): UnreadOutcome[] {
   const local = unreadOutcomes(receipts)
   if (!marks) return local
   if (!marks.unread) return []
-  return local.length > 0 ? local : ['completed']
+  const last = Object.values(receipts?.turns ?? {}).find((receipt) => receipt.seq === marks.resultSeq)
+  if (last) return last.state === 'unread' ? local : [...local, last.outcome]
+  return [...local, known?.seq === marks.resultSeq ? known.outcome : 'unknown']
 }
 
 /** Sesiones a mirar: las del runtime (Normal y Boards) y las que tienen recibos pendientes. */
@@ -121,6 +129,7 @@ export function pendingBySession(
   attention: Record<string, SessionAttention>,
   questions: (sessionId: string) => number,
   marks: Record<string, ReadMarks> = {},
+  outcomes: Record<string, ResultOutcome> = {},
 ): SessionPending[] {
   const ids = new Set<string>()
   const working = new Set<string>()
@@ -138,7 +147,7 @@ export function pendingBySession(
   return [...ids].map((sessionId) => ({
     sessionId,
     needsYou: approvals.has(sessionId) || questions(sessionId) > 0,
-    unread: unreadOf(attention[sessionId], marks[sessionId]),
+    unread: unreadOf(attention[sessionId], marks[sessionId], outcomes[sessionId]),
     working: working.has(sessionId),
   }))
 }
@@ -241,8 +250,10 @@ export function useAttentionIndicators(
 
   useEffect(() => {
     const compute = () => {
-      const sessions = pendingBySession(runtime.getState(), useBoardAttentionStore.getState().sessions, (id) => getPendingQuestions(id).length, useSessionReads.getState().marks)
+      const marks = useSessionReads.getState().marks
+      const sessions = pendingBySession(runtime.getState(), useBoardAttentionStore.getState().sessions, (id) => getPendingQuestions(id).length, marks, useResultOutcomes.getState().bySession)
         .map((session) => ({ ...session, profileId: profileFor.current?.(session.sessionId) ?? null }))
+      for (const session of sessions) if (session.unread.includes('unknown')) askResultOutcome(session.sessionId, marks[session.sessionId].resultSeq)
       const next = summarizeAttention(sessions)
       publishPending(sessions)
       publishWorking(sessions)
@@ -261,7 +272,7 @@ export function useAttentionIndicators(
     // Preguntas: solo de las sesiones vivas (cada suscripción consulta al Engine).
     const live = new Set(liveKey ? liveKey.split('|') : [])
     for (const timeline of Object.values(runtime.getState().timelines)) if (ACTIVE.has(timeline.status)) live.add(timeline.sessionId)
-    const stops = [runtime.subscribe(compute), useBoardAttentionStore.subscribe(compute), useSessionReads.subscribe(compute), ...[...live].map((id) => subscribePendingQuestions(id, compute))]
+    const stops = [runtime.subscribe(compute), useBoardAttentionStore.subscribe(compute), useSessionReads.subscribe(compute), useResultOutcomes.subscribe(compute), ...[...live].map((id) => subscribePendingQuestions(id, compute))]
     return () => { for (const stop of stops) stop() }
     // `profileKey`: cambia cuando llegan las sesiones y se sabe su perfil.
   }, [runtime, liveKey, profileKey])

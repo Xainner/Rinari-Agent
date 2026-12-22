@@ -68,14 +68,16 @@ export function rememberSessionEngine(id: string | null | undefined, engine: str
  * Un evento de un entorno: la conversación que nombra es de allí. Las que
  * nacen dentro de un Engine (encargos de otro entorno, hijas, tareas) llegan
  * por un evento antes que por una lista; sin esto, una llamada suya iría al
- * entorno de contexto. Lo que ya se sabe por una lista no cambia.
+ * entorno de contexto. Lo que ya se sabe por una lista no cambia. An event that
+ * lists several (`session.unread.changed`) names them in `items`.
  */
 export function rememberEventEngine(event: { engine?: unknown; payload?: unknown } | null | undefined): void {
   const engine = typeof event?.engine === 'string' && event.engine ? event.engine : null
   const payload = event?.payload && typeof event.payload === 'object' ? event.payload as Record<string, unknown> : null
   if (!engine || !payload) return
   const nested = payload.session && typeof payload.session === 'object' ? (payload.session as Record<string, unknown>).id : null
-  for (const id of [payload.session_id, nested]) {
+  const listed = Array.isArray(payload.items) ? payload.items.map((item) => (item as { session_id?: unknown } | null)?.session_id) : []
+  for (const id of [payload.session_id, nested, ...listed]) {
     if (typeof id === 'string' && id && !sessionEngines.has(id)) sessionEngines.set(id, engine)
   }
 }

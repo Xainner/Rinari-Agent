@@ -105,7 +105,7 @@ describe('receipts follow the Engine', () => {
     applyReadMarks([item('s2', 0, 3)])
     const rows = pendingBySession(runtime, useBoardAttentionStore.getState().sessions, () => 0, useSessionReads.getState().marks)
     expect(rows.find((row) => row.sessionId === 's1')?.unread).toEqual(['failed'])
-    expect(rows.find((row) => row.sessionId === 's2')?.unread).toEqual(['completed'])
+    expect(rows.find((row) => row.sessionId === 's2')?.unread).toEqual(['unknown'])
     useSessionReads.getState().apply([item('s1', 8, 8)])
     const after = pendingBySession(runtime, { s1: useBoardAttentionStore.getState().sessions.s1 }, () => 0, useSessionReads.getState().marks)
     expect(after.find((row) => row.sessionId === 's1')?.unread).toEqual([])

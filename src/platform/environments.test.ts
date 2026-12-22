@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { forgetEngine, livesHere, rememberEventEngine, rememberSessionEngine, resetEnvironmentsForTests } from './environments'
+import { engineOfSession, forgetEngine, livesHere, rememberEventEngine, rememberSessionEngine, resetEnvironmentsForTests } from './environments'
 
 afterEach(() => resetEnvironmentsForTests())
 
@@ -17,6 +17,14 @@ describe('livesHere', () => {
     rememberEventEngine({ engine: 'srv-2', payload: { session_id: 'ses-born' } })
     expect(livesHere('ses-listed')).toBe(false)
     expect(livesHere('ses-born')).toBe(false)
+  })
+
+  it('an event that lists conversations says where each one lives', () => {
+    rememberSessionEngine('ses-listed', 'srv-1')
+    rememberEventEngine({ engine: 'srv-2', payload: { items: [{ session_id: 'ses-far', read_seq: 0, result_seq: 4 }, { session_id: 'ses-listed' }, null, 'x'] } })
+    expect(engineOfSession('ses-far')).toBe('srv-2')
+    // What a list already said does not change.
+    expect(engineOfSession('ses-listed')).toBe('srv-1')
   })
 
   it('olvidado el servidor, sus conversaciones dejan de contar como suyas', () => {

@@ -4075,7 +4075,7 @@ export const en: Record<I18nKey, string> = {
   'dictation.desc': "Speak instead of typing: press the composer microphone or hold Ctrl+Space. Everything is transcribed on this computer with whisper.cpp.",
   'settings.nav.conversation': "Conversation",
   'conversation.desc': "Talk to Rinari out loud, without taking turns. A voice layer listens and answers; the work is done by the chat you talk to, with its model, tools and permissions.",
-  'conversation.unsupported': "This Engine doesn't have voice conversation yet. Update Rinari to use it.",
+  'conversation.unsupported': "This engine doesn't have voice conversation yet. Update Rinari to use it.",
   'conversation.enabled': "Voice conversation",
   'conversation.enabledDesc': "Shows the call button in every chat, in Presence and on the orb. When it's off, nothing listens and nothing is billed.",
   'conversation.layer': "Voice layer",

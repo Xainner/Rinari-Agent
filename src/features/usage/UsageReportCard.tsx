@@ -117,7 +117,7 @@ export function UsageReportCard({ report: initial, sessionId, providerId: chosen
     : Number((liveContext?.last_request as { input_tokens?: number } | null)?.input_tokens ?? 0)
   const windowTokens = report.context !== undefined ? report.context?.window_tokens ?? 0 : liveContext?.window_tokens ?? 0
   const client = report.client
-  const who = client ? [client.app_version && `Rinari Agent ${client.app_version}`, client.engine_version && `Engine ${client.engine_version}`, client.profile, [client.provider, client.model].filter(Boolean).join(' / ')].filter(Boolean).join(' · ') : ''
+  const who = client ? [client.app_version && `Rinari Agent ${client.app_version}`, client.engine_version && `${t('adv.status.engine')} ${client.engine_version}`, client.profile, [client.provider, client.model].filter(Boolean).join(' / ')].filter(Boolean).join(' · ') : ''
 
   return (
     <section className="usage-report" data-testid="usage-report" data-scope={report.scope} data-loading={loading || undefined} aria-label={t('usage.title')} aria-busy={loading || undefined}>

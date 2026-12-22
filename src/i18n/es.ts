@@ -1578,7 +1578,7 @@ export const es = {
 
   /* Artifacts (Phase 10) */
   'artifacts.empty': 'Esta sesión aún no tiene artefactos.',
-  'artifacts.truncated': 'Vista truncada: el artefacto completo vive en el store del engine.',
+  'artifacts.truncated': 'Vista truncada: el artefacto completo vive en el store del motor.',
 
   /* Insight (Phase 10) */
   'context.title': 'Contexto y compactación',
@@ -1961,7 +1961,7 @@ export const es = {
   'providers.modelAliasOptional': "Alias (opcional)",
   'markdown.localImage': "Imagen local no disponible en el chat: {name}",
   'tools.title': 'Herramientas y permisos',
-  'tools.policy': 'Policy efectiva (del engine)',
+  'tools.policy': 'Policy efectiva (del motor)',
   'tools.catalog': 'Herramientas de Rinari ({n})',
   'tools.search': 'Buscar herramientas',
   'tools.noResults': 'No hay herramientas que coincidan.',
@@ -1979,7 +1979,7 @@ export const es = {
   'providers.sourceLiteral': 'API key',
   'providers.sourceEnv': 'Variable de entorno',
   'providers.sourceLiteralHint': 'La clave se guarda en el almacén de secretos de Rinari y no queda en el navegador.',
-  'providers.sourceEnvHint': 'Introduce el NOMBRE de la variable (p. ej. OPENAI_API_KEY), no el valor de la clave. El engine la resuelve en su proceso.',
+  'providers.sourceEnvHint': 'Introduce el NOMBRE de la variable (p. ej. OPENAI_API_KEY), no el valor de la clave. El motor la resuelve en su proceso.',
   'providers.keyPlaceholder': 'sk-…',
   'providers.keyEnvPlaceholder': 'OPENAI_API_KEY',
   'providers.save': 'Guardar',
@@ -4092,7 +4092,7 @@ export const es = {
   'dictation.desc': "Habla en lugar de escribir: pulsa el micrófono del composer o mantén Ctrl+Espacio. Todo se transcribe en este equipo con whisper.cpp.",
   'settings.nav.conversation': "Conversación",
   'conversation.desc': "Habla con Rinari en voz alta, sin turnos. Una capa de voz escucha y responde; el trabajo lo hace el chat con el que hablas, con su modelo, sus herramientas y sus permisos.",
-  'conversation.unsupported': "Este Engine todavía no trae la conversación por voz. Actualiza Rinari para usarla.",
+  'conversation.unsupported': "Este motor todavía no trae la conversación por voz. Actualiza Rinari para usarla.",
   'conversation.enabled': "Conversación por voz",
   'conversation.enabledDesc': "Muestra el botón de llamada en cada chat, en Presencia y en el orbe. Apagada, nada escucha ni se cobra.",
   'conversation.layer': "Capa de voz",

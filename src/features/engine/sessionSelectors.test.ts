@@ -7,14 +7,15 @@ import {
   selectBusy,
   selectHasContent,
   selectLatestTurn,
+  selectLiveSessions,
   selectSessionApprovals,
   selectSessionModel,
   selectSessionTimelines,
   selectThread,
   derivePaneStatus,
   samePaneStatus,
-  selectLatestTerminalTurn,
   selectTurnFinalText,
+  turnsBySession,
   type PaneFacts,
 } from './sessionSelectors'
 import type { ModelSummary, SessionSummary } from '../../services/engine'
@@ -42,6 +43,32 @@ describe('runtime store', () => {
     store.getState().reset()
     expect(store.getState().timelines).toEqual({})
     expect(store.getState().generation).toBe(1)
+  })
+
+  it('a frame with a word of each conversation says the same as one by one, and leaves what was shown as it was', () => {
+    const word = (turn_id: string, session_id: string, delta: string) => event('model.content.delta', { turn_id, session_id, model_call_id: `m-${turn_id}`, delta, activity_seq: 2 })
+    const words = [word('a1', 'A', 'uno '), word('b1', 'B', 'dos '), word('a1', 'A', 'tres'), event('turn.completed', { turn_id: 'b1', session_id: 'B' }), word('a1', 'A', '!')]
+    const together = storeWithTwoSessions()
+    const shown = together.getState().timelines
+    const before = { ...shown }
+    let published = 0
+    together.subscribe(() => { published += 1 })
+    together.getState().dispatchMany(words)
+    expect(published).toBe(1)
+    expect(together.getState().timelines).not.toBe(shown)
+    expect(shown).toEqual(before)
+    expect(Object.keys(shown).every((id) => shown[id] === before[id])).toBe(true)
+
+    const apart = storeWithTwoSessions()
+    for (const action of words) apart.getState().dispatch(action)
+    expect(together.getState().timelines).toEqual(apart.getState().timelines)
+    expect(together.getState().busySessions).toEqual(apart.getState().busySessions)
+    // The next frame starts from what this one showed, without touching it.
+    const second = together.getState().timelines
+    const a1 = second.a1
+    together.getState().dispatchMany([word('a1', 'A', ' más'), word('a1', 'A', '.')])
+    expect(second.a1).toBe(a1)
+    expect(together.getState().timelines.a1).not.toBe(a1)
   })
 
   it('keeps the busy set reference across content deltas of a session', () => {
@@ -75,6 +102,51 @@ describe('session selectors', () => {
     const second = selectSessionTimelines(store.getState(), 'A')
     expect(second).not.toBe(first)
     expect(second.a1.status).toBe('completed')
+  })
+
+  it('groups the turns once per change, and only the conversation that changed gets a new group', () => {
+    const store = storeWithTwoSessions()
+    const { dispatch, resetSessions } = store.getState()
+    const groups = () => turnsBySession(store.getState().timelines)
+    const plain = () => {
+      const all: Record<string, string[]> = {}
+      for (const turn of Object.values(store.getState().timelines)) (all[turn.sessionId] ??= []).push(turn.turnId)
+      return all
+    }
+    const listed = () => Object.fromEntries([...groups()].map(([id, turns]) => [id, Object.keys(turns)]))
+    const first = groups()
+    expect(groups()).toBe(first)
+
+    dispatch(event('turn.started', { turn_id: 'a2', session_id: 'A' }))
+    dispatch(event('turn.started', { turn_id: 'c1', session_id: 'C' }))
+    expect(listed()).toEqual(plain())
+    expect(listed().A).toEqual(['a1', 'a2'])
+    expect(groups().get('B')).toBe(first.get('B'))
+    const before = groups()
+
+    // A server that comes back: only its conversations are forgotten.
+    resetSessions((id) => id === 'A')
+    expect(listed()).toEqual(plain())
+    expect(groups().has('A')).toBe(false)
+    expect(selectSessionTimelines(store.getState(), 'A')).toEqual({})
+    expect(groups().get('B')).toBe(before.get('B'))
+    expect(groups().get('C')).toBe(before.get('C'))
+
+    // The same id in another runtime is another turn: nothing of this one is left in it.
+    const other = createRuntimeStore()
+    other.getState().dispatch(event('turn.started', { turn_id: 'b1', session_id: 'Z' }))
+    expect([...turnsBySession(other.getState().timelines)].map(([id, turns]) => [id, Object.keys(turns)])).toEqual([['Z', ['b1']]])
+    expect(listed()).toEqual(plain())
+  })
+
+  it('says which conversations have a turn going on, always in the same order', () => {
+    const store = createRuntimeStore()
+    const { dispatch } = store.getState()
+    for (const id of ['C', 'A', 'B']) dispatch(event('turn.started', { turn_id: `t-${id}`, session_id: id }))
+    expect(selectLiveSessions(store.getState())).toEqual(['A', 'B', 'C'])
+    dispatch(event('turn.completed', { turn_id: 't-A', session_id: 'A' }))
+    dispatch(event('approval.requested', { turn_id: 't-C', session_id: 'C', approval_id: 'ap1', capability: 'shell.exec' }))
+    expect(selectLiveSessions(store.getState())).toEqual(['B', 'C'])
   })
 
   it('uses stable empty values and busy/content booleans', () => {
@@ -204,7 +276,7 @@ describe('pane status (§8.5)', () => {
     ])
     expect(status({ timelines: done.timelines, receipts: receipts({ t1: { turnId: 't1', state: 'unread', outcome: 'completed' } }) }))
       .toMatchObject({ kind: 'done', turnId: 't1', latestTerminalTurnId: 't1', latestOutcome: 'completed', unread: true, unreadResultCount: 1 })
-    expect(selectTurnFinalText(selectLatestTerminalTurn(done, 'A'))).toBe('listo')
+    expect(selectTurnFinalText(selectLatestTurn(done, 'A'))).toBe('listo')
     const failed = stateAfter([
       ['turn.started', { turn_id: 't1', session_id: 'A' }],
       ['turn.failed', { turn_id: 't1', session_id: 'A', error: { message: 'boom' } }],

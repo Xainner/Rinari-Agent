@@ -59,7 +59,10 @@ Project headers collapse their sessions. Composer selectors close upon selection
 - Una conversación de la barra lateral se arrastra al board (B.4.2): una guía
   marca dónde cae, entre dos paneles o al final; si ya estaba, se mueve ahí.
 - Estado por sesión: el runtime del motor vive en un store con selectores por
-  sesión (`sessionSelectors`), cada Composer trabaja sobre su propia clave de
+  sesión (`sessionSelectors`). Los turnos se agrupan por conversación una vez
+  por cambio (`turnsBySession`) y solo la que cambió estrena grupo: una palabra
+  de una no hace trabajar a las demás, y lo que llega de varias en el mismo
+  cuadro se publica junto. Cada Composer trabaja sobre su propia clave de
   borrador y el razonamiento de la siguiente petición se guarda por sesión
   (`rinari.sessionUi.v1`). La vista Normal (`SingleSessionView`) y los paneles
   del board consumen las mismas primitivas (`sendTo`, `useModelFor`, `setModeFor`…).

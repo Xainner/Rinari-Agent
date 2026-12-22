@@ -858,7 +858,27 @@ function normalizePersistedTurn(turn: TimelineTurn): TurnTimeline {
   return timeline
 }
 
-export function turnTimelineReducer(state: TurnTimelineState, action: TimelineAction): TurnTimelineState {
+/**
+ * Several actions published as one (`dispatchMany`). The map of turns the first
+ * one made has not been seen by anybody yet, so the next ones write on it: with
+ * many conversations answering at once, copying every turn of all of them for
+ * each word was most of the work.
+ */
+export interface TimelineBatch {
+  timelines?: Record<string, TurnTimeline>
+}
+
+function withTurn(timelines: Record<string, TurnTimeline>, turn: TurnTimeline, batch: TimelineBatch | undefined): Record<string, TurnTimeline> {
+  if (batch && batch.timelines === timelines) {
+    timelines[turn.turnId] = turn
+    return timelines
+  }
+  const next = { ...timelines, [turn.turnId]: turn }
+  if (batch) batch.timelines = next
+  return next
+}
+
+export function turnTimelineReducer(state: TurnTimelineState, action: TimelineAction, batch?: TimelineBatch): TurnTimelineState {
   if (action.type === 'message/sent') {
     return {
       ...state,
@@ -1130,12 +1150,8 @@ export function turnTimelineReducer(state: TurnTimelineState, action: TimelineAc
     : event === 'approval.resolved' || event === 'approval.expired'
       ? state.approvals.filter((item) => item.approval_id !== text(payload.approval_id))
       : state.approvals
-  return {
-    ...state,
-    timelines: { ...state.timelines, [turnId]: timeline },
-    busySessions: busyCopy(state.busySessions, sessionId, sessionStaysBusy(state.timelines, state.busySessions, sessionId, turnId, timeline)),
-    approvals,
-  }
+  const busySessions = busyCopy(state.busySessions, sessionId, sessionStaysBusy(state.timelines, state.busySessions, sessionId, turnId, timeline))
+  return { ...state, timelines: withTurn(state.timelines, timeline, batch), busySessions, approvals }
 }
 
 export function engineEventAction(event: EngineEventMsg, now = Date.now()): TimelineAction | null {

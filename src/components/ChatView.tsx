@@ -10,7 +10,7 @@ import type { ModelRefreshResult, ModelSummary, ProviderSummary } from '../servi
 import type { TurnTimeline } from '../features/activity/types'
 import { buildChatStream } from '../features/activity/buildChatStream'
 import { projectActivity, turnIsActive } from '../features/activity/activityPresentation'
-import { selectLatestTurn } from '../features/engine/sessionSelectors'
+import { newestTurn } from '../features/engine/sessionSelectors'
 import TurnTimelineView from '../features/activity/TurnTimelineView'
 import { ActivityLayoutContext, type ActivityLayout } from '../features/activity/activityLayout'
 import { useI18n } from '../i18n'
@@ -227,7 +227,7 @@ function ChatView({
   const [planStarting, setPlanStarting] = useState(false)
   const planStartingRef = useRef(false)
   const [dismissedPlans, setDismissedPlans] = useState<Set<string>>(() => new Set())
-  const latestTurn = selectLatestTurn({ timelines }, sessionId) ?? undefined
+  const latestTurn = newestTurn(timelines, (turn) => turn.sessionId === sessionId) ?? undefined
   const pendingPlan = sessionMode === 'plan' && latestTurn?.mode === 'plan' && latestTurn.status === 'completed' && latestTurn.items.some(item => item.type === 'model' && item.outputKind === 'final' && item.content) && !dismissedPlans.has(latestTurn.turnId) && !isStreaming
   const reports = useUsageReports((state) => state.bySession[sessionId])
   useEffect(() => { if (sessionId) void useUsageReports.getState().load(sessionId) }, [sessionId])

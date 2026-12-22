@@ -10,7 +10,7 @@ import { I18nProvider, translate } from '../../i18n'
 import { engineApi, type PresenceAction, type PresenceAutonomy as Autonomy, type PresenceInboxItem, type PresenceOrder } from '../../services/engine'
 import { usePresenceStore } from '../../stores/presence'
 import { useEnvironments } from '../../stores/environments'
-import { attentionText, costText, itemText, triggerText } from './autonomy'
+import { attentionText, costText, itemDetail, itemText, triggerText } from './autonomy'
 import AutonomySettings from './AutonomySettings'
 import { buildBriefing } from './briefing'
 import PresenceAutonomy from './PresenceAutonomy'
@@ -86,6 +86,14 @@ describe('the words', () => {
   it('names the event, the cost and why she acted', () => {
     expect(itemText(kept(), t)).toBe('No se pudo abrir un PR: «Panel»')
     expect(itemText(kept({ event: 'something.new', title: '' }), t)).toBe('Pasó algo que debes ver')
+    // Where the Engine kept a code, its words; the rest, as it came.
+    expect(itemDetail(kept({ event: 'schedule.run.completed', detail: 'loop' }), t)).toBe('Se detuvo sola: se repetía sin avanzar.')
+    expect(itemDetail(kept({ event: 'schedule.run.completed', detail: 'Started the flow «Informe» (run flowrun_1).' }), t)).toBe('Empezó el flujo «Informe».')
+    expect(itemDetail(kept({ event: 'agency.chain.stopped', detail: 'too_many_hops' }), t)).toBe('Llegó a 8 saltos entre agentes, el tope de una cadena.')
+    expect(itemDetail(kept({ event: 'mcp.status.changed', detail: 'reauth_required' }), t)).toContain('La sesión venció')
+    expect(itemDetail(kept({ event: 'mcp.status.changed', detail: 'error' }), t)).toBe('Prueba de nuevo; si sigue, revisa la configuración del conector.')
+    expect(itemDetail(kept(), t)).toBe('push rejected')
+    expect(attentionText({ kind: 'event', item: kept({ event: 'agency.chain.stopped', detail: 'no_chief' }) }, t)?.body).toBe('Un recado sin destinatario espera: el equipo no tiene jefe todavía.')
     expect(costText(0.0123, 'en')).toBe('$0.01')
     expect(costText(0.004, 'en')).toBe('$0.004')
     expect(costText(null, 'en')).toBeNull()

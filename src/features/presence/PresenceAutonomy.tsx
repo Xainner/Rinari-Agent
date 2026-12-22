@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { useI18n } from '../../i18n'
 import { commandMessage } from '../../services/engine'
 import { usePresenceStore } from '../../stores/presence'
-import { actionMeta, actionText, canUndo, costText, isSentReply, itemText, orderMeta, triggerText } from './autonomy'
+import { actionMeta, actionText, canUndo, costText, isSentReply, itemDetail, itemText, orderMeta, triggerText } from './autonomy'
 import { SentReplyCard } from './PresenceReplies'
 
 /** Cuántas acciones de «Hice sola» se ven en el panel. */
@@ -117,7 +117,7 @@ export default function PresenceAutonomy({ index }: { index: number }) {
               <span className="presence-card-dot" aria-hidden="true" />
               <span className="presence-card-text">
                 <b title={itemText(item, t)}>{itemText(item, t)}</b>
-                {item.detail ? <span title={item.detail}>{item.detail}</span> : null}
+                {item.detail ? <span title={itemDetail(item, t)}>{itemDetail(item, t)}</span> : null}
               </span>
             </div>
           ))}

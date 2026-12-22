@@ -7,6 +7,7 @@ import { useI18n, type I18nKey } from '../../i18n'
 import { commandMessage, engineApi, onEngineEvent } from '../../services/engine'
 import { useAgencyStore } from '../../stores/agency'
 import { cn } from '../../lib/utils'
+import { phraseText, type EnginePhrase } from '../schedules/runReason'
 import type { Errand, ErrandStatus } from './types'
 
 const TONE: Record<ErrandStatus, string> = {
@@ -22,12 +23,21 @@ const TONE: Record<ErrandStatus, string> = {
 /** Motivos que el Engine da como código: se dicen en el idioma del dueño. */
 const REASON_CODES = new Set([
   'stopped_by_owner', 'too_many_returns', 'team archived', 'its agent left',
-  // Cómo terminó su turno: alguien lo detuvo, o se detuvo solo (`turn.stopped`).
-  'turn.cancelled', 'loop', 'stagnation', 'emergency_limit', 'empty_response',
+  // Cómo terminó su turno: alguien lo detuvo, falló sin decir por qué, o se detuvo solo (`turn.stopped`).
+  'turn.cancelled', 'turn.failed', 'loop', 'stagnation', 'emergency_limit', 'empty_response',
+  'wait_cancelled', 'over_budget',
 ])
+/** Lo que el Engine escribe cuando el puesto no puede empezar. */
+const REASON_PHRASES: readonly EnginePhrase[] = [
+  [/^(?<name>.+) used today's budget; raise it or wait until tomorrow\.$/, 'agency.errand.reason.agent_over_budget'],
+  [/^The team (?<name>.+) used today's budget\.$/, 'agency.errand.reason.team_over_budget'],
+  [/^The Agency used today's budget\.$/, 'agency.errand.reason.agency_over_budget'],
+  [/^This agent was archived; its conversation is read-only\.$/, 'agency.errand.reason.agent_archived'],
+]
+/** Por qué un recado volvió o se trabó. Lo que escribió una persona, o un error, se dice como llegó. */
 function reasonText(reason: string, t: ReturnType<typeof useI18n>['t']): string {
-  if (!REASON_CODES.has(reason)) return reason
-  return t(`agency.errand.reason.${reason.replace(/ /g, '_')}` as I18nKey)
+  if (REASON_CODES.has(reason)) return t(`agency.errand.reason.${reason.replace(/ /g, '_')}` as I18nKey)
+  return phraseText(REASON_PHRASES, reason, t) ?? reason
 }
 
 /**

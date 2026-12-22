@@ -21,8 +21,10 @@ const REASONS = new Set([
 /** Saltos entre agentes que da una cadena antes de cortarse (D-31). */
 export const CHAIN_MAX_HOPS = 8
 
+export const isChainReason = (reason: string): boolean => REASONS.has(reason)
+
 export function chainReasonKey(reason: string | null | undefined): I18nKey {
-  return (reason && REASONS.has(reason) ? `agency.chain.${reason}` : 'agency.chain.unknown') as I18nKey
+  return (reason && isChainReason(reason) ? `agency.chain.${reason}` : 'agency.chain.unknown') as I18nKey
 }
 
 /**

@@ -8,7 +8,8 @@ import { requestSound } from '../../services/notificationSounds'
 import { plainExcerpt } from '../../services/notificationText'
 import { useNotificationCenter, type CenterNotification } from '../../stores/notificationCenter'
 import { useUIStore } from '../../stores/ui'
-import { RUN_STATUS_KEYS, SCHEDULES_CHANGED_EVENT, describeSchedule, formatWhen, reasonText, useScheduleForm } from './scheduleModel'
+import { reasonText, summaryText } from './runReason'
+import { RUN_STATUS_KEYS, SCHEDULES_CHANGED_EVENT, describeSchedule, formatWhen, useScheduleForm } from './scheduleModel'
 import { scheduleProfileOf, type ScheduleOwnerHint } from './scheduleProfile'
 import { LOCAL_ENGINE } from '../../platform/environments'
 import { runNotifies } from './NotifyField'
@@ -230,7 +231,7 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
         return
       }
       const reason = typeof payload.reason === 'string' ? payload.reason : ''
-      const detail = reason ? reasonText(reason, tr) : plainExcerpt(String(payload.summary ?? ''), 600)
+      const detail = reason ? reasonText(reason, tr) : plainExcerpt(summaryText(String(payload.summary ?? ''), tr), 600)
       const title = tr('schedules.runFinished', { name, status: RUN_STATUS_KEYS[status] ? tr(RUN_STATUS_KEYS[status]) : status })
       const problem = status !== 'completed'
       if (runNotifies(notifyLevel, problem)) {

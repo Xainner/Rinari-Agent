@@ -22,11 +22,11 @@ import {
   SCHEDULES_CHANGED_EVENT,
   describeSchedule,
   formatWhen,
-  reasonText,
   runTone,
   runsHere,
   useScheduleForm,
 } from './scheduleModel'
+import { reasonText, summaryText } from './runReason'
 
 const TONE_CLASS: Record<ReturnType<typeof runTone>, string> = {
   ok: 'border-emerald-500/40 text-[var(--success)]',
@@ -275,7 +275,7 @@ export default function SchedulesView({ onOpenSession }: { onOpenSession: (sessi
                           </details>
                         ) : (
                           <span className="line-clamp-2">
-                            {run.reason ? reasonText(run.reason, t) : run.summary ?? ''}
+                            {run.reason ? reasonText(run.reason, t) : summaryText(run.summary ?? '', t)}
                           </span>
                         )}
                       </span>

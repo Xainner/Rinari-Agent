@@ -1,6 +1,8 @@
 import type { I18nKey } from '../../i18n'
 import type { PresenceAction, PresenceInboxItem, PresenceOrder, PresenceReply } from '../../services/engine'
 import { numberFormat } from '../../lib/numberFormat'
+import { CHAIN_MAX_HOPS, chainReasonKey, isChainReason } from '../agency/chainStop'
+import { reasonText, summaryText } from '../schedules/runReason'
 
 /**
  * La autonomía de Presencia contada en la app (`presence_autonomy_v1`,
@@ -48,6 +50,16 @@ export function eventLabel(event: string, t: Translate): string {
 export function itemText(item: Pick<PresenceInboxItem, 'event' | 'title'>, t: Translate): string {
   const label = eventLabel(item.event, t)
   return item.title ? t('presence.auto.eventIn', { label, title: item.title }) : label
+}
+
+/** Su detalle. Donde el Engine guardó un código («loop», «too_many_hops»), va en palabras. */
+export function itemDetail(item: Pick<PresenceInboxItem, 'event' | 'detail'>, t: Translate): string {
+  const { event, detail } = item
+  if (event === 'schedule.run.completed') return summaryText(reasonText(detail, t), t)
+  if (event === 'agency.chain.stopped' && isChainReason(detail)) return t(chainReasonKey(detail), { max: CHAIN_MAX_HOPS })
+  if (event === 'mcp.status.changed' && detail === 'reauth_required') return t('connectors.hint.reauth_required')
+  if (event === 'mcp.status.changed' && detail === 'error') return t('connectors.hint.unknown')
+  return detail
 }
 
 export function costText(usd: number | null, lang: string): string | null {
@@ -114,7 +126,7 @@ export function attentionText(payload: Record<string, unknown>, t: Translate): {
     if (ALREADY_NOTIFIED.has(item.event)) return null
     // Un aviso que ella escribió (plan 0.4.6 §11.1): sus palabras, tal cual.
     if (item.event === 'presence.note') return { title: t('presence.attention.title'), body: item.title, sessionId: item.session_id ?? null }
-    return { title: itemText(item, t), body: item.detail, sessionId: item.session_id ?? null }
+    return { title: itemText(item, t), body: itemDetail(item, t), sessionId: item.session_id ?? null }
   }
   return null
 }

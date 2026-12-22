@@ -1,18 +1,22 @@
 import { useBoardStore, type CollapsibleStatus } from '../../stores/board'
 import { unreadTurnIds, useBoardAttentionStore } from '../../stores/boardAttention'
 import { useBoardStatusStore } from '../../stores/boardStatus'
+import { useProfileStore } from '../profiles/profileStore'
 import { readAllUnread } from '../notifications/readMarks'
+import { focusedPane, visiblePanes } from './profilePanes'
 
 /**
  * Comandos del board con destino estable (los stores). Toolbar, menú, paleta y
  * atajos despachan estas mismas funciones; ninguna toca el Engine ni marca
- * lecturas como efecto secundario de colapsar o expandir.
+ * lecturas como efecto secundario de colapsar o expandir. They only reach the
+ * panes on screen (`visiblePanes`): another profile's keep their place, their
+ * unread results and their focus.
  */
 
 export function collapseFocusedPane(): boolean {
-  const state = useBoardStore.getState()
-  if (!state.focusedPaneId) return false
-  state.setCollapsed(state.focusedPaneId, true)
+  const pane = focusedPane()
+  if (!pane) return false
+  useBoardStore.getState().setCollapsed(pane.paneId, true)
   return true
 }
 
@@ -22,12 +26,12 @@ export function collapseFocusedPane(): boolean {
  */
 export function expandPaneShortcut(): boolean {
   const state = useBoardStore.getState()
-  const target = state.focusedPaneId
-    ?? (state.panes.some((pane) => pane.paneId === state.lastExpandedPaneId) ? state.lastExpandedPaneId : null)
-    ?? state.panes.find((pane) => pane.collapsed)?.paneId
-    ?? null
+  const panes = visiblePanes()
+  const target = focusedPane()
+    ?? panes.find((pane) => pane.paneId === state.lastExpandedPaneId)
+    ?? panes.find((pane) => pane.collapsed)
   if (!target) return false
-  state.expandPane(target, { focus: true })
+  state.expandPane(target.paneId, { focus: true })
   return true
 }
 
@@ -43,7 +47,7 @@ export function expandAllPanes(): void {
  * modo ya estaba activo. Solo vuelve a manual cuando todos están visibles. */
 export function toggleFitToView(): void {
   const state = useBoardStore.getState()
-  if (!state.fitToView || state.focusMode || state.panes.some((pane) => pane.collapsed)) {
+  if (!state.fitToView || state.focusMode || visiblePanes().some((pane) => pane.collapsed)) {
     state.expandAll()
     state.setFitToView(true)
   } else {
@@ -51,8 +55,26 @@ export function toggleFitToView(): void {
   }
 }
 
-export function removeAllPanes(): void {
-  useBoardStore.getState().removeAllPanes()
+/** What was on screen when something was asked: the answer covers only that. */
+export interface AskedPanes {
+  profileId: string | null
+  paneIds: string[]
+}
+
+export function askedPanes(): AskedPanes {
+  return { profileId: useProfileStore.getState().activeId, paneIds: visiblePanes().map((pane) => pane.paneId) }
+}
+
+/**
+ * «Quitar todos», once confirmed: the panes that were there when it was asked
+ * and are still on screen. With another profile on screen it removes nothing
+ * and says so (`false`): that board is not the one the question was about.
+ */
+export function removeAskedPanes(asked: AskedPanes): boolean {
+  if (useProfileStore.getState().activeId !== asked.profileId) return false
+  const shown = new Set(visiblePanes().map((pane) => pane.paneId))
+  useBoardStore.getState().removePanes(asked.paneIds.filter((paneId) => shown.has(paneId)))
+  return true
 }
 
 /** Instantánea del controlador con la forma mínima que acepta el store. */
@@ -88,17 +110,18 @@ export function toggleFocusMode(): boolean {
 /** Captura los ids de resultados conocidos al pulsar; nunca turnos futuros. */
 export function markAllBoardResultsRead(): number {
   const sessions = useBoardAttentionStore.getState().sessions
+  const sessionIds = visiblePanes().map((pane) => pane.sessionId)
   const snapshot: Record<string, string[]> = {}
   let total = 0
-  for (const pane of useBoardStore.getState().panes) {
-    if (snapshot[pane.sessionId]) continue
-    const ids = unreadTurnIds(sessions[pane.sessionId])
+  for (const sessionId of sessionIds) {
+    if (snapshot[sessionId]) continue
+    const ids = unreadTurnIds(sessions[sessionId])
     if (ids.length === 0) continue
-    snapshot[pane.sessionId] = ids
+    snapshot[sessionId] = ids
     total += ids.length
   }
   if (total > 0) useBoardAttentionStore.getState().markAllBoardResultsSeen(snapshot)
-  readAllUnread(useBoardStore.getState().panes.map((pane) => pane.sessionId))
+  readAllUnread(sessionIds)
   return total
 }
 
@@ -135,14 +158,14 @@ export function takeQueuedTurnReveal(sessionId: string): string | null {
  * Acción tipada de un aviso interno: comprobar pertenencia, ir a Boards,
  * expandir/enfocar el panel y pedir al transcript que muestre el turno. La
  * lectura solo se aplica cuando el bloque queda visible (regla de §8.6), no
- * por pulsar el aviso. Devuelve `false` si la sesión ya no está en el board.
+ * por pulsar el aviso. Devuelve `false` si la sesión ya no está en el board
+ * que se ve.
  */
 export function revealBoardAttention(target: BoardAttentionTarget, navigate: { goBoard: () => void }): boolean {
-  const board = useBoardStore.getState()
-  const pane = board.panes.find((item) => item.sessionId === target.sessionId)
+  const pane = visiblePanes().find((item) => item.sessionId === target.sessionId)
   if (!pane) return false
   navigate.goBoard()
-  board.expandPane(pane.paneId, { focus: true })
+  useBoardStore.getState().expandPane(pane.paneId, { focus: true })
   if (target.turnId) {
     const detail = { sessionId: target.sessionId, turnId: target.turnId, requestId: target.requestId }
     // Tras el repintado del panel (puede venir de una tira).

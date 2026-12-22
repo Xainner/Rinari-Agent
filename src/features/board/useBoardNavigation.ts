@@ -4,6 +4,7 @@ import { useI18n } from '../../i18n'
 import { useBoardStore, isDraftPane } from '../../stores/board'
 import { useBoardStatusStore } from '../../stores/boardStatus'
 import { FOCUS_COMPOSER_EVENT } from '../../components/composer/focusComposer'
+import { visiblePanes } from './profilePanes'
 
 /** Pide a un panel plegado que abra su vistazo (y tome el foco). */
 export const PANE_PEEK_EVENT = 'rinari:board-peek'
@@ -22,6 +23,9 @@ const NEEDS_YOU = new Set(['needs_you', 'failed'])
  * - Ctrl+J (acción `board-next-needs-you`) va al siguiente panel que te
  *   necesita, en orden de llegada; plegado, abre su vistazo. Si no hay
  *   ninguno, lo dice.
+ *
+ * Both count and walk the panes on screen; another profile's never take the
+ * focus.
  */
 export function useBoardNavigation() {
   const { t } = useI18n()
@@ -43,7 +47,7 @@ export function useBoardNavigation() {
 
   const goTo = useCallback((paneId: string) => {
     const board = useBoardStore.getState()
-    const pane = board.panes.find((item) => item.paneId === paneId)
+    const pane = visiblePanes().find((item) => item.paneId === paneId)
     if (!pane) return
     if (pane.collapsed) {
       board.selectPane(pane.paneId)
@@ -55,7 +59,8 @@ export function useBoardNavigation() {
   }, [])
 
   const nextNeedsYou = useCallback(() => {
-    const { panes, focusedPaneId } = useBoardStore.getState()
+    const { focusedPaneId } = useBoardStore.getState()
+    const panes = visiblePanes()
     const order = [...since.current.entries()]
       .filter(([paneId]) => panes.some((pane) => pane.paneId === paneId))
       .sort((a, b) => a[1] - b[1])
@@ -73,7 +78,7 @@ export function useBoardNavigation() {
       if (event.repeat || event.isComposing || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return
       if (!/^[1-9]$/.test(event.key)) return
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
-      const pane = useBoardStore.getState().panes[Number(event.key) - 1]
+      const pane = visiblePanes()[Number(event.key) - 1]
       if (!pane) return
       event.preventDefault()
       goTo(pane.paneId)

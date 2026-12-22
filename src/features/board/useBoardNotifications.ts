@@ -18,6 +18,7 @@ import { isPaused } from '../activity/stopText'
 import { getPendingQuestions, subscribePendingQuestions } from '../questions/usePendingQuestions'
 import { parsePlan } from '../plan/planModel'
 import { revealBoardAttention } from './boardCommands'
+import { focusedPane, visiblePanes } from './profilePanes'
 import { onResumed } from '../resume/resumeStore'
 
 interface PendingTerminal {
@@ -96,14 +97,15 @@ export function useBoardNotifications(options: UseBoardNotificationsOptions): vo
   const primed = useRef(false)
 
   useEffect(() => {
-    const boardMember = (sessionId: string) => useBoardStore.getState().panes.some((pane) => pane.sessionId === sessionId)
+    // A pane of another profile is not on the board you see: its conversation is
+    // named and opened like any other, which switches the profile first.
+    const boardMember = (sessionId: string) => visiblePanes().some((pane) => pane.sessionId === sessionId)
     const targetVisible = (sessionId: string): boolean => {
       const ui = useUIStore.getState()
-      const board = useBoardStore.getState()
       const active = latest.current.activeSessionId
       if (ui.view === 'chat') return active === sessionId || presenceBeside(active, sessionId)
       if (ui.view !== 'board') return false
-      const pane = board.panes.find((item) => item.paneId === board.focusedPaneId)
+      const pane = focusedPane()
       return Boolean(pane && !pane.collapsed && (pane.sessionId === sessionId || presenceBeside(pane.sessionId, sessionId)))
     }
     const goBoard = () => useUIStore.getState().goBoard()

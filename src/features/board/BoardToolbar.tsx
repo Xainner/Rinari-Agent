@@ -4,8 +4,7 @@ import { toast } from 'sonner'
 import { useI18n } from '../../i18n'
 import { useConfirm } from '../../components/ui/useConfirm'
 import { useBoardStore } from '../../stores/board'
-import { useProfilePanes } from './profilePanes'
-import { selectAttentionCounts, useBoardStatusStore } from '../../stores/boardStatus'
+import { useBoardCounts, useProfilePanes } from './profilePanes'
 import { cn } from '../../lib/utils'
 import {
   DropdownMenu,
@@ -16,11 +15,12 @@ import {
   DropdownMenuTrigger,
 } from '../../components/ui/dropdown-menu'
 import {
+  askedPanes,
   collapseAllPanes,
   collapseFinishedPanes,
   expandAllPanes,
   markAllBoardResultsRead,
-  removeAllPanes,
+  removeAskedPanes,
   toggleFocusMode,
   toggleFitToView,
 } from './boardCommands'
@@ -44,26 +44,30 @@ function BoardToolbar({ onAddPane }: BoardToolbarProps) {
   const fitToView = useBoardStore((state) => state.fitToView)
   const allCollapsed = panes.length > 0 && panes.every((pane) => pane.collapsed)
   const anyCollapsed = panes.some((pane) => pane.collapsed)
-  const counts = useBoardStatusStore(selectAttentionCounts)
+  const counts = useBoardCounts(panes)
   const confirm = useConfirm()
 
   function collapseFinished() {
     const result = collapseFinishedPanes()
     if (result.outcome === 'focus-mode') toast.info(t('board.toolbar.collapseFinishedFocusMode'))
     else if (result.outcome === 'nothing') toast.info(t('board.toolbar.nothingToCollapse'))
-    else toast.success(t('board.toolbar.collapsedFinished', { n: result.count }))
+    else toast.success(result.count === 1 ? t('board.toolbar.collapsedFinishedOne') : t('board.toolbar.collapsedFinished', { n: result.count }))
   }
 
   // Vaciar el board no toca las conversaciones, pero la disposición no se
-  // puede deshacer: se confirma con el diálogo de la app.
+  // puede deshacer: se confirma con el diálogo de la app. The answer is about
+  // the panes there were when it was asked: a pane can arrive, and the profile
+  // can change (the CLI switches it too), with the dialog open.
   async function removeAll() {
+    const asked = askedPanes()
+    const n = asked.paneIds.length
     const ok = await confirm.ask({
-      title: t('board.toolbar.removeAllConfirmTitle', { n: paneCount }),
+      title: n === 1 ? t('board.toolbar.removeAllConfirmTitleOne') : t('board.toolbar.removeAllConfirmTitle', { n }),
       body: t('board.toolbar.removeAllConfirmBody'),
       confirmLabel: t('board.toolbar.removeAll'),
       cancelLabel: t('common.cancel'),
     })
-    if (ok) removeAllPanes()
+    if (ok && !removeAskedPanes(asked)) toast.info(t('board.toolbar.removeAllOtherProfile'))
   }
 
   return (
@@ -71,7 +75,7 @@ function BoardToolbar({ onAddPane }: BoardToolbarProps) {
       <div className="board-toolbar-counts">
         <span className="board-toolbar-count">{paneCount === 1 ? t('board.toolbar.countOne') : t('board.toolbar.count', { n: paneCount })}</span>
         {counts.workingPaneCount > 0 && <span className="board-toolbar-count is-working" data-testid="count-working">{t('board.toolbar.working', { n: counts.workingPaneCount })}</span>}
-        {counts.needsYouPaneCount > 0 && <span className="board-toolbar-count is-needs-you" data-testid="count-needs-you">{t('board.toolbar.needsYou', { n: counts.needsYouPaneCount })}</span>}
+        {counts.needsYouPaneCount > 0 && <span className="board-toolbar-count is-needs-you" data-testid="count-needs-you">{counts.needsYouPaneCount === 1 ? t('board.toolbar.needsYouOne') : t('board.toolbar.needsYou', { n: counts.needsYouPaneCount })}</span>}
         {counts.unreadResultPaneCount > 0 && <span className="board-toolbar-count is-unread" data-testid="count-unread">{t('board.toolbar.unread', { n: counts.unreadResultPaneCount })}</span>}
       </div>
       <div className="board-toolbar-actions">

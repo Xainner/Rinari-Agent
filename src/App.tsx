@@ -31,7 +31,6 @@ import ScheduleNotifier, { AGENCY_REVIEW_RULES_EVENT } from './features/schedule
 import SoundCoordinator from './features/sounds/SoundCoordinator'
 import UpdateNotifier from './features/updates/UpdateNotifier'
 import NotificationCenter from './features/notifications/NotificationCenter'
-import { selectAttentionCounts, useBoardStatusStore } from './stores/boardStatus'
 import { projectDisplayName } from './features/projects/workspaceModel'
 import {
   collapseAllPanes,
@@ -43,6 +42,7 @@ import {
   requestTurnReveal,
   toggleFocusMode,
 } from './features/board/boardCommands'
+import { useBoardCounts, useProfilePanes } from './features/board/profilePanes'
 import { markEverythingRead } from './features/notifications/attentionCommands'
 import { signalOf, useSessionPendingStore, type SessionSignal } from './features/notifications/attentionIndicators'
 import AppShell from './components/app-shell/AppShell'
@@ -476,12 +476,14 @@ function App() {
   const desktopActionRef = useRef<(action: DesktopAction) => void>(() => {})
   /** Acciones del board (alta/baja de paneles); las registra BoardView cuando existe. */
   const boardActionsRef = useRef<{ addPane: () => void; removePane: () => void }>({ addPane: () => {}, removePane: () => {} })
-  const boardPanes = useBoardStore((s) => s.panes)
+  // The board of the active profile: the sidebar's marks, the side panel's
+  // target and the count on the switch only follow the panes that can be seen.
+  const boardPanes = useProfilePanes({ sessionsById: session.sessionsById, projects: session.projects })
   const boardFocusedPaneId = useBoardStore((s) => s.focusedPaneId)
   const boardAddPane = useBoardStore((s) => s.addPane)
   const boardFocusPane = useBoardStore((s) => s.focusPane)
   const boardSessionIds = useMemo(() => new Set(boardPanes.map((pane) => pane.sessionId)), [boardPanes])
-  const boardCounts = useBoardStatusStore(selectAttentionCounts)
+  const boardCounts = useBoardCounts(boardPanes)
   /**
    * Señal por sesión para el sidebar, de **todas** las conversaciones (#33):
    * te necesita, falló o resultado sin leer. Sale de la misma cuenta que el
@@ -907,7 +909,7 @@ function App() {
           const result = collapseFinishedPanes()
           if (result.outcome === 'focus-mode') toast.info(translate(lang, 'board.toolbar.collapseFinishedFocusMode'))
           else if (result.outcome === 'nothing') toast.info(translate(lang, 'board.toolbar.nothingToCollapse'))
-          else toast.success(translate(lang, 'board.toolbar.collapsedFinished', { n: result.count }))
+          else toast.success(result.count === 1 ? translate(lang, 'board.toolbar.collapsedFinishedOne') : translate(lang, 'board.toolbar.collapsedFinished', { n: result.count }))
           break
         }
         case 'toggle-focus-mode': goBoard(); toggleFocusMode(); break

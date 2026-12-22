@@ -7,7 +7,7 @@ import { ResizeHandle } from '../../components/ui/resize-handle'
 import { useDragResize } from '../../hooks/useDragResize'
 import { useEngineCommands, useEngineData } from '../engine/EngineContext'
 import { isSessionHidden } from '../engine/sessionVisibility'
-import { useProfilePanes } from './profilePanes'
+import { focusedPane, useProfilePanes } from './profilePanes'
 import { useUIStore } from '../../stores/ui'
 import {
   PANE_MAX_WIDTH,
@@ -217,8 +217,9 @@ export default function BoardView({ actionsRef }: { actionsRef?: MutableRefObjec
 
   const openAddDialog = useCallback(() => setDialogOpen(true), [])
   const removeFocused = useCallback(() => {
-    if (focusedPaneId) removePane(focusedPaneId)
-  }, [focusedPaneId, removePane])
+    const pane = focusedPane()
+    if (pane) removePane(pane.paneId)
+  }, [removePane])
 
   useEffect(() => {
     if (!actionsRef) return

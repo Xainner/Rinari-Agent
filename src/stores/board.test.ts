@@ -66,7 +66,7 @@ describe('board layout store', () => {
     const attention = useBoardAttentionStore.getState().sessions
     const transitions: number[] = []
     const unsubscribe = useBoardStore.subscribe((state) => transitions.push(state.panes.length))
-    store.removeAllPanes()
+    store.removePanes(before.panes.map((pane) => pane.paneId))
     unsubscribe()
     expect(transitions).toEqual([0])
     expect(useBoardStore.getState()).toMatchObject({ panes: [], focusedPaneId: null, lastExpandedPaneId: null, focusMode: false, focusModeSnapshot: null, paneErrors: {}, boardId: before.boardId, softLimit: 4, notifications: before.notifications })
@@ -77,7 +77,7 @@ describe('board layout store', () => {
     const persisted = JSON.parse(localStorage.getItem(BOARD_STORAGE_KEY)!)
     expect(persisted.panes).toEqual([])
     expect(normalizeBoard(persisted)).toMatchObject({ panes: [], focusMode: false, focusedPaneId: null })
-    store.removeAllPanes()
+    store.removePanes(before.panes.map((pane) => pane.paneId))
     expect(useBoardStore.getState().panes).toEqual([])
     const next = store.addPane('ses_a')
     expect(next.collapsed).toBe(false)

@@ -3,11 +3,11 @@ import { motion } from 'framer-motion'
 import { AlertTriangle, Archive, Folder, GitBranch, MessageSquare, RefreshCw, Workflow } from 'lucide-react'
 import { useI18n } from '../../i18n'
 import type { FlowStage } from '../../services/engine'
-import { useBoardStore } from '../../stores/board'
 import { dockNamespaceKey, useSessionDockStore } from '../../stores/sessionDock'
 import { useUIStore, type FlowScope } from '../../stores/ui'
 import { useEngineCommands, useEngineData } from '../engine/EngineContext'
 import { requestTurnReveal, revealBoardAttention } from '../board/boardCommands'
+import { useProfilePanes } from '../board/profilePanes'
 import { projectDisplayName } from '../projects/workspaceModel'
 import { cn } from '../../lib/utils'
 import { clockLabel, groupByCycle, percent, useFlowReducedMotion } from './flowModel'
@@ -34,7 +34,7 @@ export default function FlowView({ sessionId, embedded = false }: {
   const commands = useEngineCommands()
   const goBoard = useUIStore((s) => s.goBoard)
   const goNormal = useUIStore((s) => s.goNormal)
-  const boardPanes = useBoardStore((s) => s.panes)
+  const boardPanes = useProfilePanes()
   const boardSessionIds = useMemo(() => new Set(boardPanes.map((pane) => pane.sessionId)), [boardPanes])
   const isOnBoard = useCallback((sessionId: string) => boardSessionIds.has(sessionId), [boardSessionIds])
   const [selectedStageId, setSelectedStageId] = useState<string | null>(null)

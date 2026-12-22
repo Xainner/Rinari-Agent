@@ -149,8 +149,11 @@ interface BoardState extends PersistedBoard {
   /** El borrador ya tiene sesión con su primer mensaje: el panel pasa a ella. */
   materializePane: (paneId: string, sessionId: string) => void
   removePane: (paneId: string) => void
-  /** Vacía la composición visual; conserva sesiones, borradores y layouts laterales. */
-  removeAllPanes: () => void
+  /**
+   * Removes the named panes at once; the ones already gone do not count. Solo
+   * toca la composición visual: conserva sesiones, borradores y layouts laterales.
+   */
+  removePanes: (paneIds: readonly string[]) => void
   movePane: (paneId: string, toIndex: number) => void
   focusPane: (paneId: string | null) => void
   /**
@@ -190,6 +193,18 @@ export interface CollapsibleStatus {
   availabilityReady: boolean
 }
 const COLLAPSIBLE_KINDS = new Set(['done', 'idle', 'cancelled'])
+
+/**
+ * Which panes are on screen. `profilePanes` says so, the only authority on a
+ * pane's profile: the store holds the panes of every profile, and whatever
+ * reaches more than one (collapse all, focus mode, the neighbour that takes the
+ * focus) stays within the visible ones. With nobody to say it, all of them are.
+ */
+let onScreen: (pane: BoardPane) => boolean = () => true
+
+export function setBoardScope(visible: (pane: BoardPane) => boolean): void {
+  onScreen = visible
+}
 
 function newId(prefix: string): string {
   const random = typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -405,38 +420,64 @@ function loadBoard(): PersistedBoard {
   }
 }
 
-/**
- * Vecino expandido más cercano en el orden del board: primero derecha, luego
- * izquierda. `eligible` excluye paneles que se están retirando.
- */
+/** The closest eligible pane in board order: right first, then left. */
+function nearest(panes: BoardPane[], paneId: string, eligible: (pane: BoardPane) => boolean): string | null {
+  const index = panes.findIndex((pane) => pane.paneId === paneId)
+  if (index < 0) return panes.find(eligible)?.paneId ?? null
+  for (let offset = 1; offset < panes.length; offset += 1) {
+    for (const pane of [panes[index + offset], panes[index - offset]]) if (pane && eligible(pane)) return pane.paneId
+  }
+  return null
+}
+
+/** Vecino expandido más cercano. `eligible` excluye paneles que se están retirando. */
 export function nearestExpandedNeighbor(
   panes: BoardPane[],
   paneId: string,
   eligible: (pane: BoardPane) => boolean = () => true,
 ): string | null {
-  const ok = (pane: BoardPane | undefined): pane is BoardPane => Boolean(pane) && !pane!.collapsed && eligible(pane!)
-  const index = panes.findIndex((pane) => pane.paneId === paneId)
-  if (index < 0) return panes.find(ok)?.paneId ?? null
-  for (let offset = 1; offset < panes.length; offset += 1) {
-    const right = panes[index + offset]
-    if (ok(right)) return right.paneId
-    const left = panes[index - offset]
-    if (ok(left)) return left.paneId
-  }
-  return null
+  return nearest(panes, paneId, (pane) => !pane.collapsed && eligible(pane))
 }
 
-/** Vecino más cercano en el orden del board, colapsado o no. */
-function nearestNeighbor(panes: BoardPane[], paneId: string): string | null {
-  const index = panes.findIndex((pane) => pane.paneId === paneId)
-  if (index < 0) return panes[0]?.paneId ?? null
-  for (let offset = 1; offset < panes.length; offset += 1) {
-    const right = panes[index + offset]
-    if (right) return right.paneId
-    const left = panes[index - offset]
-    if (left) return left.paneId
+/** The first candidate that is on screen; with none, the first pane there is. */
+function firstShown(shown: BoardPane[], ...candidates: Array<string | null>): string | null {
+  return candidates.find((id) => id !== null && shown.some((pane) => pane.paneId === id)) ?? shown[0]?.paneId ?? null
+}
+
+/** Collapses or expands the panes on screen; another profile's are left alone. */
+function withCollapsed(panes: BoardPane[], collapsed: (pane: BoardPane) => boolean): BoardPane[] {
+  let changed = false
+  const next = panes.map((pane) => {
+    if (!onScreen(pane) || pane.collapsed === collapsed(pane)) return pane
+    changed = true
+    return { ...pane, collapsed: !pane.collapsed }
+  })
+  return changed ? next : panes
+}
+
+/**
+ * What is left after removing panes. The focus that goes away moves to the
+ * closest visible neighbour. In focus mode the rest are collapsed by design, so
+ * that neighbour is expanded; with nothing left on screen the mode ends.
+ */
+function withoutPanes(state: PersistedBoard & { paneErrors: Record<string, string> }, gone: ReadonlySet<string>) {
+  const stays = (pane: BoardPane) => !gone.has(pane.paneId) && onScreen(pane)
+  const kept = <T,>(map: Record<string, T>) => Object.fromEntries(Object.entries(map).filter(([paneId]) => !gone.has(paneId)))
+  const left = gone.size > 0 ? state.panes.filter((pane) => !gone.has(pane.paneId)) : state.panes
+  const focusMode = state.focusMode && left.some(onScreen)
+  let focusedPaneId = state.focusedPaneId
+  if (focusedPaneId !== null && gone.has(focusedPaneId)) {
+    focusedPaneId = nearestExpandedNeighbor(state.panes, focusedPaneId, stays)
+      ?? (focusMode ? nearest(state.panes, focusedPaneId, stays) : null)
   }
-  return null
+  return {
+    panes: focusMode && focusedPaneId !== null ? withCollapsed(left, (pane) => pane.collapsed && pane.paneId !== focusedPaneId) : left,
+    focusedPaneId,
+    lastExpandedPaneId: state.lastExpandedPaneId !== null && gone.has(state.lastExpandedPaneId) ? focusedPaneId : state.lastExpandedPaneId,
+    focusMode,
+    focusModeSnapshot: focusMode && state.focusModeSnapshot ? kept(state.focusModeSnapshot) : null,
+    paneErrors: kept(state.paneErrors),
+  }
 }
 
 export const useBoardStore = create<BoardState>((set, get) => {
@@ -456,7 +497,7 @@ export const useBoardStore = create<BoardState>((set, get) => {
         // Alta en modo foco: el nuevo panel queda expandido y enfocado; el resto colapsa.
         next = {
           ...next,
-          panes: panes.map((item) => (item.paneId === pane.paneId ? item : { ...item, collapsed: focus ? true : item.collapsed })),
+          panes: focus ? withCollapsed(panes, (item) => item.paneId !== pane.paneId) : panes,
           focusModeSnapshot: { ...(state.focusModeSnapshot ?? {}), [pane.paneId]: false },
           focusedPaneId: focus ? pane.paneId : state.focusedPaneId,
         }
@@ -536,48 +577,12 @@ export const useBoardStore = create<BoardState>((set, get) => {
   },
 
 
-  removeAllPanes: () => set((state) => {
-    if (state.panes.length === 0) return state
-    return {
-      panes: [],
-      focusedPaneId: null,
-      lastExpandedPaneId: null,
-      focusMode: false,
-      focusModeSnapshot: null,
-      paneErrors: {},
-    }
-  }),
+  removePane: (paneId) => get().removePanes([paneId]),
 
-  removePane: (paneId) => set((state) => {
-    if (!state.panes.some((pane) => pane.paneId === paneId)) return state
-    const panes = state.panes.filter((pane) => pane.paneId !== paneId)
-    let focusedPaneId = state.focusedPaneId
-    if (focusedPaneId === paneId) {
-      // En modo foco el resto está colapsado por diseño: el vecino más cercano
-      // (derecha, luego izquierda) pasa a ser el foco y se expande abajo.
-      focusedPaneId = state.focusMode
-        ? nearestExpandedNeighbor(state.panes, paneId, () => true) ?? nearestNeighbor(state.panes, paneId)
-        : nearestExpandedNeighbor(state.panes, paneId)
-      if (focusedPaneId === paneId) focusedPaneId = null
-    }
-    if (focusedPaneId && !panes.some((pane) => pane.paneId === focusedPaneId)) focusedPaneId = null
-    let next: Partial<BoardState> = {
-      panes,
-      focusedPaneId,
-      lastExpandedPaneId: state.lastExpandedPaneId === paneId ? focusedPaneId : state.lastExpandedPaneId,
-    }
-    if (state.focusModeSnapshot) {
-      const snapshot = { ...state.focusModeSnapshot }
-      delete snapshot[paneId]
-      next = { ...next, focusModeSnapshot: snapshot }
-    }
-    if (state.focusMode && focusedPaneId) {
-      // Baja del foco en modo foco: el vecino elegido queda expandido.
-      next = { ...next, panes: panes.map((pane) => (pane.paneId === focusedPaneId ? { ...pane, collapsed: false } : pane)) }
-    }
-    const paneErrors = { ...state.paneErrors }
-    delete paneErrors[paneId]
-    return { ...next, paneErrors }
+  removePanes: (paneIds) => set((state) => {
+    const named = new Set(paneIds)
+    const gone = new Set(state.panes.filter((pane) => named.has(pane.paneId)).map((pane) => pane.paneId))
+    return gone.size === 0 ? state : withoutPanes(state, gone)
   }),
 
   movePane: (paneId, toIndex) => set((state) => {
@@ -594,19 +599,14 @@ export const useBoardStore = create<BoardState>((set, get) => {
   focusPane: (paneId) => set((state) => {
     if (paneId === null) return state.focusedPaneId === null ? state : { focusedPaneId: null }
     const pane = state.panes.find((item) => item.paneId === paneId)
-    if (!pane) return state
-    let panes = state.panes
-    if (state.focusMode) {
-      panes = state.panes.map((item) => ({ ...item, collapsed: item.paneId !== paneId }))
-    } else if (pane.collapsed) {
-      panes = state.panes.map((item) => (item.paneId === paneId ? { ...item, collapsed: false } : item))
-    }
+    if (!pane || !onScreen(pane)) return state
+    const panes = withCollapsed(state.panes, (item) => (state.focusMode ? item.paneId !== paneId : item.paneId !== paneId && item.collapsed))
     if (panes === state.panes && state.focusedPaneId === paneId) return state
     return { panes, focusedPaneId: paneId, lastExpandedPaneId: paneId }
   }),
 
   selectPane: (paneId) => set((state) => {
-    if (state.focusMode || state.focusedPaneId === paneId || !state.panes.some((item) => item.paneId === paneId)) return state
+    if (state.focusMode || state.focusedPaneId === paneId || !state.panes.some((item) => item.paneId === paneId && onScreen(item))) return state
     return { focusedPaneId: paneId }
   }),
 
@@ -626,7 +626,7 @@ export const useBoardStore = create<BoardState>((set, get) => {
       if (state.focusMode) {
         // En modo foco solo queda expandido uno: expandir es enfocar.
         return {
-          panes: state.panes.map((item) => ({ ...item, collapsed: item.paneId !== paneId })),
+          panes: withCollapsed(state.panes, (item) => item.paneId !== paneId),
           focusedPaneId: paneId,
           lastExpandedPaneId: paneId,
         }
@@ -636,7 +636,7 @@ export const useBoardStore = create<BoardState>((set, get) => {
     // Colapsar: el ancho preferido se conserva; el foco pasa al vecino expandido.
     const panes = state.panes.map((item) => (item.paneId === paneId ? { ...item, collapsed: true } : item))
     let focusedPaneId = state.focusedPaneId
-    if (focusedPaneId === paneId) focusedPaneId = nearestExpandedNeighbor(panes, paneId)
+    if (focusedPaneId === paneId) focusedPaneId = nearestExpandedNeighbor(panes, paneId, onScreen)
     const next: Partial<BoardState> = { panes, focusedPaneId, lastExpandedPaneId: paneId }
     if (state.focusMode && state.focusedPaneId === paneId) {
       // Colapsar el foco a mano sale del modo sin restaurar el snapshot: nada se
@@ -657,30 +657,29 @@ export const useBoardStore = create<BoardState>((set, get) => {
   },
 
   collapseAll: () => set((state) => {
-    if (state.panes.length === 0 && !state.focusMode) return state
-    const cursor = state.focusedPaneId ?? state.lastExpandedPaneId ?? state.panes[0]?.paneId ?? null
+    const shown = state.panes.filter(onScreen)
+    if (shown.length === 0 && !state.focusMode) return state
     return {
-      panes: state.panes.map((pane) => (pane.collapsed ? pane : { ...pane, collapsed: true })),
+      panes: withCollapsed(state.panes, () => true),
       focusedPaneId: null,
-      lastExpandedPaneId: cursor,
+      lastExpandedPaneId: firstShown(shown, state.focusedPaneId, state.lastExpandedPaneId),
       focusMode: false,
       focusModeSnapshot: null,
     }
   }),
 
-  expandAll: () => set((state) => {
-    const panes = state.panes.map((pane) => (pane.collapsed ? { ...pane, collapsed: false } : pane))
-    const focusedPaneId = state.focusedPaneId && panes.some((pane) => pane.paneId === state.focusedPaneId)
-      ? state.focusedPaneId
-      : panes.some((pane) => pane.paneId === state.lastExpandedPaneId) ? state.lastExpandedPaneId : panes[0]?.paneId ?? null
-    return { panes, focusedPaneId, focusMode: false, focusModeSnapshot: null }
-  }),
+  expandAll: () => set((state) => ({
+    panes: withCollapsed(state.panes, () => false),
+    focusedPaneId: firstShown(state.panes.filter(onScreen), state.focusedPaneId, state.lastExpandedPaneId),
+    focusMode: false,
+    focusModeSnapshot: null,
+  })),
 
   collapseFinished: (statusByPane) => {
     const state = get()
     if (state.focusMode) return 0
     const targets = state.panes.filter((pane) => {
-      if (pane.collapsed || pane.paneId === state.focusedPaneId) return false
+      if (pane.collapsed || pane.paneId === state.focusedPaneId || !onScreen(pane)) return false
       const status = statusByPane[pane.paneId]
       return Boolean(status) && COLLAPSIBLE_KINDS.has(status.kind) && status.pendingInterventions === 0 && status.availabilityReady
     })
@@ -693,39 +692,36 @@ export const useBoardStore = create<BoardState>((set, get) => {
   setFocusMode: (enabled) => set((state) => {
     if (enabled === state.focusMode) return state
     if (enabled) {
-      const snapshot = Object.fromEntries(state.panes.map((pane) => [pane.paneId, pane.collapsed]))
-      const focus = state.focusedPaneId && state.panes.some((pane) => pane.paneId === state.focusedPaneId)
-        ? state.focusedPaneId
-        : state.panes.some((pane) => pane.paneId === state.lastExpandedPaneId) ? state.lastExpandedPaneId : state.panes[0]?.paneId ?? null
+      const shown = state.panes.filter(onScreen)
+      const focus = firstShown(shown, state.focusedPaneId, state.lastExpandedPaneId)
       return {
         focusMode: true,
-        focusModeSnapshot: snapshot,
+        focusModeSnapshot: Object.fromEntries(shown.map((pane) => [pane.paneId, pane.collapsed])),
         focusedPaneId: focus,
         lastExpandedPaneId: focus ?? state.lastExpandedPaneId,
-        panes: state.panes.map((pane) => ({ ...pane, collapsed: focus !== null && pane.paneId !== focus })),
+        panes: withCollapsed(state.panes, (pane) => focus !== null && pane.paneId !== focus),
       }
     }
+    // What the mode collapsed goes back to how it was, also a pane that turned
+    // out to be of another profile meanwhile.
     const snapshot = state.focusModeSnapshot ?? {}
-    const panes = state.panes.map((pane) => ({ ...pane, collapsed: pane.paneId in snapshot ? snapshot[pane.paneId] : false }))
+    const panes = state.panes.map((pane) => (
+      pane.paneId in snapshot ? { ...pane, collapsed: snapshot[pane.paneId] } : onScreen(pane) ? { ...pane, collapsed: false } : pane
+    ))
     let focusedPaneId = state.focusedPaneId
     const focused = panes.find((pane) => pane.paneId === focusedPaneId)
-    if (!focused || focused.collapsed) focusedPaneId = focusedPaneId ? nearestExpandedNeighbor(panes, focusedPaneId) : null
+    if (!focused || focused.collapsed) focusedPaneId = focusedPaneId ? nearestExpandedNeighbor(panes, focusedPaneId, onScreen) : null
     return { focusMode: false, focusModeSnapshot: null, panes, focusedPaneId }
   }),
 
   reconcileResolvedSessions: (resolved) => {
     const outcome: ReconcileOutcome = { removed: [], unresolved: [] }
     const state = get()
-    const keep: BoardPane[] = []
     const paneErrors: Record<string, string> = {}
     for (const pane of state.panes) {
       const resolution = resolved[pane.sessionId]
-      if (!resolution || resolution.status === 'active') {
-        keep.push(pane)
-        continue
-      }
+      if (!resolution || resolution.status === 'active') continue
       if (resolution.status === 'unknown') {
-        keep.push(pane)
         paneErrors[pane.paneId] = resolution.message
         outcome.unresolved.push({ paneId: pane.paneId, sessionId: pane.sessionId, message: resolution.message })
         continue
@@ -735,21 +731,7 @@ export const useBoardStore = create<BoardState>((set, get) => {
     if (outcome.removed.length === 0 && Object.keys(paneErrors).length === 0 && Object.keys(state.paneErrors).length === 0) {
       return outcome
     }
-    let focusedPaneId = state.focusedPaneId
-    if (focusedPaneId && !keep.some((pane) => pane.paneId === focusedPaneId)) {
-      const kept = new Set(keep.map((pane) => pane.paneId))
-      focusedPaneId = nearestExpandedNeighbor(state.panes, focusedPaneId, (pane) => kept.has(pane.paneId))
-    }
-    const snapshot = state.focusModeSnapshot
-      ? Object.fromEntries(Object.entries(state.focusModeSnapshot).filter(([id]) => keep.some((pane) => pane.paneId === id)))
-      : null
-    set({
-      panes: keep,
-      focusedPaneId,
-      lastExpandedPaneId: keep.some((pane) => pane.paneId === state.lastExpandedPaneId) ? state.lastExpandedPaneId : focusedPaneId,
-      focusModeSnapshot: snapshot,
-      paneErrors,
-    })
+    set({ ...withoutPanes(state, new Set(outcome.removed.map((item) => item.paneId))), paneErrors })
     return outcome
   },
 

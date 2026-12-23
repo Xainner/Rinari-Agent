@@ -141,3 +141,13 @@ it('las manos en las apps dicen lo que de verdad hicieron, del resultado del Eng
   expect(formatTool(waiting, 'en')).toBe('Waiting for you to let go of the mouse…')
   expect(formatTool(done('desktop.click', { x: 1, y: 1 }, { reason: 'moved' }, 'failed'), 'es')).toBe('Esperó a que soltaras el mouse; vuelve a mirar')
 })
+
+it('the row of file.present says what was shown: one by name, several by number, or none', () => {
+  const items = [{ path: 'out/report.pdf' }, { path: 'out/data.csv' }]
+  const done = (args: Record<string, unknown>, data: unknown) => ({ ...tool('file.present', args), presentation: { kind: 'tool', data } } as ToolTimelineItem)
+  expect(formatTool(done({ items: items.slice(0, 1) }, { presented: 1 }), 'es')).toBe('Te mostró report.pdf')
+  expect(formatTool(done({ items }, { presented: 2 }), 'es')).toBe('Te mostró 2 archivos')
+  expect(formatTool(done({ items }, { presented: 1, failed: [{ item: 0 }] }), 'en')).toBe('Showed you data.csv')
+  expect(formatTool(tool('file.present', { items }, 'failed'), 'es')).toBe('No pudo mostrar los archivos')
+  expect(formatTool(tool('file.present', { items: [{ url: 'https://example.com/a' }] }, 'running'), 'es')).toBe('Mostrando example.com…')
+})

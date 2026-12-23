@@ -188,3 +188,16 @@ it('the owner can still turn a warned folder on before creating (#60)', async ()
   const create = vi.mocked(invoke).mock.calls.find(([name]) => name === 'project_create')!
   expect(create[1]).toMatchObject({ folders: [{ path: '/a/hooked', trust: true }] })
 })
+
+it('the profile picked is switched on where the project was created', async () => {
+  const command = vi.spyOn(bridge, 'command')
+  const onCreated = mount()
+  act(() => useCreateProjectStore.getState().openWith(['/srv/web'], { engine: 'srv_1' }))
+  await screen.findAllByTestId('create-project-row')
+  await chooseOption(screen.getByLabelText('Perfil'), /Trabajo/)
+  await waitFor(() => expect((screen.getByTestId('create-project-submit') as HTMLButtonElement).disabled).toBe(false))
+  await userEvent.click(screen.getByTestId('create-project-submit'))
+  await waitFor(() => expect(onCreated).toHaveBeenCalled())
+  expect(command.mock.calls.filter(([name]) => name === 'bundle_activate').map(([, , options]) => options)).toEqual([{ engine: 'srv_1' }])
+  command.mockRestore()
+})

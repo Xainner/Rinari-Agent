@@ -1648,6 +1648,7 @@ export const es = {
   'context.row.cancelled': "Compactación cancelada",
   'context.row.compactContinue': "Compactar y continuar",
   'context.row.compactOnly': "Solo compactar",
+  'context.row.summaryModelMissing': 'El modelo elegido para los resúmenes ya no existe; se usó el de este chat. Elige otro en Ajustes → Proveedores.',
   'context.lastRequest': 'Último envío',
   'context.lastRequest.reported': 'informado por el proveedor',
   'context.noRequest': 'Aún sin uso informado por el proveedor.',

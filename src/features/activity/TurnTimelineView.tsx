@@ -461,7 +461,7 @@ function CompactionRow({ item, active, label }: { item: ContextTimelineItem; act
   const reduction = item.status === 'completed' && used && after !== undefined ? Math.round((1 - after / used) * 100) : null
   const showBar = running || (item.status === 'completed' && used !== undefined)
   const hasBody = Boolean(item.error || item.contextDetails)
-  return <InspectionDetails inspectionId="context" data-testid="compaction-row" className="act-row group/activity text-[13px] text-[var(--text-muted)]" data-tone={tone}>
+  return <><InspectionDetails inspectionId="context" data-testid="compaction-row" className="act-row group/activity text-[13px] text-[var(--text-muted)]" data-tone={tone}>
     <summary data-static={hasBody ? undefined : ''}>
       <ToolTile tone={tone} Icon={Shrink} />
       <ActivityText active={running} className="act-label">{text}</ActivityText>
@@ -485,6 +485,10 @@ function CompactionRow({ item, active, label }: { item: ContextTimelineItem; act
       <CompactionDetails details={item.contextDetails} />
     </div>}
   </InspectionDetails>
+  {item.summaryModelMissing && (
+    <ActivityNotice testId="summary-model-missing" tone="warning" icon={<Shrink size={12} />}>{t('context.row.summaryModelMissing')}</ActivityNotice>
+  )}
+  </>
 }
 
 /**

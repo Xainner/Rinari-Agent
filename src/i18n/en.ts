@@ -1631,6 +1631,7 @@ export const en: Record<I18nKey, string> = {
   'context.row.cancelled': "Compaction cancelled",
   'context.row.compactContinue': "Compact and continue",
   'context.row.compactOnly': "Compact only",
+  'context.row.summaryModelMissing': 'The model chosen for summaries no longer exists; this chat’s was used. Choose another in Settings → Providers.',
   'context.lastRequest': 'Last request',
   'context.lastRequest.reported': 'reported by the provider',
   'context.noRequest': 'No usage reported by the provider yet.',

@@ -47,6 +47,14 @@ describe('compaction row', () => {
     expect([...row.querySelectorAll('.compaction-checks > li')].map((chip) => chip.getAttribute('data-tone'))).toEqual(['success', 'success', 'warning'])
   })
 
+  it('says once that the model chosen for summaries is gone', () => {
+    view(timeline({ status: 'completed', used_tokens: 116_000, after_tokens: 19_000, summary_model_missing: true }))
+    expect(screen.getByTestId('summary-model-missing').textContent).toContain('El modelo elegido para los resúmenes ya no existe')
+    cleanup()
+    view(timeline({ status: 'completed', used_tokens: 116_000, after_tokens: 19_000 }))
+    expect(screen.queryByTestId('summary-model-missing')).toBeNull()
+  })
+
   it('failed: amber or red, with «Compactar y continuar»', () => {
     view(timeline({ status: 'failed', error: 'No text.' }))
     const row = screen.getByTestId('compaction-row')

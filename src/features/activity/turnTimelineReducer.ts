@@ -704,6 +704,7 @@ function mergeEventItem(
       reason: text(payload.reason) || undefined,
       skipReason: text(payload.skip_reason) || undefined,
       ...(payload.continued === true ? { continued: true } : {}),
+      ...(payload.summary_model_missing === true ? { summaryModelMissing: true } : {}),
       contextDetails: { window: payload.window_tokens, source: payload.window_source, used: payload.used_tokens, after: payload.after_tokens, accounting: payload.usage_source, checks: payload.checks, duration: payload.duration_ms, dropped: payload.dropped_messages, messages: payload.history_messages, history: payload.history_tokens },
       activitySeq,
       occurredAt,

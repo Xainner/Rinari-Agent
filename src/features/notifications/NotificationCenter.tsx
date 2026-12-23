@@ -1,5 +1,5 @@
 import { BellRing, Building2, CalendarClock, CheckCheck, Library, TriangleAlert, X } from 'lucide-react'
-import { engineApi } from '../../services/engine'
+import { sayRunSeen } from '../schedules/seenRuns'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover'
 import { hasTranslation, useI18n, type I18nKey } from '../../i18n'
@@ -115,8 +115,13 @@ export default function NotificationCenter({ labelFor, projectFor, goBoard, onOp
   const go = (item: CenterNotification) => {
     close()
     // Opening its row is being shown that run.
-    if (item.scheduleRun) void engineApi.scheduleSeen(item.scheduleRun.runId, item.scheduleRun.engine).catch(() => undefined)
+    seen([item])
     if (item.target) onOpenTarget(item.target)
+  }
+  // Opening a row is being shown its run; so is taking it off the bell, or
+  // the next start would tell it again.
+  const seen = (rows: CenterNotification[]) => {
+    for (const { scheduleRun } of rows) if (scheduleRun) void sayRunSeen(scheduleRun.engine, scheduleRun.runId)
   }
   // A system notice about several things opens it: each one has its row here.
   const request = useUIStore((state) => state.bellRequest)
@@ -154,7 +159,7 @@ export default function NotificationCenter({ labelFor, projectFor, goBoard, onOp
             </button>
           )}
           {items.length > 0 && (
-            <button type="button" className="btn btn-quiet btn-xs" onClick={() => useNotificationCenter.getState().clear(undefined, activeProfile)}>
+            <button type="button" className="btn btn-quiet btn-xs" onClick={() => { seen(items); useNotificationCenter.getState().clear(undefined, activeProfile) }}>
               {t('notifications.clearAll')}
             </button>
           )}
@@ -191,7 +196,7 @@ export default function NotificationCenter({ labelFor, projectFor, goBoard, onOp
                       <button
                         type="button"
                         aria-label={t('notifications.dismiss', { title: titleOf(item) })}
-                        onClick={() => dismiss(item.id)}
+                        onClick={() => { seen([item]); dismiss(item.id) }}
                         className="mt-1 mr-1 rounded p-1 text-[var(--text-subtle)] opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-[var(--text)]"
                       >
                         <X size={11} />

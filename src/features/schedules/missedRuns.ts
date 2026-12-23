@@ -1,5 +1,6 @@
 import { LOCAL_ENGINE } from '../../platform/environments'
 import { engineApi, type ScheduledRun, type ScheduledTask } from '../../services/engine'
+import { isSeenOwed } from './seenRuns'
 
 /** A run nobody was told of as it ended, with what is known of its task. */
 export interface MissedRun {
@@ -97,7 +98,7 @@ export function collectMissedRuns(tell: (missed: MissedRun[]) => void) {
         const problems = task.unseen_problems ?? 0
         const known = await taskRuns(task.id, engine, (runs) => runs.filter((run) => run.unseen && run.problem).length >= problems)
         for (const run of known?.runs ?? [task.last_run, task.last_result_run]) {
-          if (run?.unseen) add({ run, task, engine })
+          if (run?.unseen && !isSeenOwed(engine, run.id)) add({ run, task, engine })
         }
       }
     },

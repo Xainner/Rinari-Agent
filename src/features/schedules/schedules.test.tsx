@@ -60,6 +60,7 @@ import ScheduleForm from './ScheduleForm'
 import ScheduleNotifier from './ScheduleNotifier'
 import SchedulesView from './SchedulesView'
 import { resetMissedRunsForTests } from './missedRuns'
+import { sayRunSeen } from './seenRuns'
 import { describeSchedule, draftProblem, emptyDraft, formatWhen, runOutcome, runTone, useScheduleForm } from './scheduleModel'
 import { reloadNotificationCenterForTests, resetNotificationCenterForTests, useNotificationCenter } from '../../stores/notificationCenter'
 import { resetNotificationPrefsForTests } from '../../stores/notificationPrefs'
@@ -1209,5 +1210,25 @@ describe('what is told of a run: once, never lost, never twice', () => {
     wrap(<ScheduleNotifier onOpenSession={() => {}} />)
     await waitFor(() => expect(sent.notifications).toHaveLength(1), { timeout: 2000 })
     expect(sent.notifications[0]).toMatchObject({ discreet: t('schedules.reminderToast', { name: 'Plantas' }) })
+  })
+
+  it('a run dismissed while its server cannot hear it is said later, and not told again', async () => {
+    capable()
+    const lost = failed('run_off')
+    const owner = task({ unseen_problems: 1, last_run: lost })
+    vi.mocked(engineApi.scheduleList).mockResolvedValue({ tasks: [owner], now: 0 })
+    vi.mocked(engineApi.scheduleGet).mockResolvedValue({ task: owner, runs: [lost] })
+    vi.mocked(engineApi.scheduleSeen).mockRejectedValueOnce(new Error('offline'))
+    await sayRunSeen('local', 'run_off')
+    // Heard this time: the Engine no longer counts it.
+    vi.mocked(engineApi.scheduleSeen).mockImplementationOnce(async () => {
+      vi.mocked(engineApi.scheduleList).mockResolvedValue({ tasks: [task()], now: 0 })
+      return {} as never
+    })
+    wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+    await waitFor(() => expect(engineApi.scheduleSeen).toHaveBeenCalledTimes(2))
+    await new Promise((resolve) => setTimeout(resolve, 700))
+    expect(bell()).toHaveLength(0)
+    expect(toasts.calls).toHaveLength(0)
   })
 })

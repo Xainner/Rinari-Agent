@@ -11,6 +11,7 @@ import { notificationPrefs } from '../../stores/notificationPrefs'
 import { useUIStore } from '../../stores/ui'
 import { collectMissedRuns, runEntryId, taskRuns, wasMissed, type MissedRun } from './missedRuns'
 import { reasonText, summaryText } from './runReason'
+import { flushSeen } from './seenRuns'
 import { RUN_STATUS_KEYS, SCHEDULES_CHANGED_EVENT, describeSchedule, formatWhen, runOutcome, useScheduleForm, type RunOutcome } from './scheduleModel'
 import { scheduleProfileOf, type ScheduleOwnerHint } from './scheduleProfile'
 import { LOCAL_ENGINE } from '../../platform/environments'
@@ -214,7 +215,10 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
     const catchUp = async (engine: string) => {
       const can = await capabilitiesOf(engine).catch(() => null)
       if (disposed) return
-      if (can?.schedule_history_v1) await missed.readUnseen(engine)
+      if (can?.schedule_history_v1) {
+        await flushSeen(engine)
+        await missed.readUnseen(engine)
+      }
       else if (engine === LOCAL_ENGINE) await missed.read()
       await settleAsked(engine)
     }

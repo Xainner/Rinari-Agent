@@ -2,6 +2,7 @@ import { toast } from 'sonner'
 import { translate, type I18nKey } from '../../i18n'
 import { contextEngine, engineOfSession, homeOfSession, rememberSessionEngine } from '../../platform/environments'
 import { commandMessage, engineApi, isCommandError, type SessionSummary } from '../../services/engine'
+import { sayRunSeen } from '../schedules/seenRuns'
 import { useAgencyStore } from '../../stores/agency'
 import { environmentOf, useEnvironments } from '../../stores/environments'
 import type { NotificationTarget } from '../../stores/notificationCenter'
@@ -96,7 +97,7 @@ export function openTarget(target: NotificationTarget, { active, listed, select,
       } else choose(sessionId)
       if (turnId || requestId) requestTurnReveal({ sessionId, turnId, requestId })
       // The run's result is now on screen: seen, like opening its row in the bell.
-      if (target.runId) void engineApi.scheduleSeen(target.runId, engine ?? homeOfSession(sessionId)).catch(() => undefined)
+      if (target.runId) void sayRunSeen(engine ?? homeOfSession(sessionId), target.runId)
     }).catch((error) => toast.error(commandMessage(error)))
   }
   else if (target.kind === 'agency-rules') {

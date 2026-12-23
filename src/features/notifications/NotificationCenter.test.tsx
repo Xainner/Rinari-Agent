@@ -2,7 +2,7 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { I18nProvider } from '../../i18n'
+import { I18nProvider, translate } from '../../i18n'
 import { resetNotificationCenterForTests, useNotificationCenter } from '../../stores/notificationCenter'
 import { engineApi } from '../../services/engine'
 import { useUIStore } from '../../stores/ui'
@@ -175,4 +175,19 @@ it('opening a scheduled run row says to its environment that it was seen; showin
   expect(seen).not.toHaveBeenCalled()
   await userEvent.click(screen.getByText('Copia: Falló'))
   expect(seen).toHaveBeenCalledWith('r1', 'srv')
+})
+
+it('a run removed from the bell, one by one or all at once, is told as seen', async () => {
+  const seen = vi.spyOn(engineApi, 'scheduleSeen').mockResolvedValue({} as never)
+  const push = useNotificationCenter.getState().push
+  push({ id: 'run:run_a', module: 'schedules', title: 'Copia: Fallida', scheduleRun: { engine: 'local', taskId: 'sch_1', runId: 'run_a' } })
+  push({ id: 'run:run_b', module: 'schedules', title: 'Informe: Fallida', scheduleRun: { engine: 'srv', taskId: 'sch_2', runId: 'run_b' } })
+  push({ module: 'skills', title: 'Skill guardada: deploy' })
+  center()
+  await userEvent.click(screen.getByTestId('notification-center-trigger'))
+  await userEvent.click(screen.getByRole('button', { name: translate('es', 'notifications.dismiss', { title: 'Copia: Fallida' }) }))
+  expect(seen.mock.calls).toEqual([['run_a', 'local']])
+  await userEvent.click(screen.getByRole('button', { name: 'Limpiar' }))
+  expect(seen.mock.calls).toEqual([['run_a', 'local'], ['run_b', 'srv']])
+  seen.mockRestore()
 })

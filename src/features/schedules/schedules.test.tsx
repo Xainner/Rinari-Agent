@@ -61,7 +61,7 @@ import ScheduleNotifier from './ScheduleNotifier'
 import SchedulesView from './SchedulesView'
 import { resetMissedRunsForTests } from './missedRuns'
 import { describeSchedule, draftProblem, emptyDraft, formatWhen, runOutcome, runTone, useScheduleForm } from './scheduleModel'
-import { resetNotificationCenterForTests, useNotificationCenter } from '../../stores/notificationCenter'
+import { reloadNotificationCenterForTests, resetNotificationCenterForTests, useNotificationCenter } from '../../stores/notificationCenter'
 import { resetNotificationPrefsForTests } from '../../stores/notificationPrefs'
 import { translate } from '../../i18n'
 
@@ -479,7 +479,7 @@ it('a run whose time went by with Rinari closed is told as a problem, with the t
   // Its run is asked where it lives.
   expect(engineApi.scheduleGet).toHaveBeenCalledWith('sch_1', 'srv')
   const target = { kind: 'schedules', taskId: 'sch_1', engine: 'srv' }
-  expect(sent.notifications).toEqual([{ title: 'Resumen diario: Omitida', body: missedAt(1_789_900_000), target }])
+  expect(sent.notifications).toEqual([{ title: 'Resumen diario: Omitida', body: missedAt(1_789_900_000), discreet: 'Resumen diario: Omitida', target }])
   await waitFor(() => expect(useNotificationCenter.getState().items).toMatchObject([{ id: 'run:srv:run_late', tone: 'warning', body: missedAt(1_789_900_000), target }]))
   act(() => toasts.calls.at(-1)?.options?.action?.onClick())
   expect(screenAt()).toEqual({ view: 'schedules', task: 'sch_1', engine: 'srv' })
@@ -513,7 +513,7 @@ it('the ones the Engine recorded as it started, before this window listened, are
   await waitFor(() => expect(toasts.calls).toHaveLength(1), { timeout: 3000 })
   expect(toasts.calls[0]).toMatchObject({ kind: 'warning', title: '4 tareas no corrieron a su hora', options: { description: 'Resumen, Copia, Informe (+1)' } })
   // It names no one of them: its click opens the bell, that has them all.
-  expect(sent.notifications).toEqual([{ title: '4 tareas no corrieron a su hora', body: 'Resumen, Copia, Informe (+1)', target: undefined }])
+  expect(sent.notifications).toEqual([{ title: '4 tareas no corrieron a su hora', body: 'Resumen, Copia, Informe (+1)', discreet: '4 tareas no corrieron a su hora', target: undefined }])
   // Each one has its own entry, with its own time.
   await waitFor(() => expect(useNotificationCenter.getState().items.map((item) => item.id).sort()).toEqual(['run:run_a', 'run:run_b', 'run:run_c', 'run:run_d']))
 
@@ -1125,5 +1125,89 @@ describe('the form with a Rinari that previews and keeps results', () => {
     await new Promise((resolve) => setTimeout(resolve, 450))
     expect(engineApi.schedulePreview).not.toHaveBeenCalled()
     expect(screen.queryByRole('switch', { name: 'Tener en cuenta el resultado anterior' })).toBeNull()
+  })
+})
+
+describe('what is told of a run: once, never lost, never twice', () => {
+  const capable = () => vi.spyOn(capabilities, 'capabilitiesOf').mockResolvedValue({ schedule_history_v1: true })
+  const bell = () => useNotificationCenter.getState().items
+  afterEach(() => { vi.restoreAllMocks(); window.localStorage.clear() })
+  const failed = (id: string, over: Partial<ScheduledRun> = {}) => run({ id, status: 'failed', unseen: true, problem: true, reason: 'loop', session_id: null, ...over })
+  /** A row that asked for a permission, as the next window finds it. */
+  const asked = async () => {
+    const view = wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+    await waitFor(() => expect(emit).toBeTypeOf('function'))
+    act(() => emit({ type: 'event', event: 'schedule.run.needs_you', payload: { task_id: 'sch_1', name: 'Backup', run_id: 'run_9', approval_id: 'apr_9', reason: 'shell.exec' } }))
+    await waitFor(() => expect(bell()).toHaveLength(1))
+    view.unmount()
+    reloadNotificationCenterForTests()
+    resetMissedRunsForTests()
+  }
+
+  it('says how a run that had asked for permission ended while Rinari was closed', async () => {
+    capable()
+    await asked()
+    const ended = failed('run_9', { status: 'blocked', reason: 'approval_expired' })
+    const owner = task({ name: 'Backup', unseen_problems: 1, last_run: ended })
+    vi.mocked(engineApi.scheduleList).mockResolvedValue({ tasks: [owner], now: 0 })
+    vi.mocked(engineApi.scheduleGet).mockResolvedValue({ task: owner, runs: [ended] })
+    wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+    await waitFor(() => expect(bell()[0].title).toBe(t('schedules.runFinished', { name: 'Backup', status: t('schedules.status.blocked') })), { timeout: 2000 })
+    expect(bell()).toHaveLength(1)
+  })
+
+  it('a row that asked goes once its run ended well or was seen elsewhere, and stays while it waits', async () => {
+    capable()
+    await asked()
+    const waitingRun = run({ id: 'run_9', status: 'needs_you', unseen: false })
+    vi.mocked(engineApi.scheduleList).mockResolvedValue({ tasks: [], now: 0 })
+    vi.mocked(engineApi.scheduleGet).mockResolvedValue({ task: task({ active_run: waitingRun }), runs: [waitingRun] })
+    const view = wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+    await waitFor(() => expect(engineApi.scheduleGet).toHaveBeenCalled())
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(bell()).toHaveLength(1)
+    view.unmount()
+    vi.mocked(engineApi.scheduleGet).mockResolvedValue({ task: task(), runs: [run({ id: 'run_9', unseen: false })] })
+    wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+    await waitFor(() => expect(bell()).toHaveLength(0))
+  })
+
+  it('an older Rinari, too, stops saying it needs the owner', async () => {
+    vi.spyOn(capabilities, 'capabilitiesOf').mockResolvedValue({})
+    await asked()
+    vi.mocked(engineApi.scheduleList).mockResolvedValue({ tasks: [], now: 0 })
+    vi.mocked(engineApi.scheduleGet).mockResolvedValue({ task: task({ name: 'Backup' }), runs: [run({ id: 'run_9', status: 'blocked', reason: 'approval_expired' })] })
+    wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+    await waitFor(() => expect(bell()[0].title).toBe(t('schedules.runFinished', { name: 'Backup', status: t('schedules.status.blocked') })))
+  })
+
+  it('finds a problem older than the last twenty runs', async () => {
+    capable()
+    const recent = Array.from({ length: 20 }, (_, index) => run({ id: `run_ok_${index}`, unseen: false }))
+    const owner = task({ unseen_problems: 1, last_run: recent[0] })
+    vi.mocked(engineApi.scheduleList).mockResolvedValue({ tasks: [owner], now: 0 })
+    vi.mocked(engineApi.scheduleGet).mockResolvedValue({ task: owner, runs: recent })
+    vi.mocked(engineApi.scheduleRuns)
+      .mockResolvedValueOnce({ runs: recent, next_cursor: 'c1' })
+      .mockResolvedValueOnce({ runs: [failed('run_night')], next_cursor: 'c2' })
+    wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+    await waitFor(() => expect(bell().map((item) => item.id)).toEqual(['run:run_night']), { timeout: 2000 })
+    expect(engineApi.scheduleRuns).toHaveBeenCalledTimes(2)
+
+    // Seen elsewhere, it leaves the bell though it is just as far back.
+    vi.mocked(engineApi.scheduleRuns).mockResolvedValueOnce({ runs: recent, next_cursor: 'c1' }).mockResolvedValueOnce({ runs: [failed('run_night', { unseen: false })], next_cursor: null })
+    act(() => emit({ type: 'event', event: 'schedule.changed', payload: { task_id: 'sch_1', change: 'seen' } } as never))
+    await waitFor(() => expect(bell()).toHaveLength(0))
+  })
+
+  it('a notice told late hides its text from whoever hides the content', async () => {
+    capable()
+    const reminder = run({ id: 'run_r', unseen: true, problem: false, session_id: null, summary: '[2026-12-20 09:00] Llamar al banco' })
+    const owner = task({ name: 'Plantas', kind: 'reminder', last_run: reminder })
+    vi.mocked(engineApi.scheduleList).mockResolvedValue({ tasks: [owner], now: 0 })
+    vi.mocked(engineApi.scheduleGet).mockResolvedValue({ task: owner, runs: [reminder] })
+    wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+    await waitFor(() => expect(sent.notifications).toHaveLength(1), { timeout: 2000 })
+    expect(sent.notifications[0]).toMatchObject({ discreet: t('schedules.reminderToast', { name: 'Plantas' }) })
   })
 })

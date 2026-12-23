@@ -26,6 +26,30 @@ const openedAt = () => performance.timeOrigin - 60_000
 
 const told = new Set<string>()
 
+/** Pages of 200 looked through for an old run: a task keeps about that many, and what nobody saw. */
+const OLDER_PAGES = 5
+
+/**
+ * A task and its runs, going further back until `enough` of them are there:
+ * `schedule.get` only answers the last 20, and what nobody saw may be older.
+ * Null when the task could not be read.
+ */
+export async function taskRuns(taskId: string, engine: string, enough: (runs: ScheduledRun[]) => boolean) {
+  const known = await engineApi.scheduleGet(taskId, engine).catch(() => null)
+  if (!known) return null
+  const runs = [...known.runs]
+  const ids = new Set(runs.map((run) => run.id))
+  let cursor: string | undefined
+  for (let page = 0; page < OLDER_PAGES && !enough(runs); page += 1) {
+    const older = await engineApi.scheduleRuns(taskId, 200, engine, cursor).catch(() => null)
+    if (!older) break
+    for (const run of older.runs) if (!ids.has(run.id)) { ids.add(run.id); runs.push(run) }
+    if (!older.next_cursor) break
+    cursor = older.next_cursor
+  }
+  return { task: known.task, runs }
+}
+
 /**
  * Collects the runs to tell of late. The Engine records them before this window
  * listens to it (at start, or while a server was away): besides the event, what
@@ -70,7 +94,8 @@ export function collectMissedRuns(tell: (missed: MissedRun[]) => void) {
       const { tasks } = await engineApi.scheduleList(engine)
       for (const task of tasks) {
         if (!task.unseen_problems && !task.last_run?.unseen && !task.last_result_run?.unseen) continue
-        const known = await engineApi.scheduleGet(task.id, engine).catch(() => null)
+        const problems = task.unseen_problems ?? 0
+        const known = await taskRuns(task.id, engine, (runs) => runs.filter((run) => run.unseen && run.problem).length >= problems)
         for (const run of known?.runs ?? [task.last_run, task.last_result_run]) {
           if (run?.unseen) add({ run, task, engine })
         }

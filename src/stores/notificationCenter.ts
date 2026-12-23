@@ -67,6 +67,11 @@ export interface CenterNotification {
    * esperando, el aviso se va.
    */
   waitingFor?: { engine: string; approvals: string[] }
+  /**
+   * The scheduled run a «needs you» row is about. It outlives the window, so
+   * the next one can say how that run ended instead of leaving it asking.
+   */
+  asked?: { engine: string; taskId: string; runId: string }
 }
 
 /** Si un aviso se ve con este perfil activo: el suyo, o uno de toda la app. */

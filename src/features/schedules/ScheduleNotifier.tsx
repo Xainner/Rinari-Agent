@@ -9,7 +9,7 @@ import { plainExcerpt } from '../../services/notificationText'
 import { useNotificationCenter, type CenterNotification } from '../../stores/notificationCenter'
 import { notificationPrefs } from '../../stores/notificationPrefs'
 import { useUIStore } from '../../stores/ui'
-import { collectMissedRuns, runEntryId, wasMissed, type MissedRun } from './missedRuns'
+import { collectMissedRuns, runEntryId, taskRuns, wasMissed, type MissedRun } from './missedRuns'
 import { reasonText, summaryText } from './runReason'
 import { RUN_STATUS_KEYS, SCHEDULES_CHANGED_EVENT, describeSchedule, formatWhen, runOutcome, useScheduleForm, type RunOutcome } from './scheduleModel'
 import { scheduleProfileOf, type ScheduleOwnerHint } from './scheduleProfile'
@@ -37,6 +37,8 @@ const TONE: Partial<Record<RunOutcome, CenterNotification['tone']>> = {
   delivering: 'info',
   cancelled: 'info',
 }
+
+const ACTIVE = new Set<ScheduledRunStatus>(['queued', 'running', 'needs_you'])
 
 /** A reminder told more than five minutes late starts with the time it was for. */
 const LATE_PREFIX = /^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}\]\s*/
@@ -140,9 +142,12 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
     const tellMissed = (runs: MissedRun[]) => {
       const { t: tr, lang: language, openSchedule: open } = latest.current
       const locale = language === 'es' ? 'es' : 'en'
-      // A row that still says «needs you» has not told how it ended.
-      const inBell = new Set(useNotificationCenter.getState().items.filter((item) => !item.needsYou).map((item) => item.id))
-      const notices = runs.filter(({ run, engine }) => !inBell.has(runEntryId(engine, run.id))).map(({ run, task, engine }) => {
+      // A row that asked for a permission has not told how its run ended. Of
+      // one nobody saw, only the row that can say it was seen has.
+      const items = useNotificationCenter.getState().items
+      const reported = new Set(items.filter((item) => item.scheduleRun).map((item) => item.id))
+      const written = new Set(items.filter((item) => !item.needsYou && !item.asked).map((item) => item.id))
+      const notices = runs.filter(({ run, engine }) => !(run.unseen ? reported : written).has(runEntryId(engine, run.id))).map(({ run, task, engine }) => {
         const taskTarget = { kind: 'schedules' as const, taskId: task.id, engine }
         const target = run.session_id && run.status !== 'skipped' ? { kind: 'session' as const, sessionId: run.session_id, engine, runId: run.id } : taskTarget
         const missed = run.status === 'skipped'
@@ -174,7 +179,34 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
       const say = loud.some((item) => item.problem) ? toast.warning : toast
       if (notificationPrefs().toasts) say(title, { id, description: body, duration: 12_000, action: { label: tr('schedules.view'), onClick: view } })
       if (only?.reminder) requestSound('reminder')
-      if (only?.reminder || windowAway()) notify(title, body, { target: only?.target })
+      if (only?.reminder || windowAway()) notify(title, body, { discreet: title, target: only?.target })
+    }
+    /**
+     * Rows that asked for a permission and are no longer followed (the window
+     * was closed): once their run ended they stop saying they need the owner.
+     */
+    const settleAsked = async (engine: string) => {
+      const open = () => useNotificationCenter.getState().items.filter((item) => item.asked?.engine === engine && !item.needsYou)
+      for (const { id, asked } of open()) {
+        const known = await engineApi.scheduleGet(asked!.taskId, engine).catch(() => null)
+        const item = open().find((other) => other.id === id)
+        if (disposed || !known || !item) continue
+        const run = known.runs.find((other) => other.id === asked!.runId)
+        if (known.task.active_run?.id === asked!.runId || (run && ACTIVE.has(run.status))) continue
+        // One nobody saw is told with the rest, in this same row.
+        if (run?.unseen) continue
+        // An older Rinari says nothing of what was seen: the row says how it ended.
+        if (run && run.unseen === undefined && run.status !== 'completed') {
+          const tr = latest.current.t
+          const outcome = runOutcome(run)
+          useNotificationCenter.getState().push({
+            ...item, asked: undefined,
+            title: tr('schedules.runFinished', { name: known.task.name, status: tr(RUN_STATUS_KEYS[outcome]) }),
+            body: run.reason ? reasonText(run.reason, tr) : '',
+            tone: TONE[outcome] ?? 'info',
+          })
+        } else useNotificationCenter.getState().dismiss(id)
+      }
     }
     const missed = collectMissedRuns(tellMissed)
     keep(missed.stop)
@@ -184,6 +216,7 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
       if (disposed) return
       if (can?.schedule_history_v1) await missed.readUnseen(engine)
       else if (engine === LOCAL_ENGINE) await missed.read()
+      await settleAsked(engine)
     }
     const readAll = (engine: string) => void catchUp(engine).catch(() => undefined)
     keep(useEnvironments.subscribe((state, before) => {
@@ -195,7 +228,7 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
     const dropSeen = async (engine: string, taskId: string) => {
       const mine = useNotificationCenter.getState().items.filter((item) => item.scheduleRun?.engine === engine && item.scheduleRun.taskId === taskId)
       if (mine.length === 0) return
-      const known = await engineApi.scheduleGet(taskId, engine).catch(() => null)
+      const known = await taskRuns(taskId, engine, (runs) => mine.every((item) => runs.some((run) => run.id === item.scheduleRun?.runId)))
       for (const item of mine) {
         if (known?.runs.some((run) => run.id === item.scheduleRun?.runId && run.unseen === false)) useNotificationCenter.getState().dismiss(item.id)
       }
@@ -324,6 +357,7 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
           record(runHint, {
             id: entryId, title, body: wanted, tone: 'warning', target: runTarget, needsYou: true,
             ...(approvals.length > 0 ? { waitingFor: { engine, approvals } } : {}),
+            ...(taskId ? { asked: { engine, taskId, runId: String(payload.run_id) } } : {}),
           })
         }
         if (approvalId) {

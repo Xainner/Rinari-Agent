@@ -11,6 +11,8 @@
  * poder probar los invariantes sin abrir una ventana.
  */
 
+import type { HostText } from '../native/hostText'
+
 export type QuitState = 'idle' | 'confirming' | 'shutting-down' | 'committed'
 
 /** Por dónde entró la petición; solo para diagnóstico. */
@@ -32,6 +34,17 @@ export function confirmsQuit(reason: QuitReason, engineRunning: boolean): boolea
 export function quitQuestion(reason: QuitReason, activeTurns: number): 'update' | 'turns' | null {
   if (reason === 'update') return 'update'
   return activeTurns > 0 ? 'turns' : null
+}
+
+/**
+ * What quitting with turns running stops: them and, with some still to come
+ * (`schedule.list`, as this computer's Engine answers it), its scheduled tasks.
+ */
+export function quitStops(text: HostText, toTray: boolean, schedules: unknown): string {
+  const now = toTray ? text.quitTurnsDetailTray : text.quitTurnsDetail
+  const tasks = (schedules as { tasks?: Array<{ enabled?: boolean; next_run_at?: number | null } | null> } | null)?.tasks
+  const ahead = Array.isArray(tasks) && tasks.some((task) => task?.enabled && task.next_run_at)
+  return ahead ? `${now}\n\n${text.quitTasks}` : now
 }
 
 export interface QuitDeps {

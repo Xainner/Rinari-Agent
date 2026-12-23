@@ -1,0 +1,111 @@
+// @vitest-environment jsdom
+// What a notice names opens in its own environment; what is gone is said, on
+// the place closest to it.
+import { installMockPlatform } from '../../test/mockPlatform'
+const platform = installMockPlatform()
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+
+vi.mock('sonner', () => ({ toast: { info: vi.fn(), error: vi.fn() } }))
+
+import { toast } from 'sonner'
+import { engineOfSession, resetEnvironmentsForTests } from '../../platform/environments'
+import type { SessionSummary } from '../../services/engine'
+import { useAgencyStore } from '../../stores/agency'
+import { useEnvironments, type EnvironmentView } from '../../stores/environments'
+import { useUIStore } from '../../stores/ui'
+import { useProfileStore } from '../profiles/profileStore'
+import { openTarget } from './openTarget'
+import { resetSessionDirectoryForTests } from './sessionDirectory'
+
+const environment = (engine: string) => ({ engine, name: engine, machineName: null, kind: engine === 'local' ? 'local' : 'remote', state: 'ready', environmentId: null, capabilities: {} }) as EnvironmentView
+const row = (id: string, profile: string) => ({ id, rinari_profile_id: profile, state: 'idle' }) as unknown as SessionSummary
+const select = vi.fn()
+const choose = vi.fn()
+const activate = vi.fn(async () => undefined)
+const open = async (target: Parameters<typeof openTarget>[0]) => {
+  openTarget(target, { active: 'ses_open', listed: { ses_here: row('ses_here', 'work') }, select, choose })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+}
+const told = () => vi.mocked(toast.info).mock.calls.map(([text]) => text)
+const at = () => {
+  const { view, settingsSection, scheduleFocus, connectorFocus } = useUIStore.getState()
+  return { view, section: view === 'settings' ? settingsSection : null, scheduleFocus, connectorFocus, engine: useEnvironments.getState().settingsEngine }
+}
+
+beforeEach(() => {
+  useEnvironments.setState({ environments: [environment('local'), environment('srv')] })
+  useProfileStore.setState({ activeId: 'home', activate: activate as never })
+  useUIStore.setState({ lang: 'es', scheduleFocus: null, connectorFocus: null })
+  useUIStore.getState().goChat()
+  platform.invoke.mockReset()
+})
+afterEach(() => {
+  resetEnvironmentsForTests()
+  resetSessionDirectoryForTests()
+  useEnvironments.setState({ environments: [environment('local')] })
+  useAgencyStore.setState({ space: 'rinari', agentSessions: {}, postSessions: {} } as never)
+  vi.clearAllMocks()
+})
+
+it('a conversation opens in its environment and its profile, listed or not', async () => {
+  await open({ kind: 'session', sessionId: 'ses_here' })
+  expect(activate).toHaveBeenLastCalledWith('work')
+  expect(choose).toHaveBeenLastCalledWith('ses_here')
+
+  // A run of a task that no list has: it is asked where it lives, not taken for the default profile.
+  platform.invoke.mockResolvedValue({ session: row('ses_run', 'studio') })
+  await open({ kind: 'session', sessionId: 'ses_run', engine: 'srv' })
+  expect(engineOfSession('ses_run')).toBe('srv')
+  expect(activate).toHaveBeenLastCalledWith('studio')
+  expect(choose).toHaveBeenLastCalledWith('ses_run')
+  expect(told()).toEqual([])
+})
+
+it('a conversation that is gone says so where the others are, and opens nothing', async () => {
+  platform.invoke.mockRejectedValue({ code: 'SESSION_NOT_FOUND', message: 'no such session' })
+  useUIStore.getState().goSettings('providers')
+  await open({ kind: 'session', sessionId: 'ses_gone', engine: 'srv' })
+  expect(told()).toEqual(['Ya no existe: puede que se haya borrado o cerrado.'])
+  expect(at().view).toBe('chat')
+  expect(choose).not.toHaveBeenCalled()
+  expect(activate).not.toHaveBeenCalled()
+})
+
+it('without an answer nobody knows whether it is gone: it is opened, and the profile stays', async () => {
+  platform.invoke.mockRejectedValue({ code: 'ENGINE_DOWN', message: 'engine is not running' })
+  await open({ kind: 'session', sessionId: 'ses_far', engine: 'srv' })
+  expect(choose).toHaveBeenCalledWith('ses_far')
+  expect(activate).not.toHaveBeenCalled()
+  expect(told()).toEqual([])
+})
+
+it('one of the Agency opens inside it', async () => {
+  useAgencyStore.setState({ agentSessions: { ses_here: 'agent_1' } } as never)
+  await open({ kind: 'session', sessionId: 'ses_here' })
+  expect(select).toHaveBeenCalledWith('ses_here')
+  expect(choose).not.toHaveBeenCalled()
+  expect(useAgencyStore.getState().space).toBe('agency')
+})
+
+it('a task and a connector open on their screens, in the environment they are in', async () => {
+  await open({ kind: 'schedules', taskId: 'sch_1', engine: 'srv' })
+  expect(at()).toEqual({ view: 'schedules', section: null, scheduleFocus: 'sch_1', connectorFocus: null, engine: 'srv' })
+  await open({ kind: 'connector', name: 'gmail', engine: 'local' })
+  expect(at()).toMatchObject({ view: 'settings', section: 'mcp', connectorFocus: 'gmail', engine: 'local' })
+  // A row from before the notices said where: the one in use.
+  await open({ kind: 'schedules' })
+  expect(at()).toMatchObject({ view: 'schedules', scheduleFocus: null, engine: null })
+  expect(told()).toEqual([])
+})
+
+it('of a server no longer paired it says that, on the closest place there is', async () => {
+  const gone = 'Este equipo ya no está emparejado con el servidor. Vuelve a emparejarlo en Ajustes → Servidor.'
+  await open({ kind: 'schedules', taskId: 'sch_1', engine: 'old' })
+  expect(at()).toMatchObject({ view: 'schedules', scheduleFocus: null, engine: null })
+  await open({ kind: 'connector', name: 'gmail', engine: 'old' })
+  expect(at()).toMatchObject({ view: 'settings', section: 'mcp', connectorFocus: null, engine: null })
+  await open({ kind: 'session', sessionId: 'ses_old', engine: 'old' })
+  expect(at().view).toBe('chat')
+  expect(choose).not.toHaveBeenCalled()
+  expect(told()).toEqual([gone, gone, gone])
+})

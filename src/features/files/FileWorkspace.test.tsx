@@ -370,3 +370,21 @@ it('#35: a local path written as code becomes a link only when the file exists',
   expect(screen.getByText('C:/out/existe.mp3').closest('a')!.getAttribute('data-file-path')).toBe('C:/out/existe.mp3')
   expect(screen.getByText('C:/out/falta.mp3').closest('a')).toBeNull()
 })
+
+it('a path that exists for one conversation says nothing of another one, in its folder or its environment', async () => {
+  const { default: Markdown } = await import('../../components/Markdown')
+  const { resetPathChecksForTests } = await import('./FileWorkspace')
+  resetPathChecksForTests()
+  const { platform } = await import('../../platform')
+  const real = platform().files.media
+  const media = vi.spyOn(platform().files, 'media').mockImplementation((input) =>
+    input.session_id === 'ses_far' ? Promise.reject(new Error('not there')) : real(input))
+  const view = (sessionId: string) => (
+    <FileWorkspaceProvider key={sessionId} sessionId={sessionId}><Markdown>{'Listo: `/srv/out/lista.pdf`.'}</Markdown></FileWorkspaceProvider>
+  )
+  const { rerender } = render(view('ses_here'))
+  await waitFor(() => expect(screen.getByText('/srv/out/lista.pdf').closest('a')).not.toBeNull())
+  rerender(view('ses_far'))
+  await waitFor(() => expect(media).toHaveBeenCalledTimes(2))
+  expect(screen.getByText('/srv/out/lista.pdf').closest('a')).toBeNull()
+})

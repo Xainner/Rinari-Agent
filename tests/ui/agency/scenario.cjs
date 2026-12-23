@@ -167,7 +167,7 @@ scenario(async () => {
   })
   await click('[data-testid="agency-stop-all"]')
   await clickText('Detener a todos', '[role="alertdialog"] button, [role="dialog"] button')
-  await wait(`document.body.innerText.includes('reglas en pausa')`)
+  await wait(`/\\d reglas? en pausa/.test(document.body.innerText)`)
   const tasks = (await command('schedule_list', {})).tasks.filter((task) => task.agent_id === agent.id)
   assert(tasks.length === 1 && tasks[0].enabled === false, 'the agent rule is paused')
 

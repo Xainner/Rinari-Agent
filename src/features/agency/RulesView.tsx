@@ -7,7 +7,7 @@ import { cn } from '../../lib/utils'
 import { JobCancelledError, JobTimeoutError, runJob, useJobSignal } from './jobEvents'
 import { commandMessage, engineApi, onEngineEvent, type ScheduledRun, type ScheduledTask, type ScheduledTaskInput, type ScheduledToolSpec } from '../../services/engine'
 import { reasonText, runText } from '../schedules/runReason'
-import { describeSchedule, formatWhen, SCHEDULES_CHANGED_EVENT } from '../schedules/scheduleModel'
+import { describeSchedule, formatWhen, RUN_STATUS_KEYS, runOutcome, SCHEDULES_CHANGED_EVENT, type RunOutcome } from '../schedules/scheduleModel'
 import { useAgencyStore } from '../../stores/agency'
 import { useOptionalEngineData } from '../engine/EngineContext'
 import { useAgencyData } from './AgencyData'
@@ -23,8 +23,9 @@ export interface AgencyOpenRunDetail {
   sessionId: string
 }
 
-const RUN_TONE: Partial<Record<ScheduledRun['status'], string>> = {
+const RUN_TONE: Partial<Record<RunOutcome, string>> = {
   completed: 'success',
+  undelivered: 'warning',
   failed: 'danger',
   blocked: 'danger',
   needs_you: 'warning',
@@ -162,7 +163,7 @@ function RuleRuns({ rule, agentId }: { rule: ScheduledTask; agentId: string }) {
     <ol className="agency-rule-runs" data-testid="agency-rule-runs">
       {runs.map((run) => (
         <li key={run.id} className="agency-rule-run">
-          <span className="r-chip" data-tone={RUN_TONE[run.status]}>{t(`schedules.status.${run.status}` as I18nKey)}</span>
+          <span className="r-chip" data-tone={RUN_TONE[runOutcome(run)]}>{t(RUN_STATUS_KEYS[runOutcome(run)])}</span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[12px] text-[var(--text)]">
               {formatWhen(run.started_at ?? run.scheduled_for, locale)}
@@ -356,8 +357,9 @@ export default function RulesView({ sessionId }: RulesViewProps) {
             {rule.last_run && (
               <p className="field-hint">
                 {t('agency.rules.lastRun', {
-                  status: t(`schedules.status.${rule.last_run.status}` as I18nKey),
-                  when: formatWhen(rule.last_run.started_at, locale),
+                  status: t(RUN_STATUS_KEYS[runOutcome(rule.last_run)]),
+                  // One that never started (it was late) has the time it was for.
+                  when: formatWhen(rule.last_run.started_at ?? rule.last_run.scheduled_for, locale),
                 })}
                 {rule.last_run.reason ? ` · ${reasonText(rule.last_run.reason, t)}` : ''}
               </p>

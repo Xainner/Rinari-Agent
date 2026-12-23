@@ -285,7 +285,7 @@ it('D05: varios activos limitan filas con contador y Ver todos abre el inspector
   expect(within(dock).getByText(/Ver todos/)).toBeTruthy()
   const rows = within(dock).getAllByRole('listitem')
   expect(rows).toHaveLength(2)
-  fireEvent.click(within(dock).getByRole('button', { name: /\+ 1 recursos/ }))
+  fireEvent.click(within(dock).getByRole('button', { name: '+ 1 recurso' }))
   const inspector = await screen.findByTestId('processes-inspector')
   expect(within(inspector).getByText('make watch')).toBeTruthy()
 })

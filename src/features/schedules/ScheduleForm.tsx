@@ -10,7 +10,7 @@ import { useEngineData } from '../engine/EngineContext'
 import { FullAccessDialog } from '../permissions/FullAccessDialog'
 import { SCHEDULES_CHANGED_EVENT, draftProblem, emptyCommand, runsHere, useScheduleForm } from './scheduleModel'
 import ScheduleSpecField from './ScheduleSpecField'
-import NotifyField from './NotifyField'
+import NotifyField, { quietReminder } from './NotifyField'
 
 const KINDS = ['agent', 'command', 'reminder'] as const
 const KIND_KEYS = {
@@ -60,6 +60,7 @@ export default function ScheduleForm() {
   const setCommand = (patch: Partial<typeof command>) => update({ command: { ...command, ...patch } })
   // «Repetir aquí»: la conversación pone el modelo, el modo y los permisos.
   const here = draft.kind === 'agent' && runsHere(draft)
+  const quiet = quietReminder(draft)
 
   const save = async () => {
     const problem = draftProblem(draft, t)
@@ -80,8 +81,8 @@ export default function ScheduleForm() {
       // Aquí no se ven el proyecto, el modelo, los permisos ni las skills: no
       // se manda lo que quedó de antes en el borrador.
       if (here) Object.assign(payload, { project_id: null, model: null, permission_profile: null, skills: [], grants: [] })
-      if (open.taskId) await engineApi.scheduleUpdate(open.taskId, payload)
-      else await engineApi.scheduleCreate(payload)
+      if (open.taskId) await engineApi.scheduleUpdate(open.taskId, payload, open.engine)
+      else await engineApi.scheduleCreate(payload, open.engine)
       toast.success(open.taskId ? t('schedules.saved') : t('schedules.created', { name: payload.name }))
       window.dispatchEvent(new Event(SCHEDULES_CHANGED_EVENT))
       close()
@@ -198,6 +199,7 @@ export default function ScheduleForm() {
           ) : command.on_result === 'agent' && (
             <NotifyField value={draft.notify ?? 'all'} onChange={(notify) => update({ notify })} label={t('schedules.notify.agentLabel')} />
           )}
+          {quiet && <p className="field-hint" role="status">{t(quiet)}</p>}
 
           {draft.session_id && draft.kind === 'agent' && (
             <fieldset className="space-y-2" data-testid="schedule-target">

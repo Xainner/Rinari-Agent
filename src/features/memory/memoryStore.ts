@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { LOCAL_ENGINE } from '../../platform/environments'
 import { onEngineEvent, isCommandError } from '../../services/engine'
 import { memoryApi } from '../../services/memory'
 import type {
@@ -20,6 +21,10 @@ import { candidateStatus } from './types'
  * `memory.*`, se vuelve a consultar (invalidación). Una sola carga y una sola
  * suscripción a eventos para todos los consumidores; se libera con el último.
  * Lo único local es el resultado de una acción mientras llega la recarga.
+ *
+ * Hay uno por entorno, porque cada uno recuerda lo suyo: un chat de un
+ * servidor al lado de uno de este equipo, o Ajustes abierto en otro entorno,
+ * no comparten recuerdos ni propuestas.
  */
 export interface MemoryState {
   status: 'idle' | 'loading' | 'ready' | 'error'
@@ -46,15 +51,33 @@ const INITIAL: MemoryState = {
   forgotten: {},
 }
 
-let state: MemoryState = INITIAL
-const listeners = new Set<() => void>()
-let generation = 0
-let stopEvents: (() => void) | null = null
-let active = false
+interface MemoryStore {
+  engine: string
+  state: MemoryState
+  listeners: Set<() => void>
+  generation: number
+  stopEvents: (() => void) | null
+  active: boolean
+  /** Stable per environment: React subscribes again only when the environment changes. */
+  subscribe: (listener: () => void) => () => void
+}
 
-function set(patch: Partial<MemoryState>) {
-  state = { ...state, ...patch }
-  for (const listener of [...listeners]) listener()
+const stores = new Map<string, MemoryStore>()
+
+function storeOf(engine: string): MemoryStore {
+  const known = stores.get(engine)
+  if (known) return known
+  const store: MemoryStore = {
+    engine, state: INITIAL, listeners: new Set(), generation: 0, stopEvents: null, active: false,
+    subscribe: (listener) => subscribe(store, listener),
+  }
+  stores.set(engine, store)
+  return store
+}
+
+function set(store: MemoryStore, patch: Partial<MemoryState>) {
+  store.state = { ...store.state, ...patch }
+  for (const listener of [...store.listeners]) listener()
 }
 
 function message(error: unknown): string {
@@ -62,15 +85,17 @@ function message(error: unknown): string {
 }
 
 /** Vuelve a leer recuerdos, propuestas y el ajuste. Lo usan todas las acciones. */
-export async function refreshMemory(): Promise<void> {
-  const current = ++generation
-  if (state.status !== 'ready') set({ status: 'loading', error: '' })
+export async function refreshMemory(engine: string): Promise<void> {
+  const store = storeOf(engine)
+  const current = ++store.generation
+  if (store.state.status !== 'ready') set(store, { status: 'loading', error: '' })
   const [records, candidates, settings] = await Promise.allSettled([
-    memoryApi.list(),
-    memoryApi.candidates('all'),
-    memoryApi.settingsGet(),
+    memoryApi.list(engine),
+    memoryApi.candidates('all', engine),
+    memoryApi.settingsGet(engine),
   ])
-  if (current !== generation) return
+  if (current !== store.generation) return
+  const { state } = store
   const failure = records.status === 'rejected' ? records.reason : candidates.status === 'rejected' ? candidates.reason : null
   const nextCandidates = candidates.status === 'fulfilled' ? candidates.value.candidates ?? [] : state.candidates
   // Una resolución local se conserva solo hasta que el Engine la confirme.
@@ -78,7 +103,7 @@ export async function refreshMemory(): Promise<void> {
     const known = nextCandidates.find((item) => item.id === id)
     return !known || candidateStatus(known.status) === 'pending'
   }))
-  set({
+  set(store, {
     status: failure ? (state.status === 'ready' ? 'ready' : 'error') : 'ready',
     error: failure ? message(failure) : '',
     records: records.status === 'fulfilled' ? records.value.records ?? [] : state.records,
@@ -89,48 +114,51 @@ export async function refreshMemory(): Promise<void> {
   })
 }
 
-function startEvents() {
+function startEvents(store: MemoryStore) {
   void onEngineEvent((event) => {
-    if (!active || !event.event.startsWith('memory.')) return
+    if (!store.active || !event.event.startsWith('memory.')) return
+    if ((event.engine ?? LOCAL_ENGINE) !== store.engine) return
     if (event.event === 'memory.candidate.resolved') {
       const id = typeof event.payload.candidate_id === 'string' ? event.payload.candidate_id : ''
       const status = candidateStatus(event.payload.status)
       if (id && status !== 'pending') {
         const memoryId = typeof event.payload.memory_id === 'string' ? event.payload.memory_id : undefined
-        set({ resolutions: { ...state.resolutions, [id]: { status, memoryId } } })
+        set(store, { resolutions: { ...store.state.resolutions, [id]: { status, memoryId } } })
       }
     }
-    void refreshMemory()
+    void refreshMemory(store.engine)
   }).then((stop) => {
-    if (active) stopEvents = stop
+    if (store.active) store.stopEvents = stop
     else stop()
   })
 }
 
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener)
-  if (!active) {
-    active = true
-    startEvents()
-    void refreshMemory()
+function subscribe(store: MemoryStore, listener: () => void): () => void {
+  store.listeners.add(listener)
+  if (!store.active) {
+    store.active = true
+    startEvents(store)
+    void refreshMemory(store.engine)
   }
   return () => {
-    listeners.delete(listener)
-    if (listeners.size > 0) return
+    store.listeners.delete(listener)
+    if (store.listeners.size > 0) return
     // Diferido: un remount inmediato reutiliza la carga en vez de repetirla.
     queueMicrotask(() => {
-      if (listeners.size > 0 || !active) return
-      active = false
-      stopEvents?.()
-      stopEvents = null
-      generation++
-      state = INITIAL
+      if (store.listeners.size > 0 || !store.active) return
+      store.active = false
+      store.stopEvents?.()
+      store.stopEvents = null
+      store.generation++
+      store.state = INITIAL
     })
   }
 }
 
-export function useMemoryState(): MemoryState {
-  return useSyncExternalStore(subscribe, () => state, () => INITIAL)
+/** Lo que recuerda el entorno `engine`: el de la conversación en un chat, el que se edita en Ajustes. */
+export function useMemoryState(engine: string): MemoryState {
+  const store = storeOf(engine)
+  return useSyncExternalStore(store.subscribe, () => store.state, () => INITIAL)
 }
 
 /** Estado efectivo de una propuesta: lo resuelto aquí, lo que dice el Engine o lo del evento. */
@@ -146,23 +174,25 @@ export function effectiveCandidateStatus(
   return { status: fallback }
 }
 
-export async function resolveCandidate(id: string, decision: CandidateDecision, edits: CandidateEdits = {}, where: { place?: string; project_root?: string } = {}) {
-  const result = await memoryApi.resolveCandidate(id, decision, edits, where)
+export async function resolveCandidate(engine: string, id: string, decision: CandidateDecision, edits: CandidateEdits = {}, where: { place?: string; project_root?: string } = {}) {
+  const store = storeOf(engine)
+  const result = await memoryApi.resolveCandidate(id, decision, edits, where, engine)
   const status = candidateStatus(result?.status) === 'pending'
     ? decision === 'deny' ? 'denied' : 'approved'
     : candidateStatus(result.status) as Exclude<CandidateStatus, 'pending'>
-  set({ resolutions: { ...state.resolutions, [id]: { status, memoryId: result?.memory_id ?? undefined } } })
-  void refreshMemory()
+  set(store, { resolutions: { ...store.state.resolutions, [id]: { status, memoryId: result?.memory_id ?? undefined } } })
+  void refreshMemory(engine)
   return result
 }
 
-export async function updateMemory(record: MemoryRecord, fields: { text?: string; topic?: string }) {
+export async function updateMemory(engine: string, record: MemoryRecord, fields: { text?: string; topic?: string }) {
+  const store = storeOf(engine)
   try {
-    const { record: next } = await memoryApi.update(record.id, record.revision, fields)
-    if (next) set({ records: state.records.map((item) => (item.id === next.id ? next : item)) })
+    const { record: next } = await memoryApi.update(record.id, record.revision, fields, engine)
+    if (next) set(store, { records: store.state.records.map((item) => (item.id === next.id ? next : item)) })
     return next
   } finally {
-    void refreshMemory()
+    void refreshMemory(engine)
   }
 }
 
@@ -174,38 +204,39 @@ export async function updateMemory(record: MemoryRecord, fields: { text?: string
  * `undo`: el «Deshacer» de ese aviso, que además recupera lo que el guardado
  * había reemplazado; «Olvidar» en el panel no lo recupera.
  */
-export async function forgetMemory(id: string, revision?: number, { undo = false }: { undo?: boolean } = {}): Promise<void> {
+export async function forgetMemory(engine: string, id: string, revision?: number, { undo = false }: { undo?: boolean } = {}): Promise<void> {
+  const store = storeOf(engine)
   try {
-    const expected = revision ?? (await memoryApi.get(id)).record.revision
+    const expected = revision ?? (await memoryApi.get(id, engine)).record.revision
     try {
-      await memoryApi.forget(id, expected, undo)
+      await memoryApi.forget(id, expected, undo, engine)
     } catch (error) {
       // Un Engine anterior no conoce `undo`: allí olvidar ya recuperaba lo reemplazado.
       if (!undo || !(isCommandError(error) && error.code === 'INVALID_PARAMS')) throw error
-      await memoryApi.forget(id, expected)
+      await memoryApi.forget(id, expected, false, engine)
     }
   } catch (error) {
     if (!(isCommandError(error) && error.code === 'NOT_FOUND')) {
-      void refreshMemory()
+      void refreshMemory(engine)
       throw error
     }
   }
-  set({ forgotten: { ...state.forgotten, [id]: true }, records: state.records.filter((item) => item.id !== id) })
-  void refreshMemory()
+  set(store, { forgotten: { ...store.state.forgotten, [id]: true }, records: store.state.records.filter((item) => item.id !== id) })
+  void refreshMemory(engine)
 }
 
-export async function setLearnedFacts(mode: LearnedFactsMode): Promise<MemorySettings> {
-  const next = await memoryApi.settingsSet(mode)
-  set({ settings: next, settingsError: '' })
+export async function setLearnedFacts(engine: string, mode: LearnedFactsMode): Promise<MemorySettings> {
+  const next = await memoryApi.settingsSet(mode, engine)
+  set(storeOf(engine), { settings: next, settingsError: '' })
   return next
 }
 
 /** Para pruebas: descarta el estado compartido. */
 export function resetMemoryStoreForTests(): void {
-  active = false
-  stopEvents?.()
-  stopEvents = null
-  listeners.clear()
-  generation++
-  state = INITIAL
+  for (const store of stores.values()) {
+    store.active = false
+    store.stopEvents?.()
+    store.generation++
+  }
+  stores.clear()
 }

@@ -4356,29 +4356,6 @@
       "host_effects": []
     },
     {
-      "command": "mcp_get",
-      "module": "ecosystem",
-      "args": [
-        {
-          "name": "name",
-          "type": "String",
-          "optional": false
-        }
-      ],
-      "returns": "Result<serde_json::Value, CommandError>",
-      "manual": false,
-      "engine_method": "mcp.get",
-      "engine_params": [
-        {
-          "key": "name",
-          "from": "name",
-          "optional": false
-        }
-      ],
-      "passthrough": null,
-      "host_effects": []
-    },
-    {
       "command": "mcp_create",
       "module": "ecosystem",
       "args": [
@@ -11104,28 +11081,6 @@
           "optional": false
         }
       ],
-      "passthrough": null,
-      "host_effects": []
-    },
-    {
-      "command": "process_persistent_list",
-      "module": "desktop",
-      "args": [],
-      "returns": "Result<serde_json::Value, CommandError>",
-      "manual": false,
-      "engine_method": "process.persistent.list",
-      "engine_params": [],
-      "passthrough": null,
-      "host_effects": []
-    },
-    {
-      "command": "process_persistent_stop",
-      "module": "desktop",
-      "args": [],
-      "returns": "Result<serde_json::Value, CommandError>",
-      "manual": false,
-      "engine_method": "process.persistent.stop",
-      "engine_params": [],
       "passthrough": null,
       "host_effects": []
     },

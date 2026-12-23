@@ -518,7 +518,7 @@ it('V2E-1: una fila corrupta no oculta las válidas y se avisa', async () => {  
   const dock = await screen.findByTestId('processes-dock')
   fireEvent.click(within(dock).getByRole('button', { name: /Procesos de esta conversación/ }))
   expect(within(dock).getByText('npm run dev')).toBeTruthy()
-  expect(within(dock).getByText(/omitidos por formato inválido/)).toBeTruthy()
+  expect(within(dock).getByText('1 recurso omitido por formato inválido')).toBeTruthy()
 })
 
 it('sonda: el cierre del inspector anima la salida (no desaparece en seco)', async () => {  vi.mocked(invoke).mockImplementation(async (command) => {

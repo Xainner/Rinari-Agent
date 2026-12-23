@@ -6,8 +6,8 @@ iniciales vinieron de la captura de Tauri 0.1.3 hecha para la migración, y
 desde entonces el fichero es el inventario de Electron. La regla para añadir
 un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 
-- Comandos: **401**
-- Respaldados por Engine: **395**
+- Comandos: **398**
+- Respaldados por Engine: **392**
 - Resueltos por el host: **6**
 - Adaptadores manuales fail-closed: **8**
 - Imports Tauri activos: **0**
@@ -140,7 +140,6 @@ un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 | `mcp_catalog_add` | engine | `mcp.catalog.add` | `src/services/engine.ts` |
 | `mcp_catalog_list` | engine | `mcp.catalog.list` | `src/services/engine.ts` |
 | `mcp_create` | engine | `mcp.create` | `src/services/engine.ts` |
-| `mcp_get` | engine | `mcp.get` | **ninguno** |
 | `mcp_import_apply` | engine | `mcp.import.apply` | `src/services/engine.ts` |
 | `mcp_import_scan` | engine | `mcp.import.scan` | `src/services/engine.ts` |
 | `mcp_list` | engine | `mcp.list` | `src/services/engine.ts` |
@@ -208,8 +207,6 @@ un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 | `presence_set` | engine | `presence.set` | `src/services/engine.ts` |
 | `process_orphan_stop` | engine | `process.orphan.stop` | `src/services/processes.ts` |
 | `process_orphans_list` | engine | `process.orphans.list` | `src/services/processes.ts` |
-| `process_persistent_list` | engine | `process.persistent.list` | **ninguno** |
-| `process_persistent_stop` | engine | `process.persistent.stop` | **ninguno** |
 | `project_add` | engine | `project.add` | **ninguno** |
 | `project_changes` | engine | `project.changes` | `src/services/engine.ts` |
 | `project_create` | engine | `project.create` | **ninguno** |

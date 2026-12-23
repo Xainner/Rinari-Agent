@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { contextEngine } from '../../platform/environments'
 import { engineApi, type ProfileBundle } from '../../services/engine'
 
 /** Engine events that change which profile is active or what belongs to each. */
@@ -7,6 +8,8 @@ export const PROFILE_EVENTS = new Set(['profile_bundle.activated', 'profile_bund
 interface ProfileState {
   /** null until loaded, or with an Engine that has no active profile. */
   activeId: string | null
+  /** The environment that said so: each one has its own active profile. */
+  engine: string | null
   profiles: ProfileBundle[]
   loaded: boolean
   /** Bumps whenever what each profile holds may have changed (refetch lists). */
@@ -23,22 +26,27 @@ interface ProfileState {
  */
 export const useProfileStore = create<ProfileState>((set, get) => ({
   activeId: null,
+  engine: null,
   profiles: [],
   loaded: false,
   revision: 0,
   load: async () => {
+    const engine = contextEngine()
     try {
       const result = await engineApi.bundleList()
-      set({ profiles: result.profiles, activeId: result.active_id ?? null, loaded: true })
+      set({ profiles: result.profiles, activeId: result.active_id ?? null, engine, loaded: true })
     } catch {
       set({ loaded: true })
     }
   },
   activate: async (id) => {
-    if (get().activeId === id) return true
+    const engine = contextEngine()
+    // Already active, unless it is another environment's settings that ask.
+    if (get().activeId === id && (get().engine ?? engine) === engine) return true
     const result = await engineApi.bundleActivate(id)
     set((state) => ({
       activeId: result.active_id,
+      engine,
       profiles: state.profiles.map((profile) => ({ ...profile, active: profile.id === result.active_id })),
       revision: state.revision + 1,
     }))

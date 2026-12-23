@@ -10,19 +10,21 @@ import { create } from 'zustand'
  */
 export type NotificationModule = 'schedules' | 'agency' | 'skills' | 'system'
 
+/** `engine`: el entorno donde vive lo que nombra. Sin él (un aviso de antes), el que esté en uso. */
 export type NotificationTarget =
-  | { kind: 'session'; sessionId: string; turnId?: string }
-  | { kind: 'schedules' }
+  | { kind: 'session'; sessionId: string; turnId?: string; engine?: string }
+  /** Tareas programadas, con esa tarea elegida si la nombra. */
+  | { kind: 'schedules'; taskId?: string; engine?: string }
   /** Rinari Agency: la vista «Reglas» del chat de un agente. */
   | { kind: 'agency-rules'; agentId: string }
   /** Rinari Agency: la oficina de un equipo (una cadena cortada, un recado entregado). */
   | { kind: 'agency-office'; teamId: string }
-  | { kind: 'skills'; skill?: string }
+  | { kind: 'skills'; skill?: string; engine?: string }
   | { kind: 'providers' }
   /** Ajustes > Acerca de, con la versión ofrecida y su acción. */
   | { kind: 'update' }
   /** Ajustes > Conectores con el detalle de ese conector (p. ej. «hay que reconectar»). */
-  | { kind: 'connector'; name: string }
+  | { kind: 'connector'; name: string; engine?: string }
 
 export interface CenterNotification {
   id: string
@@ -184,6 +186,7 @@ export const useNotificationCenter = create<NotificationCenterState>((set) => ({
     }),
   dismiss: (id) =>
     set((state) => {
+      if (!state.items.some((item) => item.id === id)) return state
       const items = state.items.filter((item) => item.id !== id)
       save(items)
       return { items }

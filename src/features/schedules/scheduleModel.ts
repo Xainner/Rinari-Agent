@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { I18nKey } from '../../i18n'
 import type { ScheduleSpec, ScheduledCommand, ScheduledRunStatus, ScheduledTask, ScheduledTaskInput } from '../../services/engine'
+import { wasUndelivered } from './runReason'
 
 type Translate = (key: I18nKey, vars?: Record<string, string | number>) => string
 
@@ -15,11 +16,19 @@ export const WEEKDAY_KEYS: readonly I18nKey[] = [
   'schedules.day.sun',
 ]
 
-export const RUN_STATUS_KEYS: Record<ScheduledRunStatus, I18nKey> = {
+export type RunOutcome = ScheduledRunStatus | 'undelivered'
+
+/** How a run ended for whoever reads it: the Engine calls one completed also when its result never got where it goes. */
+export function runOutcome(run: { status: ScheduledRunStatus; reason?: string | null }): RunOutcome {
+  return run.status === 'completed' && wasUndelivered(run.reason) ? 'undelivered' : run.status
+}
+
+export const RUN_STATUS_KEYS: Record<RunOutcome, I18nKey> = {
   queued: 'schedules.status.queued',
   running: 'schedules.status.running',
   needs_you: 'schedules.status.needs_you',
   completed: 'schedules.status.completed',
+  undelivered: 'schedules.status.undelivered',
   failed: 'schedules.status.failed',
   cancelled: 'schedules.status.cancelled',
   blocked: 'schedules.status.blocked',
@@ -27,9 +36,9 @@ export const RUN_STATUS_KEYS: Record<ScheduledRunStatus, I18nKey> = {
 }
 
 /** Tono del estado: la verdad del resultado, sin maquillaje. */
-export function runTone(status: ScheduledRunStatus): 'ok' | 'warn' | 'bad' | 'muted' | 'live' {
+export function runTone(status: RunOutcome): 'ok' | 'warn' | 'bad' | 'muted' | 'live' {
   if (status === 'completed') return 'ok'
-  if (status === 'needs_you' || status === 'blocked') return 'warn'
+  if (status === 'needs_you' || status === 'blocked' || status === 'undelivered') return 'warn'
   if (status === 'failed') return 'bad'
   if (status === 'running' || status === 'queued') return 'live'
   return 'muted'
@@ -179,21 +188,22 @@ export function specProblem(spec: ScheduleSpec, t: Translate): string | null {
 /**
  * El formulario abierto: nueva tarea, edición o una propuesta de Rinari.
  * Lo abre la página o la tarjeta de propuesta del chat; vive fuera de la
- * página para que una propuesta pueda llegar estando en otra vista.
+ * página para que una propuesta pueda llegar estando en otra vista. `engine`:
+ * el entorno de esa tarea, donde se guarda aunque se cambie de vista mientras.
  */
 interface ScheduleFormState {
-  open: { draft: ScheduledTaskInput; taskId: string | null; proposed: boolean } | null
-  openNew: () => void
-  openEdit: (task: ScheduledTask) => void
-  openProposal: (draft: ScheduledTaskInput) => void
+  open: { draft: ScheduledTaskInput; taskId: string | null; proposed: boolean; engine?: string } | null
+  openNew: (engine?: string) => void
+  openEdit: (task: ScheduledTask, engine?: string) => void
+  openProposal: (draft: ScheduledTaskInput, engine?: string) => void
   close: () => void
 }
 
 export const useScheduleForm = create<ScheduleFormState>((set) => ({
   open: null,
-  openNew: () => set({ open: { draft: emptyDraft(), taskId: null, proposed: false } }),
-  openEdit: (task) => set({ open: { draft: draftFromTask(task), taskId: task.id, proposed: false } }),
-  openProposal: (draft) => set({ open: { draft: { ...emptyDraft(), ...draft, grants: [] }, taskId: null, proposed: true } }),
+  openNew: (engine) => set({ open: { draft: emptyDraft(), taskId: null, proposed: false, engine } }),
+  openEdit: (task, engine) => set({ open: { draft: draftFromTask(task), taskId: task.id, proposed: false, engine } }),
+  openProposal: (draft, engine) => set({ open: { draft: { ...emptyDraft(), ...draft, grants: [] }, taskId: null, proposed: true, engine } }),
   close: () => set({ open: null }),
 }))
 

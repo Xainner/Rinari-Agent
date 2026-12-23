@@ -9,13 +9,18 @@ import { platform } from '../../platform'
 import { LOCAL_ENGINE, contextEngine } from '../../platform/environments'
 import { environmentLabel, environmentOf } from '../../stores/environments'
 import { RinariAvatar } from '../rinari/RinariAvatar'
-import { useConnectorEvents, type AuthStage } from './connectorStore'
+import { connectorsOf, useConnectorEvents, type AuthStage } from './connectorStore'
 
-/** Quién pide iniciar sesión: la tarjeta, el detalle o el alta desde el catálogo. */
-export const useSignIn = create<{ name: string | null; label: string | null; open: (name: string, label?: string) => void; close: () => void }>((set) => ({
+/**
+ * Who asked to sign in: the card, the detail or the one just added from the
+ * catalogue. `engine` is the environment it was asked in, and it stays that one
+ * until the end, whatever is shown by then.
+ */
+export const useSignIn = create<{ name: string | null; label: string | null; engine: string; open: (name: string, label?: string) => void; close: () => void }>((set) => ({
   name: null,
   label: null,
-  open: (name, label) => set({ name, label: label ?? name }),
+  engine: LOCAL_ENGINE,
+  open: (name, label) => set({ name, label: label ?? name, engine: contextEngine() }),
   close: () => set({ name: null, label: null }),
 }))
 
@@ -29,8 +34,7 @@ export const SIGN_IN_RELAY_CAPABILITY = 'oauth_relay_v1'
  * main le pasa la vuelta a ese Engine. `null`: este equipo inicia sesión solo
  * (o un Engine viejo que aún no sabe recibirla).
  */
-function relayTarget(thisComputer: string): { engine: string; where: string } | null {
-  const engine = contextEngine()
+function relayTarget(engine: string, thisComputer: string): { engine: string; where: string } | null {
   if (engine === LOCAL_ENGINE) return null
   const environment = environmentOf(engine)
   if (environment?.capabilities[SIGN_IN_RELAY_CAPABILITY] !== true) return null
@@ -73,8 +77,9 @@ export function SignInDialog() {
   const { t } = useI18n()
   const name = useSignIn((state) => state.name)
   const label = useSignIn((state) => state.label)
+  const engine = useSignIn((state) => state.engine)
   const close = useSignIn((state) => state.close)
-  const flow = useConnectorEvents((state) => (name ? state.auth[name] : undefined))
+  const flow = useConnectorEvents((state) => (name ? connectorsOf(state, engine).auth[name] : undefined))
   const startFlow = useConnectorEvents((state) => state.startFlow)
   const [phase, setPhase] = useState<Phase>({ kind: 'starting' })
   const [attempt, setAttempt] = useState(0)
@@ -89,9 +94,9 @@ export function SignInDialog() {
   const relay = useRef<{ engine: string; where: string } | null>(null)
   const [where, setWhere] = useState<string | null>(null)
 
-  function cancelSignIn(server: string) {
+  function cancelSignIn(server: string, from: string) {
     const target = relay.current
-    const done = target ? platform().engines.signInRelayCancel({ engine: target.engine, name: server }) : engineApi.mcpAuthCancel(server)
+    const done = target ? platform().engines.signInRelayCancel({ engine: target.engine, name: server }) : engineApi.mcpAuthCancel(server, from)
     void Promise.resolve(done).catch(() => undefined)
   }
 
@@ -99,24 +104,24 @@ export function SignInDialog() {
     if (!name) return
     let alive = true
     dismissed.current = false
-    before.current = useConnectorEvents.getState().auth[name]?.flowId ?? null
+    before.current = connectorsOf(useConnectorEvents.getState(), engine).auth[name]?.flowId ?? null
     pending.current = 'starting'
     setPhase({ kind: 'starting' })
     setCopied(false)
-    const target = relayTarget(t('servers.thisComputer'))
+    const target = relayTarget(engine, t('servers.thisComputer'))
     relay.current = target
     setWhere(target?.where ?? null)
     const starting: Promise<McpAuthStart> = target
       ? (platform().engines.signInRelayStart({ engine: target.engine, name }) as Promise<McpAuthStart>)
-      : engineApi.mcpAuthStart(name)
+      : engineApi.mcpAuthStart(name, engine)
     starting.then((start) => {
       if (!alive) {
         // Cerrada mientras arrancaba: si aun así llegó a esperar el navegador, se cancela.
-        if (dismissed.current) cancelSignIn(name)
+        if (dismissed.current) cancelSignIn(name, engine)
         return
       }
       pending.current = start.flow_id
-      startFlow(name, start.flow_id)
+      startFlow(engine, name, start.flow_id)
       setPhase({ kind: 'waiting', start })
     }).catch((err) => {
       if (!alive) return
@@ -124,15 +129,15 @@ export function SignInDialog() {
       setPhase({ kind: 'failed', ...startError(t, err) })
     })
     return () => { alive = false }
-  }, [name, attempt])
+  }, [name, engine, attempt])
 
   // Salir de «Conectores» con un inicio de sesión a medias lo cancela: al
   // volver no arranca otro solo.
   useEffect(() => () => {
-    const current = useSignIn.getState().name
-    if (current && pending.current) {
+    const current = useSignIn.getState()
+    if (current.name && pending.current) {
       dismissed.current = true
-      cancelSignIn(current)
+      cancelSignIn(current.name, current.engine)
     }
     pending.current = null
     useSignIn.getState().close()
@@ -153,7 +158,7 @@ export function SignInDialog() {
     // sesión (el Engine lo corta antes de abrir el navegador): no queda nada a medias.
     if (name && pending.current) {
       dismissed.current = true
-      cancelSignIn(name)
+      cancelSignIn(name, engine)
     }
     pending.current = null
     close()

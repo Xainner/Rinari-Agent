@@ -9,9 +9,7 @@ Repasado entrada por entrada contra el código y el `git log` el 2026-10-12.
 
 ## Lo que sigue abierto
 
-- `mcp_get` en el inventario sin ningún llamador.
 - Concurrencia por cuenta en Claude Subscription.
-- El encabezado del grupo en el selector de modelos usa el alias técnico.
 - Flujos: abrir cada turno dentro del detalle de una etapa.
 - Conflictos de escritura entre paneles del mismo proyecto.
 - Bundle JavaScript grande.
@@ -120,10 +118,6 @@ Repasado entrada por entrada contra el código y el `git log` el 2026-10-12.
 - **Tests que montaban el host directamente** — `DONE` (entrega H). Los tests
   heredados usan `createTestBridge()` y prueban el contrato de plataforma sin
   simular módulos `@tauri-apps`.
-- **`mcp_get` sin llamador** — `OPEN` (revisado 2026-10-12). Está en el
-  inventario (`desktop-command-contract.json`), en la allowlist generada y en
-  `commandMap.generated.ts`, y el Engine registra `mcp.get`, pero nada en
-  `src/` lo llama. Decidir si se retira: es superficie que nadie usa.
 - **Validación en ejecución de la allowlist** — `DONE` (entrega D).
   `electron/shared/validation.ts` usa el mismo inventario generado como
   allowlist en ejecución, y `electron/main/ipc/register.ts` valida emisor,
@@ -169,10 +163,9 @@ Repasado entrada por entrada contra el código y el `git log` el 2026-10-12.
   créditos funciona y sin ellos falla con un error claro.
 - **Modelo real en la UI** — `DONE`. El selector y el catálogo muestran el
   nombre real («Opus 5.5») y, debajo, el modelo concreto
-  (`claude-opus-5-5`). Si el usuario eligió un alias propio, se respeta.
-  Sigue `OPEN` (revisado 2026-10-12) que el encabezado del grupo use el alias
-  técnico del proveedor (`ModelPicker.tsx`): cambiarlo afecta a todos los
-  proveedores.
+  (`claude-opus-5-5`). Si el usuario eligió un alias propio, se respeta. El
+  encabezado del grupo sigue la misma regla (0.4.6, `providerDisplayName`): el
+  nombre del producto, y dos cuentas del mismo se distinguen por su alias.
 - **Verificar `apiKeySource` por turno** — `DONE`. Cualquier credencial que
   no sea la suscripción corta el turno antes de que el modelo responda.
 - **`onStateChange` de `ExternalRuntimePanel`** — `DONE`. El callback va por

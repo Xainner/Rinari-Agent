@@ -14,10 +14,13 @@ import {
 } from '../../stores/notificationCenter'
 import BoardAttentionSection from '../board/BoardAttentionSection'
 import ConversationAttentionSection, { useConversationAttentionTotal } from './ConversationAttentionSection'
-import { useBoardAttentionStore } from '../../stores/boardAttention'
+import { unreadTurnIds, useBoardAttentionStore } from '../../stores/boardAttention'
+import { useSessionReads } from '../../stores/sessionReads'
 import { markEverythingRead } from './attentionCommands'
 import { useSessionPendingStore } from './attentionIndicators'
+import { canRead } from './readMarks'
 import { useProfileStore } from '../profiles/profileStore'
+import { useUIStore } from '../../stores/ui'
 
 const MODULE_TITLE: Record<NotificationModule, I18nKey> = {
   schedules: 'notifications.module.schedules',
@@ -68,7 +71,10 @@ export default function NotificationCenter({ labelFor, projectFor, goBoard, onOp
   // Conversaciones que piden algo (todas, también las de Boards) + avisos sin leer.
   const conversationsTotal = useConversationAttentionTotal()
   const pendingSessions = useSessionPendingStore((state) => state.bySession)
-  const unreadResults = useBoardAttentionStore((state) => Object.values(state.sessions).some((session) => Object.values(session.turns).some((receipt) => receipt.state === 'unread')))
+  // «Mark all» also covers what only the Engine knows is unread (it ended far
+  // away, or a read it did not accept); one that is offline cannot be marked.
+  const unreadResults = useBoardAttentionStore((state) => Object.entries(state.sessions).some(([id, session]) => unreadTurnIds(session).length > 0 && canRead(id)))
+  const unreadMarks = useSessionReads((state) => Object.entries(state.marks).some(([id, marks]) => marks.unread && canRead(id, marks)))
   const unread = items.filter((item) => !item.read).length
   // Un aviso que espera al dueño en una conversación que ya cuenta como
   // «te necesita» no suma dos veces.
@@ -109,6 +115,14 @@ export default function NotificationCenter({ labelFor, projectFor, goBoard, onOp
     close()
     if (item.target) onOpenTarget(item.target)
   }
+  // A system notice about several things opens it: each one has its row here.
+  const request = useUIStore((state) => state.bellRequest)
+  const attended = useRef(request)
+  useEffect(() => {
+    if (attended.current === request) return
+    attended.current = request
+    setOpen(true)
+  }, [request])
 
   return (
     <Popover
@@ -131,7 +145,7 @@ export default function NotificationCenter({ labelFor, projectFor, goBoard, onOp
       <PopoverContent align="end" className="notify-pop max-h-[70vh] w-96 overflow-y-auto p-2" aria-label={t('notifications.title')}>
         <div className="flex items-center gap-2 px-2 pt-1 pb-2">
           <span className="mr-auto font-display text-[15px] font-bold text-[var(--text)]">{t('notifications.title')}</span>
-          {(unread > 0 || unreadResults) && (
+          {(unread > 0 || unreadResults || unreadMarks) && (
             <button type="button" className="inline-flex items-center gap-1 text-[11px] text-[var(--accent-2)] hover:underline" onClick={() => markEverythingRead()}>
               <CheckCheck size={12} aria-hidden="true" /> {t('notifications.markAll')}
             </button>

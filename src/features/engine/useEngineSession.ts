@@ -582,6 +582,7 @@ export function useEngineSession() {
     resolveApproval: runtime.resolveApproval,
     providers: catalog.providers,
     models: catalog.models,
+    catalogEngine: catalog.catalogEngine,
     catalogLoaded: catalog.catalogLoaded,
     sessionsLoaded: sessions.sessionsLoaded,
     sessionsError: sessions.sessionsError,

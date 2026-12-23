@@ -64,7 +64,12 @@ export default function SkillDetailDialog({
     let cancelled = false
     engineApi.skillGet(name)
       .then(({ skill }) => { if (!cancelled) setDetail(skill) })
-      .catch((err) => { if (!cancelled) toast.error(commandMessage(err)) })
+      .catch((err) => {
+        if (cancelled) return
+        toast.error(commandMessage(err))
+        // Gone, or not readable: a card that says it is loading would never end.
+        onClose()
+      })
     return () => { cancelled = true }
   }, [name, focusChanges])
 

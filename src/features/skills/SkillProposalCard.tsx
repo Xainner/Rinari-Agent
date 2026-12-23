@@ -5,6 +5,7 @@ import { useI18n } from '../../i18n'
 import { commandMessage, engineApi } from '../../services/engine'
 import { useUIStore } from '../../stores/ui'
 import { SKILLS_CHANGED_EVENT } from '../../components/composer/useSlashCommands'
+import { useTurnEngine } from '../activity/turnSession'
 import type { SkillTimelineItem } from '../activity/types'
 
 type Status = SkillTimelineItem['status']
@@ -19,6 +20,7 @@ type Status = SkillTimelineItem['status']
  */
 export function SkillProposalCard({ item }: { item: SkillTimelineItem }) {
   const { t } = useI18n()
+  const environment = useTurnEngine()
   const goSettings = useUIStore((s) => s.goSettings)
   const openSkill = useUIStore((s) => s.openSkill)
   const [local, setLocal] = useState<{ status: Status; turnedOff?: string[]; turnedOn?: string[] } | null>(null)
@@ -32,13 +34,13 @@ export function SkillProposalCard({ item }: { item: SkillTimelineItem }) {
     setBusy(true)
     try {
       if (action === 'approve') {
-        const result = await engineApi.skillPendingApprove(item.name)
+        const result = await engineApi.skillPendingApprove(item.name, environment)
         setLocal({ status: 'approved', turnedOff: result.turned_off ?? [] })
       } else if (action === 'reject') {
-        await engineApi.skillPendingReject(item.name)
+        await engineApi.skillPendingReject(item.name, environment)
         setLocal({ status: 'rejected' })
       } else {
-        const result = await engineApi.skillRevert(item.name)
+        const result = await engineApi.skillRevert(item.name, environment)
         setLocal({ status: 'undone', turnedOn: result.turned_on ?? [] })
       }
       window.dispatchEvent(new Event(SKILLS_CHANGED_EVENT))
@@ -116,7 +118,7 @@ export function SkillProposalCard({ item }: { item: SkillTimelineItem }) {
             <button type="button" disabled={busy} className={button} onClick={() => void act('reject')}>
               {t('skills.pendingReject')}
             </button>
-            <button type="button" className={button} onClick={() => goSettings('skills')}>
+            <button type="button" className={button} onClick={() => goSettings('skills', environment)}>
               {t('skills.card.review')}
             </button>
           </>
@@ -126,7 +128,7 @@ export function SkillProposalCard({ item }: { item: SkillTimelineItem }) {
             <button type="button" disabled={busy} className={button} onClick={() => void act('undo')}>
               {t('skills.learned.undo')}
             </button>
-            <button type="button" className={button} onClick={() => openSkill(item.name)}>
+            <button type="button" className={button} onClick={() => openSkill(item.name, environment)}>
               {t('skills.learned.view')}
             </button>
           </>

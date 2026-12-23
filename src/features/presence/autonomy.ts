@@ -2,7 +2,7 @@ import type { I18nKey } from '../../i18n'
 import type { PresenceAction, PresenceInboxItem, PresenceOrder, PresenceReply } from '../../services/engine'
 import { numberFormat } from '../../lib/numberFormat'
 import { CHAIN_MAX_HOPS, chainReasonKey, isChainReason } from '../agency/chainStop'
-import { reasonText, summaryText } from '../schedules/runReason'
+import { reasonText, summaryText, wasUndelivered } from '../schedules/runReason'
 
 /**
  * La autonomía de Presencia contada en la app (`presence_autonomy_v1`,
@@ -46,9 +46,10 @@ export function eventLabel(event: string, t: Translate): string {
   return t(EVENTS.has(event) ? (`presence.auto.event.${event}` as I18nKey) : 'presence.auto.event.other')
 }
 
-/** «No se pudo abrir un PR: «Panel»». Una tarea programada dice cómo acabó: su evento es el mismo si falló. */
-export function itemText(item: Pick<PresenceInboxItem, 'event' | 'title' | 'outcome'>, t: Translate): string {
-  const label = item.outcome && item.outcome !== 'completed' ? t(`presence.auto.run.${item.outcome}`) : eventLabel(item.event, t)
+/** «No se pudo abrir un PR: «Panel»». Una tarea programada dice cómo acabó: su evento es el mismo si falló o si su resultado no llegó. */
+export function itemText(item: Pick<PresenceInboxItem, 'event' | 'title' | 'outcome' | 'detail'>, t: Translate): string {
+  const outcome = item.outcome === 'completed' && wasUndelivered(item.detail) ? 'undelivered' : item.outcome
+  const label = outcome && outcome !== 'completed' ? t(`presence.auto.run.${outcome}`) : eventLabel(item.event, t)
   return item.title ? t('presence.auto.eventIn', { label, title: item.title }) : label
 }
 
@@ -129,6 +130,34 @@ export function attentionText(payload: Record<string, unknown>, t: Translate): {
     return { title: itemText(item, t), body: itemDetail(item, t), sessionId: item.session_id ?? null }
   }
   return null
+}
+
+/** The bell's row of something she could not wait to tell: what happened, or what she did on her own. */
+export const toldRow = (id: string) => `presence:${id}`
+
+/** The bell's row of a reply she proposed. */
+export const replyRow = (id: string) => toldRow(`proposal:${id}`)
+
+/** Lo que pasó y espera la respuesta del dueño: un permiso, una pregunta o alguien que pide entrar. */
+const WAITS_FOR_OWNER = new Set(['approval.requested', 'question.requested', 'channel.requested'])
+
+/** Si lo que avisa `presence.attention` espera al dueño (una respuesta por aprobar o revisar, un permiso, una pregunta) o solo lo cuenta. */
+export function attentionNeedsYou(payload: Record<string, unknown>): boolean {
+  if (proposalOf(payload)) return true
+  if (payload.kind !== 'event' || !payload.item || typeof payload.item !== 'object') return false
+  return WAITS_FOR_OWNER.has((payload.item as PresenceInboxItem).event)
+}
+
+/**
+ * Lo mismo sin su contenido («Mostrar el contenido en la notificación»
+ * apagado): de quién y qué fue. Sus palabras y el texto de una respuesta no
+ * salen, y de un evento que la app no conoce no se sabe qué lleva el título.
+ */
+export function attentionDiscreet(payload: Record<string, unknown>, t: Translate): string {
+  const proposal = proposalOf(payload)
+  if (proposal) return replyTitle(proposal, t, 'notify')
+  const item = payload.kind === 'event' ? payload.item as PresenceInboxItem | undefined : undefined
+  return item && item.event !== 'presence.note' && EVENTS.has(item.event) ? itemText(item, t) : t('presence.attention.hidden')
 }
 
 /** ms epoch de una fecha ISO del Engine (0 si no se entiende). */

@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { I18nProvider } from '../../i18n'
 import { resetNotificationCenterForTests, useNotificationCenter } from '../../stores/notificationCenter'
+import { useUIStore } from '../../stores/ui'
 import NotificationCenter from './NotificationCenter'
 
 beforeEach(() => resetNotificationCenterForTests())
@@ -35,6 +36,41 @@ it('groups what the app announced by module and counts it in the bell', async ()
   expect(onOpenTarget).toHaveBeenCalledWith({ kind: 'schedules' })
   // Verlas las deja leídas.
   await waitFor(() => expect(useNotificationCenter.getState().items.every((item) => item.read)).toBe(true))
+})
+
+it('a system notice about several things opens it; one asked for before it was there does not', async () => {
+  useNotificationCenter.getState().push({ module: 'schedules', title: 'Copia: Omitida' })
+  const { openBell } = useUIStore.getState()
+  openBell()
+  center()
+  expect(screen.queryByText('Copia: Omitida')).toBeNull()
+  act(() => openBell())
+  expect(await screen.findByText('Copia: Omitida')).toBeTruthy()
+  // Closed as any other time: what it showed is read. Another notice opens it again.
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByText('Copia: Omitida')).toBeNull())
+  expect(useNotificationCenter.getState().items[0].read).toBe(true)
+  act(() => openBell())
+  expect(await screen.findByText('Copia: Omitida')).toBeTruthy()
+})
+
+it('offers «mark all» for what only the Engine has unread, not for an environment that is offline', async () => {
+  const { useSessionReads } = await import('../../stores/sessionReads')
+  const { useEnvironments } = await import('../../stores/environments')
+  const local = (state: string) => useEnvironments.setState({
+    environments: [{ engine: 'local', name: null, machineName: null, kind: 'local', state, environmentId: null, capabilities: {} } as never],
+  })
+  local('ready')
+  useSessionReads.getState().apply([{ session_id: 'ses_far', read_seq: 0, result_seq: 4 }])
+  center()
+  const trigger = screen.getByTestId('notification-center-trigger')
+  await userEvent.click(trigger)
+  expect(screen.getByRole('button', { name: 'Marcar todo como leído' })).toBeTruthy()
+  await userEvent.keyboard('{Escape}')
+  local('stopped')
+  await userEvent.click(trigger)
+  expect(screen.queryByRole('button', { name: 'Marcar todo como leído' })).toBeNull()
+  useSessionReads.getState().reset()
 })
 
 it('removes one notification without opening it', async () => {

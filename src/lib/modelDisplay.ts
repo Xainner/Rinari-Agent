@@ -32,6 +32,26 @@ export function modelTechnicalId(model: {
 }
 
 /**
+ * Visible name of a provider, by the rule of a model's: the real name of its
+ * product («OpenCode Go») when the alias is the one Rinari proposed, and the
+ * alias when the user chose another, because it is the name they look for.
+ * Another account that keeps the product in its alias, as the ones that come
+ * from another environment do (`openai-work`), says its product and which one
+ * it is: «OpenAI · work». An endpoint of one's own has no name but its alias.
+ */
+export function providerDisplayName(provider: {
+  alias: string
+  product_id?: string | null
+  product_name?: string | null
+}): string {
+  const { alias, product_id: product, product_name: name } = provider
+  if (!name || !product || product === 'custom') return alias
+  if (alias === product) return name
+  const which = alias.startsWith(`${product}-`) ? alias.slice(product.length + 1) : ''
+  return which ? `${name} · ${which}` : alias
+}
+
+/**
  * Modelos que no conversan: los catálogos de los proveedores (OpenAI, Ollama…)
  * traen también embeddings, voz a texto, texto a voz, imagen, moderación y
  * tiempo real. Sirven para otras cosas, no para un chat: los selectores de

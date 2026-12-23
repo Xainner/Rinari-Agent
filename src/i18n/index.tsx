@@ -7,6 +7,14 @@ export type { I18nKey } from './es'
 
 const dicts: Record<Language, Record<I18nKey, string>> = { es, en }
 
+/**
+ * `{n|agente|agentes}`: the word that goes with the number, first for exactly
+ * one and then for any other, so no counter says «1 agentes». It works for each
+ * number of a text with several, and a form may hold the number itself:
+ * `{n|el panel|los {n} paneles}`.
+ */
+const PLURAL = /\{(\w+)\|((?:[^|{}]|\{\w+\})*)\|((?:[^|{}]|\{\w+\})*)\}/g
+
 export function translate(
   lang: Language,
   key: I18nKey,
@@ -14,6 +22,9 @@ export function translate(
 ): string {
   let s = dicts[lang][key] ?? dicts.es[key] ?? key
   if (vars) {
+    // Before the values go in: what a value says is never read as a form.
+    s = s.replace(PLURAL, (whole, name: string, one: string, many: string) =>
+      name in vars ? (String(vars[name]) === '1' ? one : many) : whole)
     for (const [k, v] of Object.entries(vars)) {
       // Con una función, `$$` o `$&` en el valor («Pagar $$») se quedan como vienen.
       s = s.replaceAll(`{${k}}`, () => String(v))

@@ -1067,13 +1067,6 @@
       ]
     },
     {
-      "command": "mcp_get",
-      "kind": "engine",
-      "method": "mcp.get",
-      "manual": false,
-      "callers": []
-    },
-    {
       "command": "mcp_import_apply",
       "kind": "engine",
       "method": "mcp.import.apply",
@@ -1651,20 +1644,6 @@
       "callers": [
         "src/services/processes.ts"
       ]
-    },
-    {
-      "command": "process_persistent_list",
-      "kind": "engine",
-      "method": "process.persistent.list",
-      "manual": false,
-      "callers": []
-    },
-    {
-      "command": "process_persistent_stop",
-      "kind": "engine",
-      "method": "process.persistent.stop",
-      "manual": false,
-      "callers": []
     },
     {
       "command": "project_add",
@@ -3364,10 +3343,10 @@
     }
   ],
   "summary": {
-    "commands": 401,
-    "engine_backed": 395,
+    "commands": 398,
+    "engine_backed": 392,
     "host_only": 6,
     "manual_adapters": 8,
-    "without_callers": 128
+    "without_callers": 125
   }
 }

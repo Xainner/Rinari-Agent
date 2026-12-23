@@ -1,6 +1,7 @@
 import { toast } from 'sonner'
 import { commandMessage, engineApi } from '../../services/engine'
 import { dispatchAction } from '../../services/actions'
+import { engineOfSession } from '../../platform/environments'
 import { useUIStore } from '../../stores/ui'
 import { translate } from '../../i18n'
 import { useGoalStore } from '../goal/goalStore'
@@ -173,7 +174,7 @@ export async function runUiCommand(name: string, text: string, deps: UiCommandDe
       case 'diff':
         return workspace('changes')
       case 'skills':
-        useUIStore.getState().goSettings('skills')
+        useUIStore.getState().goSettings('skills', engineOfSession(deps.sessionId))
         return true
       case 'fork':
         await deps.fork(deps.sessionId)

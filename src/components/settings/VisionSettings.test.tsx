@@ -47,6 +47,14 @@ it('choosing the auxiliary model saves at once and leaves the execution policy a
   expect(sent).not.toHaveProperty('execution')
 })
 
+it('names the groups of the auxiliary model as their providers', async () => {
+  vi.mocked(engineApi.visionSettingsGet).mockResolvedValue({ mode: 'dedicated', model_id: null, confirm_unknown: false, model_overrides: {} })
+  const named = [{ id: 'p', alias: 'opencode-go', product_id: 'opencode-go', product_name: 'OpenCode Go' }] as never
+  render(<I18nProvider lang="es"><VisionSettings providers={named} models={models} /></I18nProvider>)
+  await userEvent.click(await screen.findByLabelText('Modelo visual auxiliar'))
+  expect(screen.getByRole('group', { name: 'OpenCode Go' })).toBeTruthy()
+})
+
 it('native mode saves on click; auxiliary waits for its model', async () => {
   vi.mocked(engineApi.visionSettingsGet).mockResolvedValue({ mode: 'automatic', model_id: null, confirm_unknown: false, model_overrides: {} })
   vi.mocked(engineApi.visionSettingsSet).mockImplementation(async (c) => c)

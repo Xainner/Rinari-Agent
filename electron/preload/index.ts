@@ -282,8 +282,11 @@ const api = {
 
   notifications: {
     support: () => call<NotificationSupport>(CHANNEL.notificationsSupport),
-    /** `false` si no se mostró: por soporte o por deduplicación. */
+    /** `true` solo si el sistema dijo que la mostró. */
     send: (notification: SystemNotificationRequest) => call<boolean>(CHANNEL.notificationsSend, notification),
+    setEnabled: (enabled: boolean) => call<void>(CHANNEL.notificationsSetEnabled, enabled),
+    /** La app ya puede abrir lo que dice un aviso: los clics que esperaban llegan. */
+    setListening: (listening: boolean) => call<void>(CHANNEL.notificationsSetListening, listening),
     /** Clic en una notificación: solo el destino, nunca una acción. */
     onActivated: (callback: (target: NotificationTarget) => void) =>
       subscribe<NotificationTarget>(PUSH.notificationActivated, callback),

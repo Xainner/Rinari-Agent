@@ -5,7 +5,8 @@
 // con el turno ya interrumpido.
 import { describe, expect, it, vi } from 'vitest'
 
-import { QuitCoordinator, confirmsQuit, quitQuestion, type QuitDeps } from './QuitCoordinator'
+import { hostText } from '../native/hostText'
+import { QuitCoordinator, confirmsQuit, quitQuestion, quitStops, type QuitDeps } from './QuitCoordinator'
 
 function coordinator(overrides: Partial<QuitDeps> = {}) {
   const calls = {
@@ -211,6 +212,23 @@ describe('no hay bucle entre cerrar y salir', () => {
     // Tras `app.quit()` la ventana recibe `close` otra vez.
     expect(await windowClose()).toBe('allow')
     expect(windowClose).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('what quitting stops', () => {
+  const es = hostText('es')
+
+  it('names the scheduled tasks when one is still to come, in the question that was asked already', () => {
+    const answer = { tasks: [{ enabled: false, next_run_at: 1_800_000_000 }, { enabled: true, next_run_at: 1_800_000_000 }] }
+    expect(quitStops(es, false, answer)).toBe('Si sales ahora, se detiene lo que está haciendo.\n\nCon Rinari cerrada, las tareas programadas de este equipo tampoco corren.')
+    expect(quitStops(es, true, answer)).toContain(es.quitTurnsDetailTray)
+    expect(quitStops(es, true, answer)).toContain(es.quitTasks)
+    expect(quitStops(hostText('en'), false, answer)).toContain('While Rinari is closed, the scheduled tasks of this computer do not run either.')
+  })
+
+  it('says nothing of them when none is to come, or when that is not known', () => {
+    const none = [{ tasks: [] }, { tasks: [{ enabled: false, next_run_at: 1_800_000_000 }, { enabled: true, next_run_at: null }, null] }, { tasks: 'x' }, {}, null, undefined]
+    for (const answer of none) expect(quitStops(es, false, answer)).toBe(es.quitTurnsDetail)
   })
 })
 

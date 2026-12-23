@@ -1,12 +1,14 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useI18n } from '../../i18n'
 import { LOCAL_ENGINE } from '../../platform/environments'
-import { commandMessage, onEngineEvent } from '../../services/engine'
+import { commandMessage, onEngineEvent, type PresenceReply } from '../../services/engine'
 import { onNotificationActivated, onNotificationReplied, sendSystemNotification } from '../../services/notifications'
 import { toast } from 'sonner'
+import { useEnvironments } from '../../stores/environments'
 import { useNotificationCenter } from '../../stores/notificationCenter'
 import { usePresenceStore } from '../../stores/presence'
-import { attentionText, proposalOf, sendLabel } from './autonomy'
+import { followAnsweredChats, MAY_STOP_WAITING } from './answeredChats'
+import { attentionDiscreet, attentionNeedsYou, attentionText, proposalOf, replyRow, sendLabel, toldRow } from './autonomy'
 
 /** Varios cambios seguidos se leen una vez. */
 const REFRESH_MS = 400
@@ -17,37 +19,49 @@ const REFRESH_MS = 400
  * - cuando el Engine dice que cambió algo (`presence.autonomy.changed`), se
  *   vuelven a leer sus encargos, lo que hizo sola y lo que te guardó;
  * - lo que no puede esperar (`presence.attention`) llega a la campana y por
- *   el sistema, también con la app en la bandeja. Pulsarlo abre su
- *   conversación, o el chat del que habla. Una tarea programada que te
- *   necesita ya la avisa la app: no se repite;
+ *   el sistema, también con la app en la bandeja. Pulsarlo (lo atiende
+ *   `NoticeRouter`) abre su conversación, o el chat del que habla. Una tarea
+ *   programada que te necesita ya la avisa la app: no se repite. Lo que
+ *   cuenta de chats que esperan tu permiso o tu respuesta se va de la campana
+ *   cuando ninguno espera ya, lo respondas donde lo respondas;
  * - una respuesta que propuso (plan 0.4.6 §11.2) llega con su texto entero,
  *   «Enviar» y la caja para cambiarla: lo que sale es lo que leíste. Una que
  *   no se sabe si salió llega sin ellos: enviarla sin mirar la duplicaría.
- *   Pulsar el aviso abre las respuestas que esperan, en «Su día».
+ *   Con el contenido oculto en Ajustes llega sin su texto, y sin «Enviar».
+ *   Pulsar el aviso abre las respuestas que esperan, en «Su día». Enviada o
+ *   descartada, donde sea que se hiciera, se va de la campana; una que falló
+ *   se queda, porque nadie lo ha dicho todavía.
  *
  * Solo escucha el entorno donde vive Presencia.
  */
-export default function AutonomyNotifier({ onOpenSession, onOpenReplies }: {
-  /** Abre una conversación (la suya, o el chat del que habla el aviso). */
-  onOpenSession: (sessionId: string) => void
+export default function AutonomyNotifier({ onOpenReplies }: {
   /** Abre sus respuestas que esperan: su conversación con «Su día». */
   onOpenReplies: () => void
 }) {
   const { t } = useI18n()
   const latest = useRef(t)
   latest.current = t
-  const open = useRef({ onOpenSession, onOpenReplies })
-  open.current = { onOpenSession, onOpenReplies }
+  const openReplies = useRef(onOpenReplies)
+  openReplies.current = onOpenReplies
+  const [answeredChats] = useState(followAnsweredChats)
+  const connected = useEnvironments((state) => state.environments.filter((item) => item.state === 'ready').map((item) => item.engine).join('|'))
 
   useEffect(() => {
     let stop: (() => void) | undefined
     let disposed = false
     let timer: ReturnType<typeof setTimeout> | null = null
-    // Lo que avisó por el sistema sin respuesta propia en el destino: al
-    // pulsarlo, las respuestas que esperan o la conversación de la que habla.
-    const replyNotices = new Set<string>()
-    const sessionNotices = new Set<string>()
+    const stops: Array<() => void> = []
+    const keep = (unlisten: () => void) => { if (disposed) unlisten(); else stops.push(unlisten) }
+    const settle = (replies: PresenceReply[]) => {
+      for (const { id, status } of replies) if (status === 'sent' || status === 'discarded') useNotificationCenter.getState().dismiss(replyRow(id))
+    }
+    settle(usePresenceStore.getState().replies)
+    keep(usePresenceStore.subscribe((state, before) => { if (state.replies !== before.replies) settle(state.replies) }))
     void onEngineEvent((event) => {
+      if (MAY_STOP_WAITING.has(event.event) && typeof event.payload.session_id === 'string') {
+        void answeredChats(event.engine ?? LOCAL_ENGINE, event.payload.session_id).catch(() => undefined)
+        return
+      }
       if (event.event !== 'presence.autonomy.changed' && event.event !== 'presence.attention') return
       const presence = usePresenceStore.getState()
       if ((event.engine ?? LOCAL_ENGINE) !== presence.engine || !presence.autonomy) return
@@ -61,33 +75,40 @@ export default function AutonomyNotifier({ onOpenSession, onOpenReplies }: {
       }
       const told = attentionText(event.payload, latest.current)
       if (!told) return
+      const { engine } = presence
       const sessionId = told.sessionId ?? presence.sessionId
+      const session = sessionId ? { kind: 'session' as const, sessionId, engine } : undefined
       const proposal = proposalOf(event.payload)
-      const key = proposal ? `proposal:${proposal.id}` : event.payload.kind === 'action' ? event.payload.action?.id : event.payload.item?.id
+      const key = event.payload.kind === 'action' ? event.payload.action?.id : event.payload.item?.id
+      const notice = {
+        title: told.title,
+        body: told.body,
+        discreet: attentionDiscreet(event.payload, latest.current),
+        needsYou: attentionNeedsYou(event.payload),
+      }
       if (proposal) {
         void usePresenceStore.getState().refreshAutonomy().catch(() => {})
-        if (proposal.status === 'unconfirmed' && sessionId) replyNotices.add(sessionId)
         void sendSystemNotification({
-          title: told.title,
-          body: told.body,
-          ...(proposal.status === 'unconfirmed' ? { target: sessionId ? { sessionId } : undefined } : {
-            target: { ...(sessionId ? { sessionId } : {}), proposalId: proposal.id },
+          ...notice,
+          ...(proposal.status === 'unconfirmed' ? { target: { kind: 'replies', engine } } : {
+            target: { ...(sessionId ? { sessionId } : {}), proposalId: proposal.id, engine },
             actions: [{ id: 'send-reply', label: sendLabel(proposal, latest.current) }],
             reply: { placeholder: latest.current('presence.replies.notifyChange') },
           }),
         })
       } else {
-        if (sessionId) sessionNotices.add(sessionId)
-        void sendSystemNotification({ title: told.title, body: told.body, target: sessionId ? { sessionId } : undefined })
+        void sendSystemNotification({ ...notice, target: session })
       }
       useNotificationCenter.getState().push({
-        id: key ? `presence:${key}` : undefined,
+        id: proposal ? replyRow(proposal.id) : key ? toldRow(key) : undefined,
         module: 'system',
         title: told.title,
         body: told.body || undefined,
         tone: 'warning',
-        target: sessionId ? { kind: 'session', sessionId } : undefined,
+        target: session,
       })
+      // Her turn takes a while: the chat may have its answer already.
+      if (!proposal) void answeredChats(engine).catch(() => undefined)
     }).then((unlisten) => {
       if (disposed) unlisten()
       else stop = unlisten
@@ -98,19 +119,12 @@ export default function AutonomyNotifier({ onOpenSession, onOpenReplies }: {
         .then(() => toast.success(latest.current('presence.replies.approved')))
         .catch((err) => toast.error(commandMessage(err)))
     }
-    const stops: Array<() => void> = []
-    const keep = (unlisten: () => void) => { if (disposed) unlisten(); else stops.push(unlisten) }
     void onNotificationActivated((target) => {
-      if (target.proposalId) {
-        // «Enviar» la manda; un clic (también en una larga, que llega sin
-        // «Enviar») abre la respuesta para leerla entera.
-        if (target.action === 'send-reply') resolve(target.proposalId)
-        else open.current.onOpenReplies()
-        return
-      }
-      if (!target.sessionId || target.turnId) return
-      if (replyNotices.has(target.sessionId)) open.current.onOpenReplies()
-      else if (sessionNotices.has(target.sessionId)) open.current.onOpenSession(target.sessionId)
+      if (!target.proposalId) return
+      // «Enviar» la manda; un clic (también en una larga, que llega sin
+      // «Enviar») abre la respuesta para leerla entera.
+      if (target.action === 'send-reply') resolve(target.proposalId)
+      else openReplies.current()
     }).then(keep).catch(() => undefined)
     void onNotificationReplied(({ target, text }) => {
       if (target.proposalId && text.trim()) resolve(target.proposalId, text.trim())
@@ -122,6 +136,11 @@ export default function AutonomyNotifier({ onOpenSession, onOpenReplies }: {
       for (const unlisten of stops.splice(0)) unlisten()
     }
   }, [])
+
+  // Answered with nobody listening here: closed, reloaded or disconnected.
+  useEffect(() => {
+    for (const engine of connected ? connected.split('|') : []) void answeredChats(engine).catch(() => undefined)
+  }, [connected, answeredChats])
 
   return null
 }

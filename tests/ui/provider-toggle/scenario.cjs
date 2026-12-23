@@ -26,7 +26,7 @@ scenario(async () => {
   await wait(`Boolean(document.querySelector('[data-testid="disable-provider-deps"]'))`)
   const deps = await evaluate(`document.querySelector('[data-testid="disable-provider-deps"]').innerText`)
   assert.match(deps, /Es el proveedor activo/)
-  assert.match(deps, new RegExp(`Lo usan 1 agentes: ${agent}`))
+  assert.match(deps, new RegExp(`Lo usa 1 agente: ${agent}`))
   assert.equal(await evaluate(`document.querySelector('#provider-replacement').dataset.value`), spare.id)
   await settleAnimations()
   await screenshot('disable-dialog')

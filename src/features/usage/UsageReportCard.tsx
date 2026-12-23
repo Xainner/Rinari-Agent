@@ -4,6 +4,7 @@ import ProviderLogo from '../../components/ProviderLogo'
 import { toast } from 'sonner'
 import { useI18n, type I18nKey } from '../../i18n'
 import { copyText } from '../../lib/clipboard'
+import { engineOfSession } from '../../platform/environments'
 import { useUIStore } from '../../stores/ui'
 import { commandMessage, engineApi } from '../../services/engine'
 import type { ContextStatus, ProviderUsageSnapshot } from '../../types/protocol.generated'
@@ -116,7 +117,7 @@ export function UsageReportCard({ report: initial, sessionId, providerId: chosen
     : Number((liveContext?.last_request as { input_tokens?: number } | null)?.input_tokens ?? 0)
   const windowTokens = report.context !== undefined ? report.context?.window_tokens ?? 0 : liveContext?.window_tokens ?? 0
   const client = report.client
-  const who = client ? [client.app_version && `Rinari Agent ${client.app_version}`, client.engine_version && `Engine ${client.engine_version}`, client.profile, [client.provider, client.model].filter(Boolean).join(' / ')].filter(Boolean).join(' · ') : ''
+  const who = client ? [client.app_version && `Rinari Agent ${client.app_version}`, client.engine_version && `${t('adv.status.engine')} ${client.engine_version}`, client.profile, [client.provider, client.model].filter(Boolean).join(' / ')].filter(Boolean).join(' · ') : ''
 
   return (
     <section className="usage-report" data-testid="usage-report" data-scope={report.scope} data-loading={loading || undefined} aria-label={t('usage.title')} aria-busy={loading || undefined}>
@@ -241,7 +242,7 @@ export function UsageReportCard({ report: initial, sessionId, providerId: chosen
                 </button>
               )}
               {FIX_MODELS.has(warning.kind) && (
-                <button type="button" className="btn btn-secondary btn-xs usage-fix" data-testid="usage-fix" onClick={() => useUIStore.getState().goSettings('models')}>
+                <button type="button" className="btn btn-secondary btn-xs usage-fix" data-testid="usage-fix" onClick={() => useUIStore.getState().goSettings('models', engineOfSession(sessionId))}>
                   {t('usage.fix.models')} <ArrowRight size={12} aria-hidden="true" />
                 </button>
               )}

@@ -44,7 +44,7 @@ export default function ConnectorsView({ onChanged, engineCapabilities }: { onCh
   const { t } = useI18n()
   const [fallbackCaps, setFallbackCaps] = useState<Record<string, boolean> | undefined>(undefined)
   const caps = connectorCapabilities(engineCapabilities ?? fallbackCaps)
-  const { items, error, loaded, reload } = useConnectors(caps)
+  const { engine, items, error, loaded, reload } = useConnectors(caps)
   const [results, setResults] = useState<Record<string, McpTest>>({})
   const [testing, setTesting] = useState<string | null>(null)
   const [editing, setEditing] = useState<McpServer | 'new' | null>(null)
@@ -63,12 +63,19 @@ export default function ConnectorsView({ onChanged, engineCapabilities }: { onCh
     void Promise.resolve().then(() => engineApi.status()).then((status) => setFallbackCaps(status.capabilities ?? {})).catch(() => {})
   }, [engineCapabilities])
 
-  // La tarjeta «Conectores» del Resumen abre el detalle de ese servidor.
+  // La tarjeta «Conectores» del Resumen, o un aviso, abre el detalle de ese
+  // servidor. Si ya no está, la lista es lo más cercano, y se dice.
   useEffect(() => {
     if (!focus || !loaded) return
     if (items.some((item) => item.server.name === focus)) setDetail(focus)
+    // Sin haber podido leer la lista, nadie sabe si sigue ahí.
+    else if (error) return
+    else {
+      setDetail(null)
+      toast.info(focus, { description: t('error.NOT_FOUND') })
+    }
     clearFocus()
-  }, [focus, loaded])
+  }, [focus, loaded, error])
 
   const changed = async () => { await reload(); onChanged() }
   const run = async (action: () => Promise<unknown>) => {
@@ -190,7 +197,7 @@ export default function ConnectorsView({ onChanged, engineCapabilities }: { onCh
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction className="btn-danger" onClick={() => { const target = removing; setRemoving(null); if (target) void run(async () => { await engineApi.mcpRemove(target.name); useConnectorEvents.getState().forget(target.name) }) }}>{t('connectors.remove')}</AlertDialogAction>
+            <AlertDialogAction className="btn-danger" onClick={() => { const target = removing; setRemoving(null); if (target) void run(async () => { await engineApi.mcpRemove(target.name); useConnectorEvents.getState().forget(engine, target.name) }) }}>{t('connectors.remove')}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

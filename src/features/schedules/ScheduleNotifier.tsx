@@ -3,28 +3,31 @@ import { useEffect, useRef } from 'react'
 import { toast } from 'sonner'
 import { useI18n } from '../../i18n'
 import { commandMessage, engineApi, onEngineEvent, type ScheduledRunStatus, type ScheduledTask, type ScheduledTaskInput } from '../../services/engine'
-import { onNotificationActivated, sendSystemNotification } from '../../services/notifications'
+import { sendSystemNotification, type NativeNotification } from '../../services/notifications'
 import { requestSound } from '../../services/notificationSounds'
 import { plainExcerpt } from '../../services/notificationText'
 import { useNotificationCenter, type CenterNotification } from '../../stores/notificationCenter'
+import { notificationPrefs } from '../../stores/notificationPrefs'
 import { useUIStore } from '../../stores/ui'
+import { collectMissedRuns, wasMissed, type MissedRun } from './missedRuns'
 import { reasonText, summaryText } from './runReason'
-import { RUN_STATUS_KEYS, SCHEDULES_CHANGED_EVENT, describeSchedule, formatWhen, useScheduleForm } from './scheduleModel'
+import { RUN_STATUS_KEYS, SCHEDULES_CHANGED_EVENT, describeSchedule, formatWhen, runOutcome, useScheduleForm, type RunOutcome } from './scheduleModel'
 import { scheduleProfileOf, type ScheduleOwnerHint } from './scheduleProfile'
 import { LOCAL_ENGINE } from '../../platform/environments'
-import { runNotifies } from './NotifyField'
+import { quietReminder, runNotifies } from './NotifyField'
 
 /** El nombre de un agente para un aviso: el que la app ya sabe, o el que diga el Engine. */
-async function agentName(agentId: string): Promise<string | null> {
+async function agentName(agentId: string, engine: string): Promise<string | null> {
   const known = useAgencyStore.getState().agentNames[agentId]
   if (known) return known
-  return engineApi.agencyAgent(agentId).then((result) => result.agent.name || null).catch(() => null)
+  return engineApi.agencyAgent(agentId, engine).then((result) => result.agent.name || null).catch(() => null)
 }
 
 const windowAway = () => typeof document !== 'undefined' && (document.hidden || !document.hasFocus())
 
-const TONE: Partial<Record<ScheduledRunStatus, CenterNotification['tone']>> = {
+const TONE: Partial<Record<RunOutcome, CenterNotification['tone']>> = {
   completed: 'success',
+  undelivered: 'warning',
   failed: 'error',
   blocked: 'warning',
   cancelled: 'info',
@@ -42,24 +45,35 @@ const TONE: Partial<Record<ScheduledRunStatus, CenterNotification['tone']>> = {
  * - una ejecución que necesita al dueño avisa siempre, también por el sistema;
  * - un recordatorio es una notificación del sistema: es su razón de ser;
  * - el resultado de un turno programado avisa por el sistema si la ventana
- *   no está a la vista (la app puede estar en la bandeja).
+ *   no está a la vista (la app puede estar en la bandeja);
+ * - una vuelta cuya hora pasó con Rinari sin estar en marcha también es un
+ *   problema: se cuenta con la hora que le tocaba. Las demás omitidas (nada
+ *   nuevo, la anterior seguía en curso) quedan en el historial;
+ * - y otro, la que hizo su trabajo pero cuyo resultado no llegó a la oficina
+ *   o al compañero a quien iba: ni «Completada» ni callada.
  *
- * Pulsar una notificación del sistema abre la conversación de esa ejecución.
- * Cada entrada de la campana lleva el perfil de su tarea (el de su
+ * Ajustes → Notificaciones manda sobre todo esto igual que sobre las
+ * conversaciones: el interruptor de los avisos dentro de la app, el de los del
+ * sistema y «Avisar cuando Rinari te necesita». La campana los guarda digan lo
+ * que digan. Un aviso que responde a un clic, o que lleva «Deshacer», sale siempre.
+ *
+ * Lo que se le hace a una tarea desde su aviso («Silenciar», «Deshacer») va al
+ * entorno que la tiene, no al que esté en uso.
+ *
+ * Pulsar una notificación del sistema (la abre `NoticeRouter`) lleva a la
+ * conversación de esa ejecución o, sin ella, a su tarea; una de varias, a la
+ * campana. Cada entrada de la campana lleva el perfil de su tarea (el de su
  * conversación, su agente o su proyecto): la campana es por perfil.
  */
 /** Rinari Agency: abrir el chat de un agente con su vista «Reglas» (lo escucha App). */
 export const AGENCY_REVIEW_RULES_EVENT = 'rinari:agency-review-rules'
 
-export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (sessionId: string) => void }) {
+export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (sessionId: string, engine: string) => void }) {
   const { t, lang } = useI18n()
-  const goSchedules = useUIStore((state) => state.goSchedules)
+  const openSchedule = useUIStore((state) => state.openSchedule)
   const openProposal = useScheduleForm((state) => state.openProposal)
-  // Solo las sesiones que avisó este componente: las notificaciones de
-  // Boards conservan su comportamiento.
-  const notified = useRef(new Set<string>())
-  const latest = useRef({ t, lang, goSchedules, openProposal, onOpenSession })
-  latest.current = { t, lang, goSchedules, openProposal, onOpenSession }
+  const latest = useRef({ t, lang, openSchedule, openProposal, onOpenSession })
+  latest.current = { t, lang, openSchedule, openProposal, onOpenSession }
 
   useEffect(() => {
     let disposed = false
@@ -100,30 +114,58 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
     }
     const approvalsOf = (entryId: string) => [...waiting].filter(([, item]) => item.entryId === entryId).map(([approvalId]) => approvalId)
 
-    const notify = (title: string, body: string, sessionId?: string) => {
-      if (sessionId) notified.current.add(sessionId)
-      void sendSystemNotification({ title, body, target: sessionId ? { sessionId } : undefined })
+    /** `discreet`: the same without its text, for whoever hides the content. */
+    const notify = (title: string, body: string, about: Pick<NativeNotification, 'discreet' | 'needsYou' | 'target'> = {}) => {
+      void sendSystemNotification({ title, body, ...about })
     }
 
+    const tellMissed = (runs: MissedRun[]) => {
+      const { t: tr, lang: language, openSchedule: open } = latest.current
+      const locale = language === 'es' ? 'es' : 'en'
+      const notices = runs.map(({ run, task, engine }) => {
+        const title = tr('schedules.runFinished', { name: task.name, status: tr(RUN_STATUS_KEYS.skipped) })
+        const body = run.scheduled_for
+          ? tr('schedules.missedAt', { when: formatWhen(run.scheduled_for, locale, task.schedule) })
+          : reasonText('missed', tr)
+        const target = { kind: 'schedules' as const, taskId: task.id, engine }
+        record({ sessionId: task.session_id ?? undefined, taskId: task.id, task: task.schedule ? task : null, engine }, { id: `run:${run.id}`, title, body, tone: 'warning', target })
+        return { title, body, task, target }
+      })
+      const loud = notices.filter(({ task }) => runNotifies(task.notify, true))
+      if (loud.length === 0) return
+      const names = loud.slice(0, 3).map(({ task }) => task.name).join(', ') + (loud.length > 3 ? ` (+${loud.length - 3})` : '')
+      const only = loud.length === 1 ? loud[0] : null
+      const [title, body] = only ? [only.title, only.body] : [tr('schedules.missedMany', { n: loud.length }), names]
+      const id = only?.task.id ? `schedule-run:${only.task.id}` : 'schedule-missed'
+      const view = () => open(only?.task.id ?? null, loud[0].target.engine)
+      if (notificationPrefs().toasts) toast.warning(title, { id, description: body, duration: 12_000, action: { label: tr('schedules.view'), onClick: view } })
+      if (windowAway()) notify(title, body, { target: only?.target })
+    }
+    const missed = collectMissedRuns(tellMissed)
+    keep(missed.stop)
+
     void onEngineEvent((event) => {
-      const { t: tr, lang: language, goSchedules: go, openProposal: propose, onOpenSession: open } = latest.current
+      const { t: tr, lang: language, openSchedule: openTask, openProposal: propose, onOpenSession: open } = latest.current
       const locale = language === 'es' ? 'es' : 'en'
       const payload = event.payload
+      const engine = event.engine ?? LOCAL_ENGINE
       const name = String(payload.name ?? '')
       const sessionId = typeof payload.session_id === 'string' && payload.session_id ? payload.session_id : undefined
-      const openAction = sessionId ? { label: tr('schedules.openSession'), onClick: () => open(sessionId) } : undefined
-      const runTarget = sessionId ? { kind: 'session' as const, sessionId } : { kind: 'schedules' as const }
-      const runHint: ScheduleOwnerHint = { sessionId, taskId: typeof payload.task_id === 'string' ? payload.task_id : undefined }
+      const openAction = sessionId ? { label: tr('schedules.openSession'), onClick: () => open(sessionId, engine) } : undefined
+      const taskTarget = { kind: 'schedules' as const, taskId: typeof payload.task_id === 'string' ? payload.task_id : undefined, engine }
+      const runTarget = sessionId ? { kind: 'session' as const, sessionId, engine } : taskTarget
+      const runHint: ScheduleOwnerHint = { sessionId, taskId: taskTarget.taskId, engine }
       // Cuánto avisa esta tarea (`schedule_notify_v1`): lo que no salta queda en la campana.
       const notifyLevel = payload.notify === 'problems' || payload.notify === 'none' ? payload.notify : 'all'
-      const taskId = typeof payload.task_id === 'string' ? payload.task_id : null
+      const prefs = notificationPrefs()
+      const taskId = taskTarget.taskId ?? null
       // M-6: una tarea que corre cada pocos minutos apilaba un aviso por vuelta.
       // Con el id de la tarea, la vuelta nueva reemplaza a la anterior.
       const runToast = taskId ? `schedule-run:${taskId}` : undefined
       // «Silenciar»: desde el aviso mismo, esa tarea solo avisa si falla o te necesita.
       const silence = taskId ? {
         label: tr('schedules.notify.silence'),
-        onClick: () => void engineApi.scheduleUpdate(taskId, { notify: 'problems' })
+        onClick: () => void engineApi.scheduleUpdate(taskId, { notify: 'problems' }, engine)
           .then(() => { window.dispatchEvent(new Event(SCHEDULES_CHANGED_EVENT)); toast(tr('schedules.notify.silenced', { name })) })
           .catch((err) => toast.error(commandMessage(err))),
       } : undefined
@@ -132,7 +174,7 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
         const proposal = payload.proposal as ScheduledTaskInput
         const task = payload.created && payload.task ? (payload.task as ScheduledTask) : null
         const undo = (created: ScheduledTask) => {
-          void engineApi.scheduleDelete(created.id)
+          void engineApi.scheduleDelete(created.id, engine)
             .then(() => {
               window.dispatchEvent(new Event(SCHEDULES_CHANGED_EVENT))
               useNotificationCenter.getState().dismiss(`created:${created.id}`)
@@ -146,7 +188,7 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
           const agentId = task.agent_id
           const when = `${describeSchedule(task.schedule, tr, locale)} · ${tr('schedules.next', { when: formatWhen(task.next_run_at, locale, task.schedule) })}`
           const view = () => window.dispatchEvent(new CustomEvent(AGENCY_REVIEW_RULES_EVENT, { detail: { agentId } }))
-          void agentName(agentId).then((agent) => {
+          void agentName(agentId, engine).then((agent) => {
             const title = agent
               ? tr('agency.rules.createdToast', { agent, name: task.name })
               : tr('agency.rules.createdToastAnon', { name: task.name })
@@ -156,7 +198,7 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
               action: { label: tr('schedules.undo'), onClick: () => undo(task) },
               cancel: { label: tr('schedules.view'), onClick: view },
             })
-            record({ task }, { id: `created:${task.id}`, module: 'agency', title, body: when, tone: 'success', target: { kind: 'agency-rules', agentId } })
+            record({ task, engine }, { id: `created:${task.id}`, module: 'agency', title, body: when, tone: 'success', target: { kind: 'agency-rules', agentId } })
           })
           window.dispatchEvent(new Event(SCHEDULES_CHANGED_EVENT))
           return
@@ -165,23 +207,24 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
         // card for it any more, the agent creates its rules itself.
         if (proposal.agent_id) return
         if (task) {
-          const when = `${describeSchedule(task.schedule, tr, locale)} · ${tr('schedules.next', { when: formatWhen(task.next_run_at, locale, task.schedule) })}`
+          const quiet = quietReminder(task)
+          const when = `${describeSchedule(task.schedule, tr, locale)} · ${tr('schedules.next', { when: formatWhen(task.next_run_at, locale, task.schedule) })}${quiet ? `. ${tr(quiet)}` : ''}`
           toast.success(tr('schedules.createdToast', { name: task.name }), {
             description: when,
             duration: 12_000,
             action: { label: tr('schedules.undo'), onClick: () => undo(task) },
-            cancel: { label: tr('schedules.view'), onClick: go },
+            cancel: { label: tr('schedules.view'), onClick: () => openTask(task.id, engine) },
           })
-          record({ task, sessionId }, { id: `created:${task.id}`, title: tr('schedules.createdToast', { name: task.name }), body: when, tone: 'success', target: { kind: 'schedules' } })
+          record({ task, sessionId, engine }, { id: `created:${task.id}`, title: tr('schedules.createdToast', { name: task.name }), body: when, tone: 'success', target: { kind: 'schedules', taskId: task.id, engine } })
           window.dispatchEvent(new Event(SCHEDULES_CHANGED_EVENT))
           return
         }
         toast(tr('schedules.proposedToast', { name: proposal.name }), {
           description: tr('schedules.proposedHint'),
           duration: 20_000,
-          action: { label: tr('schedules.review'), onClick: () => { go(); propose(proposal) } },
+          action: { label: tr('schedules.review'), onClick: () => { openTask(null, engine); propose(proposal, engine) } },
         })
-        record({ sessionId, task: proposal }, { title: tr('schedules.proposedToast', { name: proposal.name }), body: tr('schedules.proposedHint'), tone: 'info', target: { kind: 'schedules' } })
+        record({ sessionId, task: proposal, engine }, { title: tr('schedules.proposedToast', { name: proposal.name }), body: tr('schedules.proposedHint'), tone: 'info', target: { kind: 'schedules', engine } })
         return
       }
       if (event.event === 'approval.resolved' || event.event === 'approval.expired') {
@@ -190,18 +233,18 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
       }
       if (event.event === 'schedule.run.needs_you') {
         const wanted = String(payload.reason ?? payload.capability ?? '')
+        const title = tr('schedules.needsYouToast', { name })
         if (runNotifies(notifyLevel, true)) {
-          toast.warning(tr('schedules.needsYouToast', { name }), { id: runToast, description: wanted, duration: 30_000, action: openAction })
+          if (prefs.toasts && prefs.needsYou) toast.warning(title, { id: runToast, description: wanted, duration: 30_000, action: openAction })
           requestSound('attention')
-          notify(tr('schedules.needsYouToast', { name }), wanted, sessionId)
+          notify(title, wanted, { discreet: title, target: runTarget, needsYou: true })
         }
         const entryId = `run:${payload.run_id}`
         const approvalId = typeof payload.approval_id === 'string' && payload.approval_id ? payload.approval_id : null
-        const engine = event.engine ?? LOCAL_ENGINE
         const show = () => {
           const approvals = approvalsOf(entryId)
           record(runHint, {
-            id: entryId, title: tr('schedules.needsYouToast', { name }), body: wanted, tone: 'warning', target: runTarget, needsYou: true,
+            id: entryId, title, body: wanted, tone: 'warning', target: runTarget, needsYou: true,
             ...(approvals.length > 0 ? { waitingFor: { engine, approvals } } : {}),
           })
         }
@@ -214,31 +257,44 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
       }
       if (event.event !== 'schedule.run.completed') return
       const runEntry = `run:${payload.run_id}`
+      const status = String(payload.status ?? '') as ScheduledRunStatus
+      const reason = typeof payload.reason === 'string' ? payload.reason : ''
+      const outcome = runOutcome({ status, reason })
+      const undelivered = outcome === 'undelivered'
       // Un comando que salió bien y solo avisa si falla: queda en el historial (#50).
       // Si esa vuelta pidió algo antes, su «te necesita» ya no espera.
-      if (payload.quiet === true) return settle(runEntry)
-      const status = String(payload.status ?? '') as ScheduledRunStatus
-      if (status === 'skipped') return settle(runEntry)
-      if (payload.kind === 'reminder') {
-        const text = plainExcerpt(String(payload.summary ?? ''), 600)
-        if (runNotifies(notifyLevel, false)) {
-          toast(tr('schedules.reminderToast', { name }), { id: runToast, description: text, duration: 30_000 })
-          // Recordar es su razón de ser: suena aunque la app esté a la vista.
-          requestSound('reminder')
-          notify(name, text)
+      if (payload.quiet === true && !undelivered) return settle(runEntry)
+      if (status === 'skipped') {
+        settle(runEntry)
+        if (wasMissed({ status, reason })) {
+          void missed.heard(String(payload.run_id), { id: taskId ?? undefined, name, notify: notifyLevel }, engine)
         }
-        record(runHint, { id: runEntry, title: tr('schedules.reminderToast', { name }), body: text, tone: 'info', target: { kind: 'schedules' } })
         return
       }
-      const reason = typeof payload.reason === 'string' ? payload.reason : ''
+      if (payload.kind === 'reminder') {
+        const said = plainExcerpt(String(payload.summary ?? ''), 600)
+        // The one of an agent is also posted where it says. If it was not, that goes first: a row shows one line.
+        const text = undelivered ? `${reasonText(reason, tr)} «${said}»` : said
+        const title = tr('schedules.reminderToast', { name })
+        if (runNotifies(notifyLevel, undelivered)) {
+          if (prefs.toasts) (undelivered ? toast.warning : toast)(title, { id: runToast, description: text, duration: 30_000 })
+          // Recordar es su razón de ser: suena aunque la app esté a la vista.
+          requestSound('reminder')
+          notify(name, text, { discreet: title, target: taskTarget })
+        }
+        record(runHint, { id: runEntry, title, body: text, tone: undelivered ? 'warning' : 'info', target: taskTarget })
+        return
+      }
       const detail = reason ? reasonText(reason, tr) : plainExcerpt(summaryText(String(payload.summary ?? ''), tr), 600)
-      const title = tr('schedules.runFinished', { name, status: RUN_STATUS_KEYS[status] ? tr(RUN_STATUS_KEYS[status]) : status })
-      const problem = status !== 'completed'
+      const title = tr('schedules.runFinished', { name, status: RUN_STATUS_KEYS[outcome] ? tr(RUN_STATUS_KEYS[outcome]) : status })
+      const problem = outcome !== 'completed'
       if (runNotifies(notifyLevel, problem)) {
         // Una vuelta que salió bien ofrece «Silenciar» si la tarea avisa de todo.
-        if (!problem) toast.success(title, { id: runToast, description: detail, action: openAction, cancel: notifyLevel === 'all' ? silence : undefined })
-        else toast.error(title, { id: runToast, description: detail, action: openAction })
-        if (windowAway()) notify(title, detail, sessionId)
+        if (prefs.toasts) {
+          if (!problem) toast.success(title, { id: runToast, description: detail, action: openAction, cancel: notifyLevel === 'all' ? silence : undefined })
+          else toast.error(title, { id: runToast, description: detail, action: openAction })
+        }
+        if (windowAway()) notify(title, detail, { discreet: title, target: runTarget })
       } else if (!problem) {
         // Callada y bien: solo su historial, sin entrada en la campana.
         return settle(runEntry)
@@ -246,14 +302,9 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
       // Mismo id que su «te necesita»: el aviso se actualiza, no se duplica.
       for (const [approvalId, item] of waiting) if (item.entryId === runEntry) waiting.delete(approvalId)
       shownFor.delete(runEntry)
-      record(runHint, { id: runEntry, title, body: detail, tone: TONE[status] ?? 'info', target: runTarget })
+      record(runHint, { id: runEntry, title, body: detail, tone: TONE[outcome] ?? 'info', target: runTarget })
     }).then(keep)
-
-    void onNotificationActivated((target) => {
-      if (target.sessionId && notified.current.has(target.sessionId)) latest.current.onOpenSession(target.sessionId)
-    })
-      .then(keep)
-      .catch(() => undefined)
+    void missed.read().catch(() => undefined)
 
     return () => {
       disposed = true

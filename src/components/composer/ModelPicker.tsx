@@ -7,7 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
 import { brandForProvider } from '../../lib/providerBrand'
 import ProviderLogo from '../ProviderLogo'
 import { cn } from '../../lib/utils'
-import { isChatModel, modelDisplayName, modelTechnicalId } from '../../lib/modelDisplay'
+import { isChatModel, modelDisplayName, modelTechnicalId, providerDisplayName } from '../../lib/modelDisplay'
 import { SearchClearButton } from '../ui/SearchField'
 
 export interface ModelPickerProps {
@@ -110,11 +110,15 @@ export default function ModelPicker({
   // A provider's free models form their own group (plan 0.4.0 #13): «OpenCode Go (gratis)».
   const other = t('composer.otherProvider')
   const groupOf = (model: ModelSummary) => `${model.provider ?? other}${isFreeModel(model) ? FREE_SUFFIX : ''}`
-  const groupLabel = (group: string) =>
-    group.endsWith(FREE_SUFFIX) ? t('composer.providerFree', { name: group.slice(0, -FREE_SUFFIX.length) }) : group
-  const providerGroups = [...new Set(models.map(groupOf))]
   const providerRecord = (alias: string | null | undefined) =>
     providers?.find((provider) => provider.alias === alias)
+  const groupLabel = (group: string) => {
+    const alias = baseProvider(group)
+    const record = providerRecord(alias)
+    const name = record ? providerDisplayName(record) : alias
+    return group === alias ? name : t('composer.providerFree', { name })
+  }
+  const providerGroups = [...new Set(models.map(groupOf))]
   const selectedModel = activeModel ?? models.find((model) => model.alias === activeAlias)
   const activeProvider =
     selectedModel?.provider ?? null
@@ -122,7 +126,7 @@ export default function ModelPicker({
   const activeBrand = brandForProvider(activeRecord ?? { alias: activeProvider })
   const normalizedQuery = query.trim().toLowerCase()
   const matchingModels = normalizedQuery
-    ? models.filter((model) => [model.alias, model.provider, model.provider_model_id, modelDisplayName(model), modelTechnicalId(model)].filter(Boolean).join(' ').toLowerCase().includes(normalizedQuery))
+    ? models.filter((model) => [model.alias, model.provider, groupLabel(groupOf(model)), model.provider_model_id, modelDisplayName(model), modelTechnicalId(model)].filter(Boolean).join(' ').toLowerCase().includes(normalizedQuery))
     : models
   const activeEntry = activeModel ?? models.find((model) => model.alias === activeAlias)
   const label = (activeEntry ? modelDisplayName(activeEntry) : activeAlias) ?? missingLabel ?? t('composer.noModel')

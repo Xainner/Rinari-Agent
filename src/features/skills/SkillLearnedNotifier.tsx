@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { toast } from 'sonner'
 import { commandMessage, engineApi, onEngineEvent, type SkillLearned } from '../../services/engine'
+import { LOCAL_ENGINE } from '../../platform/environments'
 import { useI18n } from '../../i18n'
 import { useUIStore } from '../../stores/ui'
 import { SKILLS_CHANGED_EVENT } from '../../components/composer/useSlashCommands'
@@ -15,6 +16,9 @@ import { useNotificationCenter } from '../../stores/notificationCenter'
  * - Pendiente (nueva y propuesta por su cuenta, sobre una skill instalada o con
  *   hallazgos peligrosos): espera aprobación en la biblioteca.
  *
+ * Cada entorno tiene su biblioteca, y dos pueden tener una skill del mismo
+ * nombre: revisar y deshacer van al que la guardó, no al que esté en uso.
+ *
  * Sin render propio.
  */
 export default function SkillLearnedNotifier() {
@@ -25,6 +29,7 @@ export default function SkillLearnedNotifier() {
     void onEngineEvent((event) => {
       if (event.event !== 'skill.learned') return
       const learned = event.payload as SkillLearned
+      const engine = event.engine ?? LOCAL_ENGINE
       window.dispatchEvent(new Event(SKILLS_CHANGED_EVENT))
       const active = learned.status === 'active'
       const title = !active
@@ -42,7 +47,7 @@ export default function SkillLearnedNotifier() {
         title,
         body,
         tone: active ? 'success' : 'warning',
-        target: active ? { kind: 'skills', skill: learned.name } : { kind: 'skills' },
+        target: active ? { kind: 'skills', skill: learned.name, engine } : { kind: 'skills', engine },
       })
       // The conversation shows a card with the same actions (SkillProposalCard);
       // a toast on top of it was the same news twice. Engines without the card
@@ -51,17 +56,17 @@ export default function SkillLearnedNotifier() {
       if (!active) {
         toast(title, {
           description: body,
-          action: { label: t('skills.learned.review'), onClick: () => useUIStore.getState().goSettings('skills') },
+          action: { label: t('skills.learned.review'), onClick: () => useUIStore.getState().goSettings('skills', engine) },
         })
         return
       }
       toast.success(title, {
         description: body,
-        action: { label: t('skills.learned.review'), onClick: () => useUIStore.getState().openSkill(learned.name) },
+        action: { label: t('skills.learned.review'), onClick: () => useUIStore.getState().openSkill(learned.name, engine) },
         cancel: {
           label: t('skills.learned.undo'),
           onClick: () => {
-            void engineApi.skillRevert(learned.name)
+            void engineApi.skillRevert(learned.name, engine)
               .then((result) => {
                 window.dispatchEvent(new Event(SKILLS_CHANGED_EVENT))
                 toast(result.removed

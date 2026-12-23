@@ -93,6 +93,18 @@ describe('profile filtering', () => {
     await waitFor(() => expect(useProfileStore.getState().activeId).toBe('trabajo'))
   })
 
+  it('using a profile in another environment\'s settings asks that one, even with the same id active here', async () => {
+    const { setContextEngine } = await import('../../platform/environments')
+    const activate = vi.spyOn(engineApi, 'bundleActivate').mockResolvedValue({ active_id: 'default', previous_id: 'trabajo', profile: profiles[0] })
+    await act(async () => { await useProfileStore.getState().load() })
+    await useProfileStore.getState().activate('default')
+    expect(activate).not.toHaveBeenCalled()
+    setContextEngine('srv')
+    await useProfileStore.getState().activate('default')
+    expect(activate).toHaveBeenCalledWith('default')
+    setContextEngine('local')
+  })
+
   it('engine events bump the revision so lists refetch', () => {
     const before = useProfileStore.getState().revision
     onProfileEvent('project.moved')

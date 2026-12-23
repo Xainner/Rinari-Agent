@@ -21,6 +21,7 @@ export type {
   EngineState,
   EngineStatus,
   HostOnlyCommand,
+  NotificationPlace,
   NotificationSupport,
   NotificationReply,
   NotificationTarget,

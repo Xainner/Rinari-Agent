@@ -69,8 +69,9 @@ export const desktopApi = {
    */
   unwatchFile: (session_id: string, watch_id: string) =>
     platform().command<Record<string, never>>('workspace_file_unwatch', { session_id, watch_id }),
-  questions: (session_id: string) =>
-    platform().command<{ questions: QuestionRequest[] }>('question_list', { session_id }),
+  /** `engine`: el entorno de esa conversación, si quien llama lo sabe y la lista quizá no. */
+  questions: (session_id: string, engine?: string) =>
+    platform().command<{ questions: QuestionRequest[] }>('question_list', { session_id }, engine ? { engine } : undefined),
   answer: (
     request: QuestionRequest,
     answers: Record<string, string | string[]>,

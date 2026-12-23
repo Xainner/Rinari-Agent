@@ -14,7 +14,7 @@ export interface NotificationPrefs {
   needsYou: boolean
   /** Texto propio y «Revisar plan» cuando termina un plan. */
   planReady: boolean
-  /** Título de la conversación y primeras líneas de la respuesta en la notificación del sistema (#64). */
+  /** El texto de lo que se avisa (una respuesta, un recordatorio, un mensaje) en la notificación del sistema (#64). */
   showContent: boolean
 }
 

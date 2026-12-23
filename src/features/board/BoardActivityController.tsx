@@ -275,6 +275,7 @@ export default function BoardActivityController() {
       listed: data.sessionsById,
       select,
       choose: (sessionId) => { select(sessionId); useUIStore.getState().goChat() },
+      use: (engine) => { commands.openDraft(); useEnvironments.getState().setDraftEngine(engine) },
     })
   }, [commands, data.sessionsById, data.activeSession])
   useBoardNotifications({

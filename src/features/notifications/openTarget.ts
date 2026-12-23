@@ -1,7 +1,7 @@
 import { toast } from 'sonner'
 import { translate, type I18nKey } from '../../i18n'
-import { engineOfSession, rememberSessionEngine } from '../../platform/environments'
-import { commandMessage, type SessionSummary } from '../../services/engine'
+import { contextEngine, engineOfSession, rememberSessionEngine } from '../../platform/environments'
+import { commandMessage, engineApi, isCommandError, type SessionSummary } from '../../services/engine'
 import { useAgencyStore } from '../../stores/agency'
 import { environmentOf } from '../../stores/environments'
 import type { NotificationTarget } from '../../stores/notificationCenter'
@@ -19,6 +19,8 @@ export interface Conversations {
   select: (sessionId: string) => void
   /** Where the owner is working: the chat, or a panel of Boards. */
   choose: (sessionId: string) => void
+  /** Puts an environment in use, with no conversation open: what names none goes there. */
+  use: (engine: string) => void
 }
 
 const say = (key: I18nKey) => toast.info(translate(useUIStore.getState().lang, key))
@@ -36,18 +38,28 @@ async function reach(sessionId: string, listed: Conversations['listed']): Promis
   return true
 }
 
+/** Si ese equipo ya no existe. Sin respuesta nadie lo sabe: se abre como está. */
+async function teamIsGone(teamId: string, engine: string | undefined): Promise<boolean> {
+  try {
+    await engineApi.agencyTeam(teamId, engine)
+    return false
+  } catch (error) {
+    return isCommandError(error) && error.code === 'NOT_FOUND'
+  }
+}
+
 /**
  * Abre lo que señala un aviso (del sistema, la campana, «Mientras no
  * estabas», «Su día»), en su entorno. What is gone is said, with the place
  * closest to it open; a task and a connector say it on their own screens.
  */
-export function openTarget(target: NotificationTarget, { active, listed, select, choose }: Conversations): void {
+export function openTarget(target: NotificationTarget, { active, listed, select, choose, use }: Conversations): void {
   const ui = useUIStore.getState()
   const engine = 'engine' in target ? target.engine : undefined
   if (engine && !environmentOf(engine)) {
     // It lives in a server this computer is no longer paired with.
     say('error.REMOTE_UNPAIRED')
-    if (target.kind === 'session') ui.goBackToWork()
+    if (target.kind === 'session' || target.kind === 'agency-rules' || target.kind === 'agency-office') ui.goBackToWork()
     else if (target.kind === 'schedules') ui.goSchedules()
     else ui.goSettings(target.kind === 'connector' ? 'mcp' : 'skills')
     return
@@ -70,13 +82,23 @@ export function openTarget(target: NotificationTarget, { active, listed, select,
     }).catch((error) => toast.error(commandMessage(error)))
   }
   else if (target.kind === 'agency-rules') {
-    window.dispatchEvent(new CustomEvent(AGENCY_REVIEW_RULES_EVENT, { detail: { agentId: target.agentId } }))
+    window.dispatchEvent(new CustomEvent(AGENCY_REVIEW_RULES_EVENT, { detail: { agentId: target.agentId, engine } }))
   }
   else if (target.kind === 'agency-office') {
-    const agency = useAgencyStore.getState()
-    if (agency.space !== 'agency') agency.rememberRinari(active)
-    agency.openOffice(target.teamId)
-    ui.goChat()
+    const { teamId } = target
+    void teamIsGone(teamId, engine).then((gone) => {
+      if (gone) {
+        say('error.NOT_FOUND')
+        ui.goBackToWork()
+        return
+      }
+      const agency = useAgencyStore.getState()
+      if (agency.space !== 'agency') agency.rememberRinari(active)
+      // An office names no conversation: what it asks goes to the environment in use.
+      if (engine && engine !== contextEngine()) use(engine)
+      agency.openOffice(teamId)
+      ui.goChat()
+    })
   }
   else if (target.kind === 'schedules') ui.openSchedule(target.taskId ?? null, engine)
   else if (target.kind === 'providers') ui.goSettings('providers')

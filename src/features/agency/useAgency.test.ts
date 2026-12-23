@@ -59,16 +59,17 @@ it('the agents listed belong to one environment: what happens there reads them a
   await waitFor(() => expect(result.current).toMatchObject({ engine: 'local', agents: [{ id: 'w-local' }] }))
   expect(api.agencyStatus).toHaveBeenLastCalledWith('local')
 
-  // The chat in use is now in a server; an agent of this computer changes.
-  setContextEngine('srv')
+  // The chat in use is now in a server: its Agency is the one shown, because
+  // what the Agency's screens ask goes there.
+  act(() => setContextEngine('srv'))
+  await waitFor(() => expect(result.current).toMatchObject({ engine: 'srv', agents: [{ id: 'w-srv' }] }))
   const read = () => api.agencyAgents.mock.calls.length
   const before = read()
-  act(() => events.emit({ event: 'agency.agent.changed', engine: 'local', payload: {} }))
+  act(() => events.emit({ event: 'agency.agent.changed', engine: 'srv', payload: {} }))
   await waitFor(() => expect(read()).toBe(before + 1))
-  await waitFor(() => expect(result.current).toMatchObject({ engine: 'local', agents: [{ id: 'w-local' }] }))
 
   // One nobody is looking at is no news here.
-  act(() => events.emit({ event: 'agency.agent.changed', engine: 'other', payload: {} }))
+  act(() => events.emit({ event: 'agency.agent.changed', engine: 'local', payload: {} }))
   await new Promise((resolve) => setTimeout(resolve, 500))
   expect(read()).toBe(before + 1)
   resetEnvironmentsForTests()

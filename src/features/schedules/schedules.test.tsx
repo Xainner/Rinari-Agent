@@ -549,7 +549,7 @@ it('a rule an agent created is said as created, by whom, with undo, and is one A
   expect(toasts.calls.some((call) => call.title.includes('propone'))).toBe(false)
   await waitFor(() => expect(useNotificationCenter.getState().items).toHaveLength(1))
   // Its name and its profile are asked where the agent lives.
-  expect(useNotificationCenter.getState().items[0]).toMatchObject({ id: 'created:sch_9', module: 'agency', profileId: 'work', target: { kind: 'agency-rules', agentId: 'agent_1' } })
+  expect(useNotificationCenter.getState().items[0]).toMatchObject({ id: 'created:sch_9', module: 'agency', profileId: 'work', target: { kind: 'agency-rules', agentId: 'agent_1', engine: 'srv' } })
   act(() => toasts.calls.find((call) => call.title === 'Emails creó la regla «Correos»')?.options?.action?.onClick())
   await waitFor(() => expect(engineApi.scheduleDelete).toHaveBeenCalledWith('sch_9', 'srv'))
   await waitFor(() => expect(useNotificationCenter.getState().items).toHaveLength(0))

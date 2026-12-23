@@ -17,9 +17,9 @@ export type NotificationTarget =
   /** Tareas programadas, con esa tarea elegida si la nombra. */
   | { kind: 'schedules'; taskId?: string; engine?: string }
   /** Rinari Agency: la vista «Reglas» del chat de un agente. */
-  | { kind: 'agency-rules'; agentId: string }
+  | { kind: 'agency-rules'; agentId: string; engine?: string }
   /** Rinari Agency: la oficina de un equipo (una cadena cortada, un recado entregado). */
-  | { kind: 'agency-office'; teamId: string }
+  | { kind: 'agency-office'; teamId: string; engine?: string }
   | { kind: 'skills'; skill?: string; engine?: string }
   | { kind: 'providers' }
   /** Ajustes > Acerca de, con la versión ofrecida y su acción. */

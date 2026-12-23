@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { LOCAL_ENGINE, contextEngine } from '../../platform/environments'
+import { LOCAL_ENGINE, contextEngine, onContextEngineChange } from '../../platform/environments'
 import { engineApi, onEngineEvent } from '../../services/engine'
 import { isAgencySession, useAgencyStore } from '../../stores/agency'
 import { useProfileStore } from '../profiles/profileStore'
@@ -106,6 +106,13 @@ export function useAgency(enabled: boolean, teamsEnabled = false, haltEnabled = 
     return useProfileStore.subscribe((state, previous) => {
       if (state.activeId !== previous.activeId) void reload()
     })
+  }, [enabled, reload])
+
+  // Its screens ask the environment in use (a team names no conversation): the
+  // Agency listed is that one's, also after opening a chat of another.
+  useEffect(() => {
+    if (!enabled) return
+    return onContextEngineChange(() => void reload())
   }, [enabled, reload])
 
   useEffect(() => {

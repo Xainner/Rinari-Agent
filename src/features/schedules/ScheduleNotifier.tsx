@@ -67,6 +67,7 @@ const TONE: Partial<Record<RunOutcome, CenterNotification['tone']>> = {
  */
 /** Rinari Agency: abrir el chat de un agente con su vista «Reglas» (lo escucha App). */
 export const AGENCY_REVIEW_RULES_EVENT = 'rinari:agency-review-rules'
+export interface AgencyReviewRulesDetail { agentId: string; engine?: string }
 
 export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (sessionId: string, engine: string) => void }) {
   const { t, lang } = useI18n()
@@ -187,7 +188,7 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
           // approval layer). Said once, with who did it, «Deshacer» and «Ver».
           const agentId = task.agent_id
           const when = `${describeSchedule(task.schedule, tr, locale)} · ${tr('schedules.next', { when: formatWhen(task.next_run_at, locale, task.schedule) })}`
-          const view = () => window.dispatchEvent(new CustomEvent(AGENCY_REVIEW_RULES_EVENT, { detail: { agentId } }))
+          const view = () => window.dispatchEvent(new CustomEvent<AgencyReviewRulesDetail>(AGENCY_REVIEW_RULES_EVENT, { detail: { agentId, engine } }))
           void agentName(agentId, engine).then((agent) => {
             const title = agent
               ? tr('agency.rules.createdToast', { agent, name: task.name })
@@ -198,7 +199,7 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
               action: { label: tr('schedules.undo'), onClick: () => undo(task) },
               cancel: { label: tr('schedules.view'), onClick: view },
             })
-            record({ task, engine }, { id: `created:${task.id}`, module: 'agency', title, body: when, tone: 'success', target: { kind: 'agency-rules', agentId } })
+            record({ task, engine }, { id: `created:${task.id}`, module: 'agency', title, body: when, tone: 'success', target: { kind: 'agency-rules', agentId, engine } })
           })
           window.dispatchEvent(new Event(SCHEDULES_CHANGED_EVENT))
           return

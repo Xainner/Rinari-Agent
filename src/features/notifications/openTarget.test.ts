@@ -8,13 +8,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 vi.mock('sonner', () => ({ toast: { info: vi.fn(), error: vi.fn() } }))
 
 import { toast } from 'sonner'
-import { engineOfSession, resetEnvironmentsForTests } from '../../platform/environments'
+import { engineOfSession, resetEnvironmentsForTests, setContextEngine } from '../../platform/environments'
 import type { SessionSummary } from '../../services/engine'
 import { useAgencyStore } from '../../stores/agency'
 import { useEnvironments, type EnvironmentView } from '../../stores/environments'
 import { useUIStore } from '../../stores/ui'
 import { pendingReveal, settleReveal } from '../board/boardCommands'
 import { useProfileStore } from '../profiles/profileStore'
+import { AGENCY_REVIEW_RULES_EVENT } from '../schedules/ScheduleNotifier'
 import { openTarget } from './openTarget'
 import { resetSessionDirectoryForTests } from './sessionDirectory'
 
@@ -22,9 +23,10 @@ const environment = (engine: string) => ({ engine, name: engine, machineName: nu
 const row = (id: string, profile: string) => ({ id, rinari_profile_id: profile, state: 'idle' }) as unknown as SessionSummary
 const select = vi.fn()
 const choose = vi.fn()
+const use = vi.fn((engine: string) => setContextEngine(engine))
 const activate = vi.fn(async () => undefined)
 const open = async (target: Parameters<typeof openTarget>[0]) => {
-  openTarget(target, { active: 'ses_open', listed: { ses_here: row('ses_here', 'work') }, select, choose })
+  openTarget(target, { active: 'ses_open', listed: { ses_here: row('ses_here', 'work') }, select, choose, use })
   await new Promise((resolve) => setTimeout(resolve, 0))
 }
 const told = () => vi.mocked(toast.info).mock.calls.map(([text]) => text)
@@ -115,4 +117,42 @@ it('of a server no longer paired it says that, on the closest place there is', a
   expect(at().view).toBe('chat')
   expect(choose).not.toHaveBeenCalled()
   expect(told()).toEqual([gone, gone, gone])
+})
+
+it('an office opens in the environment of its team, and Rinari knows which conversation was open', async () => {
+  await open({ kind: 'agency-office', teamId: 'team_1', engine: 'srv' })
+  expect(use).toHaveBeenLastCalledWith('srv')
+  expect(useAgencyStore.getState()).toMatchObject({ space: 'agency', page: { kind: 'office', teamId: 'team_1' }, returnTo: 'ses_open' })
+
+  // Already in use, or an old notice that says none: what is open stays.
+  use.mockClear()
+  await open({ kind: 'agency-office', teamId: 'team_2', engine: 'srv' })
+  await open({ kind: 'agency-office', teamId: 'team_3' })
+  expect(use).not.toHaveBeenCalled()
+  expect(useAgencyStore.getState().page).toMatchObject({ kind: 'office', teamId: 'team_3' })
+})
+
+it('a team that is gone says so, and no empty office opens', async () => {
+  platform.invoke.mockRejectedValue({ code: 'NOT_FOUND', message: 'unknown team' })
+  await open({ kind: 'agency-office', teamId: 'team_gone', engine: 'srv' })
+  expect(told()).toEqual(['Ya no existe: puede que se haya borrado o cerrado.'])
+  expect(useAgencyStore.getState().space).toBe('rinari')
+  expect(use).not.toHaveBeenCalled()
+})
+
+it('the rules of an agent are asked where it lives', async () => {
+  const asked = vi.fn()
+  const listener = (event: Event) => asked((event as CustomEvent).detail)
+  window.addEventListener(AGENCY_REVIEW_RULES_EVENT, listener)
+  await open({ kind: 'agency-rules', agentId: 'agent_1', engine: 'srv' })
+  window.removeEventListener(AGENCY_REVIEW_RULES_EVENT, listener)
+  expect(asked).toHaveBeenCalledWith({ agentId: 'agent_1', engine: 'srv' })
+})
+
+it('a team of a server that is no longer paired says so, and opens no other office', async () => {
+  await open({ kind: 'agency-office', teamId: 'team_1', engine: 'gone' })
+  expect(told()).toHaveLength(1)
+  expect(useAgencyStore.getState().space).toBe('rinari')
+  expect(at().view).toBe('chat')
+  expect(use).not.toHaveBeenCalled()
 })

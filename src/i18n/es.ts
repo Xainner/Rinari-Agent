@@ -1707,6 +1707,8 @@ export const es = {
   'vision.reenable': 'Volver a activar la visión',
   'vision.reenabled': 'Visión activada otra vez para este modelo. Rinari la comprobará en la próxima imagen.',
   'failure.retryAfter': 'Pide esperar {seconds} s.',
+  'failure.retryAt': 'Pide esperar hasta las {time}.',
+  'failure.retryOn': 'Pide esperar hasta el {time}.',
   'failure.action.switchModel': 'Cambiar modelo',
   'failure.action.usage': 'Revisar uso y límites',
   'failure.action.connection': 'Revisar conexión',

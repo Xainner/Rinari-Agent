@@ -1690,6 +1690,8 @@ export const en: Record<I18nKey, string> = {
   'vision.reenabled': 'Vision is back on for this model. Rinari will check it with the next image.',
   'failure.stream': 'The {provider} response ended without confirming completion.',
   'failure.retryAfter': 'It asks to wait {seconds} s.',
+  'failure.retryAt': 'It asks to wait until {time}.',
+  'failure.retryOn': 'It asks to wait until {time}.',
   'failure.action.switchModel': 'Switch model',
   'failure.action.usage': 'Check usage and limits',
   'failure.action.connection': 'Check connection',

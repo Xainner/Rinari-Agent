@@ -17,6 +17,7 @@ export interface TurnFailure {
   providerAlias?: string
   model?: string
   retryAfterS?: number
+  retryAt?: string
   /** Cuándo se restablece el límite, si el proveedor lo dijo (plan 0.4.0 #24). */
   resetsAt?: string
   httpStatus?: number
@@ -59,11 +60,28 @@ export function turnFailure(details: Record<string, unknown> | undefined, errorC
     providerAlias: text(details.provider_alias) ?? text(details.provider),
     model: text(details.model),
     retryAfterS: num(details.retry_after_s),
+    retryAt: text(details.retry_at),
     resetsAt: text(details.resets_at),
     httpStatus: status,
     providerCode: text(details.provider_response_code),
     requestId: text(details.request_id),
   }
+}
+
+/**
+ * How long its provider asked to wait: the seconds when they are few, else until
+ * when, since a failure is also read long after it. Nothing once that is over.
+ */
+function waitText({ retryAfterS, retryAt }: TurnFailure, t: (key: I18nKey, vars?: Record<string, string | number>) => string): string | null {
+  const at = new Date(retryAt ?? '')
+  if (Number.isNaN(at.getTime())) return retryAfterS === undefined ? null : t('failure.retryAfter', { seconds: Math.ceil(retryAfterS) })
+  const now = new Date()
+  const left = at.getTime() - now.getTime()
+  if (left <= 0) return null
+  if (left < 90_000) return t('failure.retryAfter', { seconds: Math.ceil(left / 1000) })
+  const lang = typeof document === 'undefined' ? undefined : document.documentElement.lang || undefined
+  if (at.toDateString() === now.toDateString()) return t('failure.retryAt', { time: at.toLocaleTimeString(lang, { timeStyle: 'short' }) })
+  return t('failure.retryOn', { time: at.toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' }) })
 }
 
 /**
@@ -82,7 +100,8 @@ export function failureText(
     provider: cause.providerAlias ?? t('failure.theProvider'),
     model: cause.model ?? t('failure.thisModel'),
   })
-  return cause.retryAfterS === undefined ? said : `${said} ${t('failure.retryAfter', { seconds: Math.ceil(cause.retryAfterS) })}`
+  const wait = waitText(cause, t)
+  return wait ? `${said} ${wait}` : said
 }
 
 /** Dónde se revisa cada causa en Ajustes > Proveedores; `null` = no hay pantalla que ayude. */

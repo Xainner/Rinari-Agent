@@ -1,9 +1,11 @@
+import { useAgencyWhere } from '../AgencyData'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CalendarClock, FolderOpen, MessageCircleQuestion, Plug, RotateCcw, Sparkles, Users, Wand2 } from 'lucide-react'
+import { LogIn, CalendarClock, FolderOpen, MessageCircleQuestion, Plug, RotateCcw, Sparkles, Users, Wand2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useI18n } from '../../../i18n'
 import { commandMessage, engineApi, type McpCatalogEntry, type ModelSummary, type ProviderSummary } from '../../../services/engine'
 import { useUIStore } from '../../../stores/ui'
+import { SignInDialog, useSignIn } from '../../connectors/SignInDialog'
 import ModelPicker from '../../../components/composer/ModelPicker'
 import { ProgressBar } from '../../../components/ui/progress-bar'
 import { RinariAvatar } from '../../rinari/RinariAvatar'
@@ -40,6 +42,7 @@ interface TeamBuilderProps {
  * todo a la vez (`agency.team.apply`).
  */
 export default function TeamBuilder({ templateId, onCreated, onCancel }: TeamBuilderProps) {
+  const where = useAgencyWhere()
   const { t, lang } = useI18n()
   const [phase, setPhase] = useState<Phase>(templateId ? { kind: 'working', reason: 'propose' } : { kind: 'describe' })
   const [description, setDescription] = useState('')
@@ -61,17 +64,17 @@ export default function TeamBuilder({ templateId, onCreated, onCancel }: TeamBui
   cancelRef.current = onCancel
 
   useEffect(() => {
-    engineApi.modelList().then((result) => setModels(result.models.filter((item) => item.saved !== false))).catch(() => {})
-    engineApi.providerList().then((result) => setProviders(result.providers)).catch(() => {})
-    engineApi.mcpCatalogList().then((result) => setCatalog(result.entries)).catch(() => {})
+    engineApi.modelList(...(where.length ? [undefined, undefined, ...where] as const : [])).then((result) => setModels(result.models.filter((item) => item.saved !== false))).catch(() => {})
+    engineApi.providerList(...where).then((result) => setProviders(result.providers)).catch(() => {})
+    engineApi.mcpCatalogList(...where).then((result) => setCatalog(result.entries)).catch(() => {})
     return () => request.current?.abort()
-  }, [])
+  }, [where])
 
   // Una plantilla llega ya armada: directo a revisarla.
   useEffect(() => {
     if (!templateId) return
     let alive = true
-    engineApi.agencyTemplates(lang)
+    engineApi.agencyTemplates(lang, ...where)
       .then((result) => {
         if (!alive) return
         const chosen = result.templates.find((item) => item.id === templateId)
@@ -86,13 +89,17 @@ export default function TeamBuilder({ templateId, onCreated, onCancel }: TeamBui
       })
     return () => { alive = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `t` follows `lang`
-  }, [templateId, lang])
+  }, [templateId, lang, where])
+
+  const openSignIn = useSignIn((state) => state.open)
+  // Signing in changes what is missing: the check runs again when the dialog closes.
+  const signingIn = useSignIn((state) => state.name)
 
   // Lo que faltará y el estado de cada conector, contra lo que el dueño tiene ahora.
   useEffect(() => {
     if (phase.kind !== 'review' || !plan) return
     const timer = window.setTimeout(() => {
-      engineApi.agencyTeamCheck(plan, lang)
+      engineApi.agencyTeamCheck(plan, lang, ...where)
         .then((result) => {
           setPending(result.pending)
           setConnectorStatus(result.connectors)
@@ -100,7 +107,7 @@ export default function TeamBuilder({ templateId, onCreated, onCancel }: TeamBui
         .catch(() => {})
     }, 450)
     return () => window.clearTimeout(timer)
-  }, [plan, phase.kind, lang])
+  }, [plan, phase.kind, lang, where, signingIn])
 
   const draft = async (
     reason: 'propose' | 'answers' | 'feedback',
@@ -113,7 +120,7 @@ export default function TeamBuilder({ templateId, onCreated, onCancel }: TeamBui
     setPhase({ kind: 'working', reason })
     try {
       const outcome = await runJob<TeamDraftOutcome>(
-        () => engineApi.agencyTeamDraft({ description: description.trim(), language: lang, model, ...extra }),
+        () => engineApi.agencyTeamDraft({ description: description.trim(), language: lang, model, ...extra }, ...where),
         (event) => {
           if (event.event === 'agency.team_draft.ready') {
             const payload = event.payload as Record<string, unknown>
@@ -161,7 +168,7 @@ export default function TeamBuilder({ templateId, onCreated, onCancel }: TeamBui
     creatingRef.current = true
     setCreating(true)
     try {
-      const result = await engineApi.agencyTeamApply(plan)
+      const result = await engineApi.agencyTeamApply(plan, ...where)
       const missing = result.setup.filter((item) => item.status === 'pending').length
       toast.success(missing > 0
         ? t('agency.builder.createdPending', { name: result.team.name, n: missing })
@@ -412,12 +419,19 @@ export default function TeamBuilder({ templateId, onCreated, onCancel }: TeamBui
             <ul>
               {pending.map((item, index) => (
                 <li key={`${item.agent}:${item.kind}:${item.catalog_id ?? item.need ?? index}`}>
-                  <span className="r-chip" data-tone="warning">{item.kind === 'catalog' ? t('agency.builder.pendingConnect') : t('agency.builder.pendingMissing')}</span>
+                  <span className="r-chip" data-tone="warning">{item.connector ? t('connectors.state.signin') : item.kind === 'catalog' ? t('agency.builder.pendingConnect') : t('agency.builder.pendingMissing')}</span>
                   <span className="min-w-0 flex-1">
-                    {item.kind === 'catalog'
+                    {item.connector
+                      ? t('agency.builder.pendingSignIn', { name: item.name ?? item.connector, agent: agentName(item.agent) })
+                      : item.kind === 'catalog'
                       ? t('agency.builder.pendingCatalog', { name: item.name ?? item.catalog_id ?? '', agent: agentName(item.agent) })
                       : t('agency.builder.pendingNeed', { need: item.need ?? '', agent: agentName(item.agent) })}
                   </span>
+                  {item.connector && (
+                    <button type="button" className="btn btn-secondary btn-xs" onClick={() => openSignIn(item.connector!, item.name, ...where)}>
+                      <LogIn size={12} aria-hidden="true" /> {t('connectors.action.signIn')}
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
@@ -430,6 +444,7 @@ export default function TeamBuilder({ templateId, onCreated, onCancel }: TeamBui
           onChange={setPlan}
           context={{ marks, catalog, connectorStatus, pending, models, providers }}
         />
+        <SignInDialog />
       </div>
     </EditorPage>
   )

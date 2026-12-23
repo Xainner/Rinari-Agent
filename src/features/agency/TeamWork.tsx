@@ -8,7 +8,7 @@ import ScheduleSpecField from '../schedules/ScheduleSpecField'
 import { reasonText } from '../schedules/runReason'
 import { describeSchedule, formatWhen, runOutcome, runTone, RUN_STATUS_KEYS, specProblem } from '../schedules/scheduleModel'
 import AgentAvatar from './AgentAvatar'
-import { useAgencyData } from './AgencyData'
+import { useAgencyData, useAgencyWhere } from './AgencyData'
 import { useTeamEvents } from './Board'
 import type { AgencyAgent, AgencyFlow, FlowApproval, FlowInput, FlowRun, TeamOverview, TeamRoutine } from './types'
 import TeamSetup from './builder/TeamSetup'
@@ -34,18 +34,19 @@ const RUN_KEYS: Record<FlowRun['status'], I18nKey> = {
  * su oficina, de su pizarra y de las reglas (una rutina que corre o termina).
  */
 export function useTeamOverview(teamId: string | null) {
+  const where = useAgencyWhere()
   const [overview, setOverview] = useState<TeamOverview | null>(null)
   const seq = useRef(0)
   const reload = useCallback(async () => {
     if (!teamId) return
     const mine = ++seq.current
     try {
-      const next = await engineApi.agencyTeamOverview(teamId)
+      const next = await engineApi.agencyTeamOverview(teamId, ...where)
       if (mine === seq.current) setOverview(next)
     } catch {
       // Un equipo que se acaba de borrar: el panel se cierra con él.
     }
-  }, [teamId])
+  }, [teamId, where])
   useTeamEvents(teamId, reload)
   useEffect(() => {
     if (!teamId) return
@@ -79,6 +80,7 @@ function useMembers(overview: TeamOverview | null): AgencyAgent[] {
 
 /** El manual del equipo: su procedimiento, que cada puesto lee en cada turno. */
 function ManualSection({ overview, onSaved }: { overview: TeamOverview; onSaved: () => void }) {
+  const where = useAgencyWhere()
   const { t } = useI18n()
   const saved = overview.team.manual ?? ''
   const [text, setText] = useState(saved)
@@ -93,7 +95,7 @@ function ManualSection({ overview, onSaved }: { overview: TeamOverview; onSaved:
   const save = async () => {
     setSaving(true)
     try {
-      await engineApi.agencyUpdateTeam(overview.team.id, { manual: text.trim() })
+      await engineApi.agencyUpdateTeam(overview.team.id, { manual: text.trim() }, ...where)
       toast.success(t('agency.work.manual.saved'))
       onSaved()
     } catch (error) {
@@ -136,6 +138,7 @@ function RoutineForm({ members, draft, onClose, onSaved, teamId }: {
   onSaved: () => void
   teamId: string
 }) {
+  const where = useAgencyWhere()
   const { t } = useI18n()
   const [value, setValue] = useState(draft)
   const [saving, setSaving] = useState(false)
@@ -150,7 +153,7 @@ function RoutineForm({ members, draft, onClose, onSaved, teamId }: {
     if (problem || saving) return
     setSaving(true)
     try {
-      await engineApi.agencyCreateRoutine(teamId, value.agentId, value.name.trim(), value.schedule, value.prompt.trim())
+      await engineApi.agencyCreateRoutine(teamId, value.agentId, value.name.trim(), value.schedule, value.prompt.trim(), ...where)
       onSaved()
       onClose()
     } catch (error) {
@@ -271,6 +274,7 @@ function RoutinesSection({ overview, members, onSaved }: { overview: TeamOvervie
  * segundo clic sobre un botón que dice lo que hace.
  */
 function RoutineActions({ routine, onChanged }: { routine: TeamRoutine; onChanged: () => void }) {
+  const where = useAgencyWhere()
   const { t } = useI18n()
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -294,7 +298,7 @@ function RoutineActions({ routine, onChanged }: { routine: TeamRoutine; onChange
         disabled={busy}
         aria-label={label}
         title={label}
-        onClick={() => void act(() => engineApi.scheduleUpdate(routine.id, { enabled: !routine.enabled }))}
+        onClick={() => void act(() => engineApi.scheduleUpdate(routine.id, { enabled: !routine.enabled }, ...where))}
         data-testid="agency-routine-toggle"
       >
         {routine.enabled ? <Pause size={12} aria-hidden="true" /> : <Play size={12} aria-hidden="true" />}
@@ -305,7 +309,7 @@ function RoutineActions({ routine, onChanged }: { routine: TeamRoutine; onChange
           className="btn btn-danger btn-xs"
           autoFocus
           disabled={busy}
-          onClick={() => void act(() => engineApi.scheduleDelete(routine.id))}
+          onClick={() => void act(() => engineApi.scheduleDelete(routine.id, ...where))}
           onBlur={() => setConfirm(false)}
           data-testid="agency-routine-delete-confirm"
         >
@@ -347,6 +351,7 @@ function FlowEditor({ teamId, members, flow, onClose, onSaved }: {
   onClose: () => void
   onSaved: () => void
 }) {
+  const where = useAgencyWhere()
   const { t } = useI18n()
   const [name, setName] = useState(flow?.name ?? '')
   const [description, setDescription] = useState(flow?.description ?? '')
@@ -379,7 +384,7 @@ function FlowEditor({ teamId, members, flow, onClose, onSaved }: {
         name: name.trim(),
         description: description.trim(),
         steps: steps.map((step) => ({ ...step, name: step.name.trim(), instructions: step.instructions.trim() })),
-      })
+      }, ...where)
       onSaved()
       onClose()
     } catch (error) {
@@ -466,6 +471,7 @@ function FlowEditor({ teamId, members, flow, onClose, onSaved }: {
 }
 
 function FlowCard({ flow, teamId, onChanged, onEdit }: { flow: AgencyFlow; teamId: string; onChanged: () => void; onEdit: () => void }) {
+  const where = useAgencyWhere()
   const { t } = useI18n()
   const [input, setInput] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -473,7 +479,7 @@ function FlowCard({ flow, teamId, onChanged, onEdit }: { flow: AgencyFlow; teamI
   const start = async () => {
     setBusy(true)
     try {
-      await engineApi.agencyStartFlow(teamId, flow.id, (input ?? '').trim())
+      await engineApi.agencyStartFlow(teamId, flow.id, (input ?? '').trim(), ...where)
       toast.success(t('agency.flow.started', { name: flow.name }))
       setInput(null)
       onChanged()
@@ -485,7 +491,7 @@ function FlowCard({ flow, teamId, onChanged, onEdit }: { flow: AgencyFlow; teamI
   }
   const remove = async () => {
     try {
-      await engineApi.agencyDeleteFlow(flow.id)
+      await engineApi.agencyDeleteFlow(flow.id, ...where)
       onChanged()
     } catch (error) {
       toast.error(commandMessage(error))
@@ -550,12 +556,13 @@ function FlowCard({ flow, teamId, onChanged, onEdit }: { flow: AgencyFlow; teamI
 
 /** Los flujos y sus corridas: pasos que se pasan el trabajo en orden. */
 function FlowsSection({ overview, members, onChanged }: { overview: TeamOverview; members: AgencyAgent[]; onChanged: () => void }) {
+  const where = useAgencyWhere()
   const { t, lang } = useI18n()
   const locale = lang === 'es' ? 'es' : 'en'
   const [editing, setEditing] = useState<AgencyFlow | 'new' | null>(null)
   const cancel = async (run: FlowRun) => {
     try {
-      await engineApi.agencyCancelFlowRun(run.id)
+      await engineApi.agencyCancelFlowRun(run.id, ...where)
       onChanged()
     } catch (error) {
       toast.error(commandMessage(error))

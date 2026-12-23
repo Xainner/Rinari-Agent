@@ -212,3 +212,16 @@ it('pauses, resumes and deletes a routine from the panel without asking the agen
   await userEvent.click(screen.getByTestId('agency-routine-delete-confirm'))
   expect(api.scheduleDelete).toHaveBeenCalledWith('sch_1')
 })
+
+it("the routines of a server's team are paused and deleted there, whatever is in use", async () => {
+  render(
+    <I18nProvider lang="es">
+      <AgencyDataContext.Provider value={{ agents: [writer, image], teams: [team], engine: 'srv', reload: () => {} }}><TeamWorkPanel teamId="team_1" /></AgencyDataContext.Provider>
+    </I18nProvider>,
+  )
+  await userEvent.click(await screen.findByTestId('agency-routine-toggle'))
+  expect(api.scheduleUpdate).toHaveBeenCalledWith('sch_1', { enabled: false }, 'srv')
+  await userEvent.click(screen.getByTestId('agency-routine-delete'))
+  await userEvent.click(screen.getByTestId('agency-routine-delete-confirm'))
+  expect(api.scheduleDelete).toHaveBeenCalledWith('sch_1', 'srv')
+})

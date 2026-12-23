@@ -16,11 +16,11 @@ import { connectorsOf, useConnectorEvents, type AuthStage } from './connectorSto
  * catalogue. `engine` is the environment it was asked in, and it stays that one
  * until the end, whatever is shown by then.
  */
-export const useSignIn = create<{ name: string | null; label: string | null; engine: string; open: (name: string, label?: string) => void; close: () => void }>((set) => ({
+export const useSignIn = create<{ name: string | null; label: string | null; engine: string; open: (name: string, label?: string, engine?: string) => void; close: () => void }>((set) => ({
   name: null,
   label: null,
   engine: LOCAL_ENGINE,
-  open: (name, label) => set({ name, label: label ?? name, engine: contextEngine() }),
+  open: (name, label, engine) => set({ name, label: label ?? name, engine: engine ?? contextEngine() }),
   close: () => set({ name: null, label: null }),
 }))
 

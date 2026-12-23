@@ -138,6 +138,8 @@ export interface TeamSetupItem {
   catalog_id?: string
   name?: string
   need?: string
+  /** `agency_setup_ready_v1`: the owner's connector it waits for. */
+  connector?: string
   status: 'pending' | 'done'
   /** Cómo se resolvió: `connected:<nombre>`, `assigned:<nombre>` o `manual`. */
   resolution?: string
@@ -320,6 +322,8 @@ export interface PlanPending {
   catalog_id?: string
   name?: string
   need?: string
+  /** One of the owner's that still misses its sign-in. */
+  connector?: string
 }
 
 export interface PlanCheck {

@@ -1,3 +1,4 @@
+import { useAgencyWhere } from './AgencyData'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Check, LayoutTemplate, RotateCcw } from 'lucide-react'
 import { toast } from 'sonner'
@@ -17,12 +18,15 @@ import type { AgencyTeam, AgencyTemplateSummary } from './types'
  * (`onReview`), la plantilla elegida se abre en la misma revisión que una
  * propuesta de Rinari: el modelo y todo lo demás se ajustan ahí.
  */
-export default function TemplatePicker({ open, onClose, onCreated, onReview }: {
+export default function TemplatePicker({ open, onClose, onCreated, onReview, engine }: {
+  /** Where the team is made: it stands outside the Agency's provider. */
+  engine?: string
   open: boolean
   onClose: () => void
   onCreated: (team: AgencyTeam) => void
   onReview?: (templateId: string) => void
 }) {
+  const where = useAgencyWhere(engine)
   const { t, lang } = useI18n()
   const [templates, setTemplates] = useState<AgencyTemplateSummary[] | null>(null)
   const [failed, setFailed] = useState(false)
@@ -35,13 +39,13 @@ export default function TemplatePicker({ open, onClose, onCreated, onReview }: {
 
   const load = useCallback(() => {
     setFailed(false)
-    engineApi.agencyTemplates(lang)
+    engineApi.agencyTemplates(lang, ...where)
       .then((result) => {
         setTemplates(result.templates)
         setChosen((current) => current ?? result.templates[0]?.id ?? null)
       })
       .catch(() => setFailed(true))
-  }, [lang])
+  }, [lang, where])
 
   useEffect(() => {
     if (!open) return
@@ -51,9 +55,9 @@ export default function TemplatePicker({ open, onClose, onCreated, onReview }: {
     setChosen(null)
     setModel(null)
     load()
-    engineApi.modelList().then((result) => setModels(result.models.filter((item) => item.saved !== false))).catch(() => {})
-    engineApi.providerList().then((result) => setProviders(result.providers)).catch(() => {})
-  }, [open, load])
+    engineApi.modelList(...(where.length ? [undefined, undefined, ...where] as const : [])).then((result) => setModels(result.models.filter((item) => item.saved !== false))).catch(() => {})
+    engineApi.providerList(...where).then((result) => setProviders(result.providers)).catch(() => {})
+  }, [open, load, where])
 
   const create = async () => {
     // A double click made the team (and its agents) twice.
@@ -61,7 +65,7 @@ export default function TemplatePicker({ open, onClose, onCreated, onReview }: {
     creatingRef.current = true
     setCreating(true)
     try {
-      const result = await engineApi.agencyTeamFromTemplate(chosen, model, lang)
+      const result = await engineApi.agencyTeamFromTemplate(chosen, model, lang, ...where)
       toast.success(t('agency.templates.created', { name: result.team.name, n: result.agents.length }))
       // Made: it stays «creating» until the dialog closes, so a second click makes nothing.
       onCreated(result.team)

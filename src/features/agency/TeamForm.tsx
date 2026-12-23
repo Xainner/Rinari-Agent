@@ -1,3 +1,4 @@
+import { useAgencyWhere } from './AgencyData'
 import { useEffect, useMemo, useState } from 'react'
 import { Archive, Copy, Crown, FolderOpen, Plug, Target, UsersRound, Wallet } from 'lucide-react'
 import { toast } from 'sonner'
@@ -34,6 +35,7 @@ function numberOrUndefined(text: string): number | undefined {
  * (`agency.team.join` / `leave`): al salir, sus recados abiertos van al jefe.
  */
 export default function TeamForm({ agents, team, onSaved, onCancel, onArchived }: TeamFormProps) {
+  const where = useAgencyWhere()
   const { t } = useI18n()
   const { ask: confirm, dialog: confirmDialog } = useConfirm()
   const editing = Boolean(team)
@@ -51,9 +53,9 @@ export default function TeamForm({ agents, team, onSaved, onCancel, onArchived }
   const [copyName, setCopyName] = useState<string | null>(null)
 
   useEffect(() => {
-    engineApi.mcpList().then((result) => setServers(result.servers)).catch(() => {})
+    engineApi.mcpList(...where).then((result) => setServers(result.servers)).catch(() => {})
     engineApi.projectList().then((result) => setProjects(result.projects)).catch(() => {})
-  }, [])
+  }, [where])
 
   // Solo proyectos vivos del perfil del equipo: el Engine rechaza los demás.
   const teamProjects = useMemo(
@@ -105,13 +107,13 @@ export default function TeamForm({ agents, team, onSaved, onCancel, onArchived }
           budget: budget(),
           ...(projectId ? { project_id: projectId } : {}),
         }
-        const result = await engineApi.agencyCreateTeam(input)
+        const result = await engineApi.agencyCreateTeam(input, ...where)
         toast.success(t('agency.team.created', { name: result.team.name }))
         onSaved(result.team, true)
         return
       }
       // Primero quién entra (el jefe nuevo puede ser uno de ellos), después la ficha, al final quién sale.
-      for (const agentId of members.filter((id) => !team.members.includes(id))) await engineApi.agencyJoinTeam(team.id, agentId)
+      for (const agentId of members.filter((id) => !team.members.includes(id))) await engineApi.agencyJoinTeam(team.id, agentId, ...where)
       const result = await engineApi.agencyUpdateTeam(team.id, {
         name: name.trim(),
         purpose: purpose.trim(),
@@ -120,9 +122,9 @@ export default function TeamForm({ agents, team, onSaved, onCancel, onArchived }
         budget: budget(),
         // Solo si cambió: un proyecto ya archivado no impide guardar lo demás.
         ...(projectId !== (team.project_id ?? null) ? { project_id: projectId } : {}),
-      })
+      }, ...where)
       let saved = result.team
-      for (const agentId of team.members.filter((id) => !members.includes(id))) saved = (await engineApi.agencyLeaveTeam(team.id, agentId)).team
+      for (const agentId of team.members.filter((id) => !members.includes(id))) saved = (await engineApi.agencyLeaveTeam(team.id, agentId, ...where)).team
       onSaved(saved, false)
     } catch (error) {
       toast.error(commandMessage(error))
@@ -141,7 +143,7 @@ export default function TeamForm({ agents, team, onSaved, onCancel, onArchived }
     })
     if (!ok) return
     try {
-      const result = await engineApi.agencyArchiveTeam(team.id)
+      const result = await engineApi.agencyArchiveTeam(team.id, ...where)
       toast.success(t('agency.team.archived', { name: result.team.name }))
       onArchived?.(result.team)
     } catch (error) {
@@ -154,7 +156,9 @@ export default function TeamForm({ agents, team, onSaved, onCancel, onArchived }
     if (!team || !copyName?.trim() || saving) return
     setSaving(true)
     try {
-      const result = await engineApi.agencyDuplicateTeam(team.id, copyName.trim())
+      const result = where.length
+        ? await engineApi.agencyDuplicateTeam(team.id, copyName.trim(), true, where[0])
+        : await engineApi.agencyDuplicateTeam(team.id, copyName.trim())
       toast.success(t('agency.team.duplicated', { name: result.team.name }))
       setCopyName(null)
       onSaved(result.team, true)

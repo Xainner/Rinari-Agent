@@ -651,8 +651,8 @@ function App() {
   const activeTeamId = agencyPage.kind === 'office' || agencyPage.kind === 'post' || agencyPage.kind === 'edit-team' ? agencyPage.teamId : null
   const activeTeam = activeTeamId ? agency.teams.find((item) => item.id === activeTeamId) ?? null : null
   const agencyData = useMemo(
-    () => ({ agents: agency.agents, teams: agency.teams, status: agency.status, halted: agency.halted, reload: agency.reload }),
-    [agency.agents, agency.teams, agency.status, agency.halted, agency.reload],
+    () => ({ agents: agency.agents, teams: agency.teams, status: agency.status, halted: agency.halted, engine: agency.engine, reload: agency.reload }),
+    [agency.agents, agency.teams, agency.status, agency.halted, agency.engine, agency.reload],
   )
   // El chat de un agente (directo o su puesto en un equipo): la barra de título
   // dice de quién es desde el primer momento, y el chat vacío lo saluda él, no Rinari.
@@ -1096,6 +1096,7 @@ function App() {
         sidebar={inAgency ? (
           <AgencySidebar
             collapsed={sidebarCollapsed}
+            engine={agency.engine}
             agents={agency.agents}
             status={agency.status}
             activeAgentId={activeAgentId}
@@ -1452,6 +1453,7 @@ function App() {
       {agencyAuditEnabled && (
         <TemplatePicker
           open={templatesOpen}
+          engine={agency.engine}
           onClose={() => setTemplatesOpen(false)}
           onReview={builderEnabled ? (templateId) => buildTeam(templateId) : undefined}
           onCreated={(team) => {

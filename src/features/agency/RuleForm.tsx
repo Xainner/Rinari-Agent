@@ -50,21 +50,23 @@ function isAbsolutePath(path: string): boolean {
 }
 
 /** Las herramientas de un conector, leídas al elegirlo (sin arrancar nada). */
-function useConnectorTools(server: string): string[] {
+function useConnectorTools(server: string, engine?: string): string[] {
   const [tools, setTools] = useState<string[]>([])
   useEffect(() => {
     setTools([])
     if (!server) return
     let live = true
-    engineApi.mcpToolsList(server)
+    engineApi.mcpToolsList(server, ...(engine ? [undefined, engine] as const : []))
       .then((result) => { if (live) setTools(result.server.tools.filter((tool) => tool.listed !== false).map((tool) => tool.name)) })
       .catch(() => {})
     return () => { live = false }
-  }, [server])
+  }, [server, engine])
   return tools
 }
 
-function ConnectorToolFields({ connectors, server, tool, onServer, onTool, idPrefix }: {
+function ConnectorToolFields({ connectors, server, tool, onServer, onTool, idPrefix, engine }: {
+  /** Where the rule lives. */
+  engine?: string
   connectors: string[]
   server: string
   tool: string
@@ -73,7 +75,7 @@ function ConnectorToolFields({ connectors, server, tool, onServer, onTool, idPre
   idPrefix: string
 }) {
   const { t } = useI18n()
-  const tools = useConnectorTools(server)
+  const tools = useConnectorTools(server, engine)
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       <label className="block">
@@ -181,7 +183,7 @@ export default function RuleForm({ agentId, open, rule = null, onClose, onSaved,
     savingRef.current = false
     setSaving(false)
     let live = true
-    engineApi.agencyAgent(agentId)
+    engineApi.agencyAgent(agentId, ...(engine ? [engine] as const : []))
       .then((result) => { if (live) setConnectors(result.agent.connectors) })
       .catch(() => { if (live) setConnectors([]) })
     return () => { live = false }
@@ -323,7 +325,7 @@ export default function RuleForm({ agentId, open, rule = null, onClose, onSaved,
             <p className="field-hint" role="status">{t('agency.rules.noConnectors')}</p>
           ) : (
             <section className="space-y-3">
-              <ConnectorToolFields connectors={connectors} server={server} tool={tool} onServer={edit(setServer)} onTool={edit(setTool)} idPrefix="agency-rule" />
+              <ConnectorToolFields connectors={connectors} server={server} tool={tool} onServer={edit(setServer)} onTool={edit(setTool)} idPrefix="agency-rule" engine={engine} />
               <label className="block">
                 <span className={labelClass}>{t('agency.rules.arguments')}</span>
                 <textarea value={args} rows={3} spellCheck={false} data-testid="agency-rule-args" onChange={(event) => edit(setArgs)(event.target.value)} className={`${inputClass} font-mono`} />
@@ -349,7 +351,7 @@ export default function RuleForm({ agentId, open, rule = null, onClose, onSaved,
                 <fieldset className="rounded-xl border border-[var(--line-2)] p-3" data-testid="agency-rule-deliver">
                   <legend className={`${labelClass} float-left w-full`}>{t('agency.rules.deliverLegend')}</legend>
                   <div className="clear-both space-y-3">
-                    <ConnectorToolFields connectors={connectors} server={deliverServer} tool={deliverTool} onServer={edit(setDeliverServer)} onTool={edit(setDeliverTool)} idPrefix="agency-rule-deliver" />
+                    <ConnectorToolFields connectors={connectors} server={deliverServer} tool={deliverTool} onServer={edit(setDeliverServer)} onTool={edit(setDeliverTool)} idPrefix="agency-rule-deliver" engine={engine} />
                     <label className="block">
                       <span className={labelClass}>{t('agency.rules.arguments')}</span>
                       <textarea value={deliverArgs} rows={3} spellCheck={false} onChange={(event) => edit(setDeliverArgs)(event.target.value)} className={`${inputClass} font-mono`} />

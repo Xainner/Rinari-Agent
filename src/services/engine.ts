@@ -2195,32 +2195,33 @@ export const engineApi = {
     }, engine ? { engine } : undefined),
   agencyAgent: (agentId: string, engine?: string) =>
     platform().command<{ agent: AgencyAgent; sessions: Array<SessionSummary & AgencyAgentSession> }>('agency_agent_get', { agent_id: agentId }, engine ? { engine } : undefined),
-  agencyCreateAgent: (agent: AgencyAgentInput) =>
+  agencyCreateAgent: (agent: AgencyAgentInput, engine?: string) =>
     platform().command<{ agent: AgencyAgent }>('agency_agent_create', {
       agent: agent as unknown as Record<string, unknown>,
       rinari_profile_id: null,
-    }),
-  agencyUpdateAgent: (agentId: string, patch: Partial<AgencyAgentInput>) =>
+    }, engine ? { engine } : undefined),
+  agencyUpdateAgent: (agentId: string, patch: Partial<AgencyAgentInput>, engine?: string) =>
     platform().command<{ agent: AgencyAgent }>('agency_agent_update', {
       agent_id: agentId,
       patch: patch as unknown as Record<string, unknown>,
-    }),
-  agencyArchiveAgent: (agentId: string) =>
-    platform().command<{ agent: AgencyAgent }>('agency_agent_archive', { agent_id: agentId }),
+    }, engine ? { engine } : undefined),
+  agencyArchiveAgent: (agentId: string, engine?: string) =>
+    platform().command<{ agent: AgencyAgent }>('agency_agent_archive', { agent_id: agentId }, engine ? { engine } : undefined),
   // -- agency_audit_v1 (auditoría del 21-oct): en un solo sitio, por si el Engine cambia un nombre.
   /** Vuelve a la Agency un agente archivado (no vuelve a los equipos de los que salió). */
-  agencyUnarchiveAgent: (agentId: string) =>
-    platform().command<{ agent: AgencyAgent }>('agency_agent_unarchive', { agent_id: agentId }),
+  agencyUnarchiveAgent: (agentId: string, engine?: string) =>
+    platform().command<{ agent: AgencyAgent }>('agency_agent_unarchive', { agent_id: agentId }, engine ? { engine } : undefined),
   /** Solo un agente archivado: se lleva sus conversaciones, reglas y memoria. */
-  agencyDeleteAgent: (agentId: string) =>
-    platform().command<{ deleted: string; deleted_sessions: number; deleted_rules: number; files?: DeletedFiles }>('agency_agent_delete', { agent_id: agentId }),
+  agencyDeleteAgent: (agentId: string, engine?: string) =>
+    platform().command<{ deleted: string; deleted_sessions: number; deleted_rules: number; files?: DeletedFiles }>('agency_agent_delete', { agent_id: agentId }, engine ? { engine } : undefined),
   /** Equipos listos para empezar (10.4). */
   /** Las plantillas de equipo del Engine, en el idioma de la app (el Engine cae al inglés). */
-  agencyTemplates: (language?: string) =>
+  agencyTemplates: (language?: string, engine?: string) =>
     platform()
       .command<{ templates: Array<{ id: string; team?: { name?: string; purpose?: string }; agents?: { name: string; role?: string }[]; plan?: TeamPlan }> }>(
         'agency_templates_list',
         language ? { language } : {},
+        engine ? { engine } : undefined,
       )
       .then((result) => ({
         templates: result.templates.map((template): AgencyTemplateSummary => ({
@@ -2232,8 +2233,8 @@ export const engineApi = {
         })),
       })),
   /** Crea el equipo de una plantilla con agentes nuevos; `model`: el de todos ellos (null: el de siempre). */
-  agencyTeamFromTemplate: (templateId: string, model: string | null, language?: string) =>
-    platform().command<{ team: AgencyTeam; agents: AgencyAgent[] }>('agency_team_from_template', { template_id: templateId, model, ...(language ? { language } : {}) }),
+  agencyTeamFromTemplate: (templateId: string, model: string | null, language?: string, engine?: string) =>
+    platform().command<{ team: AgencyTeam; agents: AgencyAgent[] }>('agency_team_from_template', { template_id: templateId, model, ...(language ? { language } : {}) }, engine ? { engine } : undefined),
   agencyStatus: (engine?: string) => platform().command<AgencyStatus>('agency_status', { rinari_profile_id: 'active' }, engine ? { engine } : undefined),
   /** «Detener a todos»: corta los turnos de los agentes y pausa sus reglas activas. */
   agencyStopAll: (engine?: string) =>
@@ -2241,13 +2242,13 @@ export const engineApi = {
   /** Después de «Detener a todos»: el tablero vuelve a trabajar (lo trabado sigue trabado). */
   agencyResume: (engine?: string) => platform().command<{ resumed: boolean; resumed_rules?: number; restored_errands?: number }>('agency_resume', { rinari_profile_id: 'active' }, engine ? { engine } : undefined),
   /** La memoria propia de un agente (D-24); se edita y olvida con memoryApi. */
-  agencyAgentMemory: (agentId: string) =>
-    platform().command<{ records: MemoryRecord[]; count: number }>('agency_agent_memory_list', { agent_id: agentId }),
-  agencyAgentRemember: (agentId: string, topic: string, text: string) =>
-    platform().command<{ record: MemoryRecord }>('agency_agent_memory_add', { agent_id: agentId, topic, text, kind: null }),
+  agencyAgentMemory: (agentId: string, engine?: string) =>
+    platform().command<{ records: MemoryRecord[]; count: number }>('agency_agent_memory_list', { agent_id: agentId }, engine ? { engine } : undefined),
+  agencyAgentRemember: (agentId: string, topic: string, text: string, engine?: string) =>
+    platform().command<{ record: MemoryRecord }>('agency_agent_memory_add', { agent_id: agentId, topic, text, kind: null }, engine ? { engine } : undefined),
   /** «Créalo con Rinari»: responde con un job; el borrador llega como `agency.draft.ready`. */
-  agencyDraft: (description: string) =>
-    platform().command<{ status: 'started'; job_id: string }>('agency_agent_draft', { description }),
+  agencyDraft: (description: string, engine?: string) =>
+    platform().command<{ status: 'started'; job_id: string }>('agency_agent_draft', { description }, engine ? { engine } : undefined),
   // «Arma tu equipo con Rinari» (agency_team_builder_v1).
   /** Responde con un job; la propuesta (o hasta tres preguntas) llega como `agency.team_draft.ready`. */
   agencyTeamDraft: (input: {
@@ -2257,7 +2258,7 @@ export const engineApi = {
     answers?: Array<{ question: string; answer: string }>
     previous?: TeamPlan | null
     feedback?: string | null
-  }) =>
+  }, engine?: string) =>
     platform().command<{ status: 'started'; job_id: string }>('agency_team_draft', {
       description: input.description,
       ...(input.language ? { language: input.language } : {}),
@@ -2266,16 +2267,16 @@ export const engineApi = {
       ...(input.previous ? { previous: input.previous as unknown as Record<string, unknown> } : {}),
       ...(input.feedback ? { feedback: input.feedback } : {}),
       rinari_profile_id: null,
-    }),
+    }, engine ? { engine } : undefined),
   /** La propuesta editada, normalizada otra vez contra lo que tiene el dueño ahora. */
-  agencyTeamCheck: (plan: TeamPlan, language?: string) =>
+  agencyTeamCheck: (plan: TeamPlan, language?: string, engine?: string) =>
     platform().command<PlanCheck>('agency_team_check', {
       plan: plan as unknown as Record<string, unknown>,
       ...(language ? { language } : {}),
       rinari_profile_id: null,
-    }),
+    }, engine ? { engine } : undefined),
   /** Crea todo de una vez; si algo falla no queda nada a medias. */
-  agencyTeamApply: (plan: TeamPlan) =>
+  agencyTeamApply: (plan: TeamPlan, engine?: string) =>
     platform().command<{
       team: AgencyTeam
       agents: string[]
@@ -2283,108 +2284,108 @@ export const engineApi = {
       flow_id: string | null
       routine_ids: string[]
       setup: TeamSetupItem[]
-    }>('agency_team_apply', { plan: plan as unknown as Record<string, unknown>, rinari_profile_id: null }),
-  agencyTeamSetup: (teamId: string) =>
-    platform().command<{ team_id: string; setup: TeamSetupItem[] }>('agency_team_setup_get', { team_id: teamId }),
+    }>('agency_team_apply', { plan: plan as unknown as Record<string, unknown>, rinari_profile_id: null }, engine ? { engine } : undefined),
+  agencyTeamSetup: (teamId: string, engine?: string) =>
+    platform().command<{ team_id: string; setup: TeamSetupItem[] }>('agency_team_setup_get', { team_id: teamId }, engine ? { engine } : undefined),
   /** `assign`: uno de sus conectores cubre la pieza; `manual`: esa parte la hace el dueño. */
-  agencyTeamSetupResolve: (teamId: string, itemId: string, action: 'assign' | 'manual', connector?: string) =>
+  agencyTeamSetupResolve: (teamId: string, itemId: string, action: 'assign' | 'manual', connector?: string, engine?: string) =>
     platform().command<{ team_id: string; setup: TeamSetupItem[] }>('agency_team_setup_resolve', {
       team_id: teamId,
       item_id: itemId,
       action,
       ...(connector ? { connector } : {}),
-    }),
+    }, engine ? { engine } : undefined),
   // Rinari Agency A2 (agency_teams_v1): equipos, oficina, pizarra y ajustes.
   agencyTeams: (engine?: string) =>
     platform().command<{ teams: AgencyTeam[] }>('agency_team_list', { rinari_profile_id: 'active' }, engine ? { engine } : undefined),
   agencyTeam: (teamId: string, engine?: string) =>
     platform().command<{ team: AgencyTeam; errands: Errand[]; messages: OfficeMessage[] }>('agency_team_get', { team_id: teamId }, engine ? { engine } : undefined),
-  agencyCreateTeam: (team: AgencyTeamInput) =>
+  agencyCreateTeam: (team: AgencyTeamInput, engine?: string) =>
     platform().command<{ team: AgencyTeam }>('agency_team_create', {
       team: team as unknown as Record<string, unknown>,
       rinari_profile_id: null,
-    }),
-  agencyUpdateTeam: (teamId: string, patch: Partial<AgencyTeamInput>) =>
+    }, engine ? { engine } : undefined),
+  agencyUpdateTeam: (teamId: string, patch: Partial<AgencyTeamInput>, engine?: string) =>
     platform().command<{ team: AgencyTeam }>('agency_team_update', {
       team_id: teamId,
       patch: patch as unknown as Record<string, unknown>,
-    }),
+    }, engine ? { engine } : undefined),
   /** Archivar detiene el equipo del todo: turnos, esperas, recados y sus reglas. */
-  agencyArchiveTeam: (teamId: string) =>
-    platform().command<{ team: AgencyTeam; paused_rules?: number }>('agency_team_archive', { team_id: teamId }),
-  agencyUnarchiveTeam: (teamId: string) =>
-    platform().command<{ team: AgencyTeam; resumed_rules: number }>('agency_team_unarchive', { team_id: teamId }),
-  agencyArchivedTeams: () =>
-    platform().command<{ teams: AgencyTeam[] }>('agency_team_list', { rinari_profile_id: 'active', archived: true }),
+  agencyArchiveTeam: (teamId: string, engine?: string) =>
+    platform().command<{ team: AgencyTeam; paused_rules?: number }>('agency_team_archive', { team_id: teamId }, engine ? { engine } : undefined),
+  agencyUnarchiveTeam: (teamId: string, engine?: string) =>
+    platform().command<{ team: AgencyTeam; resumed_rules: number }>('agency_team_unarchive', { team_id: teamId }, engine ? { engine } : undefined),
+  agencyArchivedTeams: (engine?: string) =>
+    platform().command<{ teams: AgencyTeam[] }>('agency_team_list', { rinari_profile_id: 'active', archived: true }, engine ? { engine } : undefined),
   /** «Detener equipo»: ese equipo solo, hasta que el dueño lo reanude o escriba en su oficina. */
-  agencyStopTeam: (teamId: string) =>
-    platform().command<{ team: AgencyTeam; blocked_errands: number; paused_rules: number }>('agency_team_stop', { team_id: teamId }),
-  agencyResumeTeam: (teamId: string) =>
-    platform().command<{ team: AgencyTeam; restored_errands: number; resumed_rules: number }>('agency_team_resume', { team_id: teamId }),
+  agencyStopTeam: (teamId: string, engine?: string) =>
+    platform().command<{ team: AgencyTeam; blocked_errands: number; paused_rules: number }>('agency_team_stop', { team_id: teamId }, engine ? { engine } : undefined),
+  agencyResumeTeam: (teamId: string, engine?: string) =>
+    platform().command<{ team: AgencyTeam; restored_errands: number; resumed_rules: number }>('agency_team_resume', { team_id: teamId }, engine ? { engine } : undefined),
   /** Solo un equipo archivado: se lleva sus conversaciones, reglas y memoria. */
-  agencyDeleteTeam: (teamId: string) =>
-    platform().command<{ deleted: string; deleted_sessions: number; deleted_rules: number; files?: DeletedFiles }>('agency_team_delete', { team_id: teamId }),
+  agencyDeleteTeam: (teamId: string, engine?: string) =>
+    platform().command<{ deleted: string; deleted_sessions: number; deleted_rules: number; files?: DeletedFiles }>('agency_team_delete', { team_id: teamId }, engine ? { engine } : undefined),
   /** El equipo en una llamada (fase 4): miembros, rutinas, flujos, pizarra, actividad y gasto. */
-  agencyTeamOverview: (teamId: string) =>
-    platform().command<TeamOverview>('agency_team_overview', { team_id: teamId }),
+  agencyTeamOverview: (teamId: string, engine?: string) =>
+    platform().command<TeamOverview>('agency_team_overview', { team_id: teamId }, engine ? { engine } : undefined),
   agencyRoutines: (teamId: string) =>
     platform().command<{ routines: TeamRoutine[] }>('agency_routine_list', { team_id: teamId }),
   /** Una rutina de un agente en su puesto; el mismo nombre otra vez la actualiza. */
-  agencyCreateRoutine: (teamId: string, agentId: string, name: string, schedule: ScheduleSpec, prompt: string) =>
+  agencyCreateRoutine: (teamId: string, agentId: string, name: string, schedule: ScheduleSpec, prompt: string, engine?: string) =>
     platform().command<{ routine: TeamRoutine }>('agency_routine_create', {
       team_id: teamId,
       agent_id: agentId,
       name,
       schedule: schedule as unknown as Record<string, unknown>,
       prompt,
-    }),
+    }, engine ? { engine } : undefined),
   agencyFlows: (teamId: string) =>
     platform().command<{ flows: AgencyFlow[]; runs: FlowRun[] }>('agency_flow_list', { team_id: teamId }),
-  agencySaveFlow: (teamId: string, flow: FlowInput) =>
-    platform().command<{ flow: AgencyFlow }>('agency_flow_save', { team_id: teamId, flow: flow as unknown as Record<string, unknown> }),
-  agencyDeleteFlow: (flowId: string) =>
-    platform().command<{ deleted: string }>('agency_flow_delete', { flow_id: flowId }),
-  agencyStartFlow: (teamId: string, flowId: string, input: string) =>
-    platform().command<{ run: FlowRun }>('agency_flow_start', { team_id: teamId, flow_id: flowId, input: input || null }),
-  agencyCancelFlowRun: (runId: string) =>
-    platform().command<{ run: FlowRun }>('agency_flow_run_cancel', { run_id: runId }),
-  agencyJoinTeam: (teamId: string, agentId: string) =>
-    platform().command<{ team: AgencyTeam }>('agency_team_join', { team_id: teamId, agent_id: agentId }),
-  agencyLeaveTeam: (teamId: string, agentId: string) =>
-    platform().command<{ team: AgencyTeam }>('agency_team_leave', { team_id: teamId, agent_id: agentId }),
+  agencySaveFlow: (teamId: string, flow: FlowInput, engine?: string) =>
+    platform().command<{ flow: AgencyFlow }>('agency_flow_save', { team_id: teamId, flow: flow as unknown as Record<string, unknown> }, engine ? { engine } : undefined),
+  agencyDeleteFlow: (flowId: string, engine?: string) =>
+    platform().command<{ deleted: string }>('agency_flow_delete', { flow_id: flowId }, engine ? { engine } : undefined),
+  agencyStartFlow: (teamId: string, flowId: string, input: string, engine?: string) =>
+    platform().command<{ run: FlowRun }>('agency_flow_start', { team_id: teamId, flow_id: flowId, input: input || null }, engine ? { engine } : undefined),
+  agencyCancelFlowRun: (runId: string, engine?: string) =>
+    platform().command<{ run: FlowRun }>('agency_flow_run_cancel', { run_id: runId }, engine ? { engine } : undefined),
+  agencyJoinTeam: (teamId: string, agentId: string, engine?: string) =>
+    platform().command<{ team: AgencyTeam }>('agency_team_join', { team_id: teamId, agent_id: agentId }, engine ? { engine } : undefined),
+  agencyLeaveTeam: (teamId: string, agentId: string, engine?: string) =>
+    platform().command<{ team: AgencyTeam }>('agency_team_leave', { team_id: teamId, agent_id: agentId }, engine ? { engine } : undefined),
   agencyTeamTemplate: (teamId: string) =>
     platform().command<{ template: TeamTemplate }>('agency_team_template', { team_id: teamId }),
   /** Plantilla (10.4): copia oficios, conectores marcados y presupuesto; nunca cuentas ni memoria. */
-  agencyDuplicateTeam: (teamId: string, name: string, newAgents = true) =>
-    platform().command<{ team: AgencyTeam }>('agency_team_duplicate', { team_id: teamId, name, new_agents: newAgents }),
-  agencyTeamMemory: (teamId: string) =>
-    platform().command<{ records: MemoryRecord[]; count: number }>('agency_team_memory_list', { team_id: teamId }),
-  agencyTeamRemember: (teamId: string, topic: string, text: string) =>
-    platform().command<{ record: MemoryRecord }>('agency_team_memory_add', { team_id: teamId, topic, text, kind: null }),
+  agencyDuplicateTeam: (teamId: string, name: string, newAgents = true, engine?: string) =>
+    platform().command<{ team: AgencyTeam }>('agency_team_duplicate', { team_id: teamId, name, new_agents: newAgents }, engine ? { engine } : undefined),
+  agencyTeamMemory: (teamId: string, engine?: string) =>
+    platform().command<{ records: MemoryRecord[]; count: number }>('agency_team_memory_list', { team_id: teamId }, engine ? { engine } : undefined),
+  agencyTeamRemember: (teamId: string, topic: string, text: string, engine?: string) =>
+    platform().command<{ record: MemoryRecord }>('agency_team_memory_add', { team_id: teamId, topic, text, kind: null }, engine ? { engine } : undefined),
   agencyOffice: (teamId: string) =>
     platform().command<{ messages: OfficeMessage[] }>('agency_office_list', { team_id: teamId }),
   /** Solo una @mención despierta a un agente (D-1). */
-  agencyOfficePost: (teamId: string, text: string) =>
-    platform().command<{ message: OfficeMessage }>('agency_office_post', { team_id: teamId, text }),
-  agencyCreateErrand: (teamId: string, errand: ErrandInput) =>
+  agencyOfficePost: (teamId: string, text: string, engine?: string) =>
+    platform().command<{ message: OfficeMessage }>('agency_office_post', { team_id: teamId, text }, engine ? { engine } : undefined),
+  agencyCreateErrand: (teamId: string, errand: ErrandInput, engine?: string) =>
     platform().command<{ errand: Errand }>('agency_errand_create', {
       team_id: teamId,
       errand: errand as unknown as Record<string, unknown>,
-    }),
+    }, engine ? { engine } : undefined),
   agencyErrands: (teamId: string) =>
     platform().command<{ errands: Errand[] }>('agency_errand_list', { team_id: teamId }),
-  agencyReviewErrand: (errandId: string, accepted: boolean, reason?: string) =>
-    platform().command<{ errand: Errand }>('agency_errand_review', { errand_id: errandId, accepted, reason: reason ?? null }),
-  agencyCancelErrand: (errandId: string) =>
-    platform().command<{ errand: Errand }>('agency_errand_cancel', { errand_id: errandId }),
-  agencyRetryErrand: (errandId: string) =>
-    platform().command<{ errand: Errand }>('agency_errand_retry', { errand_id: errandId }),
+  agencyReviewErrand: (errandId: string, accepted: boolean, reason?: string, engine?: string) =>
+    platform().command<{ errand: Errand }>('agency_errand_review', { errand_id: errandId, accepted, reason: reason ?? null }, engine ? { engine } : undefined),
+  agencyCancelErrand: (errandId: string, engine?: string) =>
+    platform().command<{ errand: Errand }>('agency_errand_cancel', { errand_id: errandId }, engine ? { engine } : undefined),
+  agencyRetryErrand: (errandId: string, engine?: string) =>
+    platform().command<{ errand: Errand }>('agency_errand_retry', { errand_id: errandId }, engine ? { engine } : undefined),
   agencySettings: (engine?: string) => platform().command<AgencySettingsData>('agency_settings_get', undefined, engine ? { engine } : undefined),
-  agencySetSettings: (patch: { budget?: AgentBudget; errand_mode?: ErrandMode }) =>
+  agencySetSettings: (patch: { budget?: AgentBudget; errand_mode?: ErrandMode }, engine?: string) =>
     platform().command<AgencySettingsData>('agency_settings_set', {
       budget: patch.budget ?? null,
       errand_mode: patch.errand_mode ?? null,
-    }),
+    }, engine ? { engine } : undefined),
   /** Without `engine`, the tasks of the environment in use. */
   scheduleList: (engine?: string) =>
     platform().command<{ tasks: ScheduledTask[]; now: number; timezone?: ScheduleTimeZone }>('schedule_list', {}, engine ? { engine } : undefined),

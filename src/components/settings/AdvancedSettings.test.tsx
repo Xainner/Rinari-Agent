@@ -156,7 +156,7 @@ it('Almacenamiento: «Limpiar» solo donde se puede, con confirmación, y la sug
   vi.mocked(engineApi.storageUsage).mockResolvedValue({
     home: '~/.rinari', total: 11 * GB,
     sections: [
-      { id: 'workspaces', bytes: 7 * GB, files: 10, cleanable: true, reclaimable: 6 * GB },
+      { id: 'workspaces', bytes: 7 * GB, files: 10, cleanable: true, reclaimable: 6 * GB, folders: ['a', 'b', 'c', 'd'].map((name) => ({ path: `/home/workspaces/chat_${name}`, bytes: GB })) },
       { id: 'conversations', bytes: 3 * GB, files: 1, cleanable: false, reclaimable: 0 },
       { id: 'logs', bytes: GB, files: 2, cleanable: true, reclaimable: 0 },
     ],
@@ -172,6 +172,9 @@ it('Almacenamiento: «Limpiar» solo donde se puede, con confirmación, y la sug
   expect((screen.getByTestId('storage-clean-logs') as HTMLButtonElement).disabled).toBe(true)
   await userEvent.click(screen.getByTestId('storage-clean-workspaces'))
   const dialog = await screen.findByRole('alertdialog')
+  // The folders that may hold the owner's files, three by name, with their size.
+  expect(dialog.textContent).toContain('/home/workspaces/chat_a (1.0 GB), /home/workspaces/chat_b (1.0 GB), /home/workspaces/chat_c (1.0 GB) y 1 carpeta más.')
+  expect(dialog.textContent).not.toContain('chat_d')
   await userEvent.click(within(dialog).getByRole('button', { name: 'Limpiar' }))
   await waitFor(() => expect(engineApi.storageClean).toHaveBeenCalledWith('workspaces'))
   await waitFor(() => expect(screen.queryByTestId('storage-suggest')).toBeNull())

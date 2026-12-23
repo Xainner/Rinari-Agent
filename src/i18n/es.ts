@@ -4843,6 +4843,8 @@ export const es = {
   'adv.storage.clean': 'Limpiar',
   'adv.storage.cleanTitle': '¿Limpiar {section}?',
   'adv.storage.cleanBody.workspaces': 'Se borran las carpetas de chats que ya no existen ({size}). Las de tus conversaciones se quedan.',
+  'adv.storage.folders': 'Pueden tener archivos tuyos: {folders}.',
+  'adv.storage.foldersMore': '{n|Pueden tener archivos tuyos: {folders} y 1 carpeta más.|Pueden tener archivos tuyos: {folders} y {n} carpetas más.}',
   'adv.storage.cleanBody.cache': 'Se borra la caché y los archivos temporales ({size}). Rinari los vuelve a crear cuando hagan falta.',
   'adv.storage.cleanBody.logs': 'Se borran los registros de hace más de 7 días ({size}). Los recientes se quedan para el diagnóstico.',
   'adv.storage.cleanBody.backups': 'Se borran las copias viejas de la base ({size}). La más reciente se queda: es la vuelta atrás.',

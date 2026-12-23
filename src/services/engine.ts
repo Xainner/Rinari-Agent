@@ -1392,7 +1392,8 @@ export interface AboutMe {
 /** Lo que ocupa cada apartado de la carpeta de Rinari (Ajustes → Avanzado). */
 export interface StorageUsage {
   home: string
-  sections: { id: string; bytes: number; files: number; cleanable?: boolean; reclaimable?: number }[]
+  /** `folders` (`workspaces`): those of chats that are gone, which may hold files of the owner. */
+  sections: { id: string; bytes: number; files: number; cleanable?: boolean; reclaimable?: number; folders?: { path: string; bytes: number }[] }[]
   total: number
 }
 

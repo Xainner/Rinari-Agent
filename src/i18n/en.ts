@@ -4826,6 +4826,8 @@ export const en: Record<I18nKey, string> = {
   'adv.storage.clean': 'Clean',
   'adv.storage.cleanTitle': 'Clean {section}?',
   'adv.storage.cleanBody.workspaces': 'Folders of chats that no longer exist are deleted ({size}). Your conversations keep theirs.',
+  'adv.storage.folders': 'They may hold files of yours: {folders}.',
+  'adv.storage.foldersMore': '{n|They may hold files of yours: {folders} and 1 more folder.|They may hold files of yours: {folders} and {n} more folders.}',
   'adv.storage.cleanBody.cache': 'The cache and temporary files are deleted ({size}). Rinari recreates them when needed.',
   'adv.storage.cleanBody.logs': 'Logs older than 7 days are deleted ({size}). Recent ones stay for diagnostics.',
   'adv.storage.cleanBody.backups': 'Old copies of the database are deleted ({size}). The newest stays: it is the way back.',

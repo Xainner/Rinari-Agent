@@ -127,6 +127,14 @@ function isWritten(pane: DraftBoardPane): boolean {
   return text.trim() !== '' || attachments.length > 0
 }
 
+/** Drafts whose first message is on its way: their composer is empty until it arrives or comes back. */
+const sending = new Set<string>()
+
+export function markDraftSending(paneId: string): () => void {
+  sending.add(paneId)
+  return () => { sending.delete(paneId) }
+}
+
 export interface BoardNotificationPrefs {
   toasts: boolean
   system: boolean
@@ -670,7 +678,7 @@ export const useBoardStore = create<BoardState>((set, get) => {
     if (gone.length === 0) return
     // An empty one is kept too while it is the last: its first message may be on
     // its way, and it comes back to the composer if it does not go out.
-    const closed = [...state.closedDrafts.filter(isWritten), ...gone.filter(isDraftPane)]
+    const closed = [...state.closedDrafts.filter((pane) => isWritten(pane) || sending.has(pane.paneId)), ...gone.filter(isDraftPane)]
     const kept = closed.slice(-CLOSED_DRAFTS_MAX)
     for (const pane of closed.slice(0, closed.length - kept.length)) {
       useComposerStore.getState().clearFor(paneDraftKey(pane.paneId))

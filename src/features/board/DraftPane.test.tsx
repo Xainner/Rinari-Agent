@@ -254,3 +254,26 @@ it('what is typed while the first message is on its way goes on in the conversat
   expect(useComposerStore.getState().getDraft('ses_new').text).toBe('Y otra cosa')
   expect(draftOf(pane.paneId).text).toBe('')
 })
+
+it('a draft closed while it is being sent is not dropped by closing another pane: a failed send still has where to put its text', async () => {
+  let arrive = (_ok: boolean) => {}
+  const engine = engineFixture({
+    sessions: [],
+    materializeDraft: vi.fn(async () => 'ses_new'),
+    sendTo: vi.fn(() => new Promise<boolean>((resolve) => { arrive = resolve })),
+  })
+  const pane = useBoardStore.getState().addDraftPane(null)
+  render(<BoardHarness engine={engine}><BoardView /></BoardHarness>)
+  const box = within(screen.getByRole('region', { name: 'Nueva conversación' })).getByRole('textbox', { name: 'Mensaje' })
+  fireEvent.change(box, { target: { value: 'No me pierdas' } })
+  fireEvent.keyDown(box, { key: 'Enter' })
+  await waitFor(() => expect(engine.sendTo).toHaveBeenCalled())
+  act(() => {
+    useBoardStore.getState().removePane(pane.paneId)
+    useBoardStore.getState().removePane(useBoardStore.getState().addPane('ses_other').paneId)
+  })
+  await act(async () => arrive(false))
+  act(() => { useBoardStore.getState().addDraftPane(null) })
+  expect(useBoardStore.getState().panes.map((item) => item.paneId)).toEqual([pane.paneId])
+  expect(draftOf(pane.paneId).text).toBe('No me pierdas')
+})

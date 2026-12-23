@@ -9,7 +9,7 @@ import { shownAlias, useEnvironmentCatalog } from '../engine/environmentCatalog'
 import { selectSessionModel } from '../engine/sessionSelectors'
 import { LOCAL_ENGINE } from '../../platform/environments'
 import { useComposerStore } from '../../stores/composer'
-import { paneDraftKey, useBoardStore, type BoardPane, type PaneDraft } from '../../stores/board'
+import { markDraftSending, paneDraftKey, useBoardStore, type BoardPane, type PaneDraft } from '../../stores/board'
 import { environmentOf, useEnvironments } from '../../stores/environments'
 import { selectReasoning, useSessionUiStore } from '../../stores/sessionUi'
 import type { DraftPermission } from '../../stores/conversationDraft'
@@ -74,23 +74,28 @@ export default function DraftPane({
   const send = useCallback(async (text: string, attachments: AttachmentRef[] = [], options?: SendOptions) => {
     const current = useBoardStore.getState().panes.find((item) => item.paneId === pane.paneId)
     if (!current?.draft) return false
-    const sessionId = await commands.materializeDraft({ key, ...current.draft, engine: paneEngine(current) ?? undefined }, {
-      activate: false,
-      // No quedó puesto: este envío lo dice y el siguiente sale con el de la conversación.
-      onModelNotSet: () => updatePaneDraft(pane.paneId, { model: null }),
-    })
-    if (!sessionId) return false
-    const ok = options
-      ? await commands.sendTo(sessionId, text, attachments, options)
-      : await commands.sendTo(sessionId, text, attachments)
-    if (ok) {
-      // Whatever was typed while it was on its way belongs to the conversation the pane becomes.
-      useComposerStore.getState().carryDraft(key, sessionId)
-      materializePane(pane.paneId, sessionId)
+    const sent = markDraftSending(pane.paneId)
+    try {
+      const sessionId = await commands.materializeDraft({ key, ...current.draft, engine: paneEngine(current) ?? undefined }, {
+        activate: false,
+        // No quedó puesto: este envío lo dice y el siguiente sale con el de la conversación.
+        onModelNotSet: () => updatePaneDraft(pane.paneId, { model: null }),
+      })
+      if (!sessionId) return false
+      const ok = options
+        ? await commands.sendTo(sessionId, text, attachments, options)
+        : await commands.sendTo(sessionId, text, attachments)
+      if (ok) {
+        // Whatever was typed while it was on its way belongs to the conversation the pane becomes.
+        useComposerStore.getState().carryDraft(key, sessionId)
+        materializePane(pane.paneId, sessionId)
+      }
+      // El reintento reutiliza la sesión ya creada.
+      else updatePaneDraft(pane.paneId, { sessionId })
+      return ok
+    } finally {
+      sent()
     }
-    // El reintento reutiliza la sesión ya creada.
-    else updatePaneDraft(pane.paneId, { sessionId })
-    return ok
   }, [commands, key, materializePane, pane.paneId, updatePaneDraft])
 
   const focus = useCallback(() => {

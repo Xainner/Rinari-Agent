@@ -1,27 +1,31 @@
-import { useCallback, useMemo } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import { toast } from 'sonner'
 import { LOCAL_ENGINE, contextEngine } from '../../platform/environments'
 import { commandMessage, engineApi, type ModelRefreshResult, type ModelSummary, type ProviderSummary } from '../../services/engine'
 import { hasSeveralEnvironments, useEnvironments } from '../../stores/environments'
 import { useOptionalEngineCommands, useOptionalEngineData } from './EngineContext'
+import { capabilitiesOf } from './capabilities'
 import { sessionResource } from './sessionResource'
 
 interface Lists {
   providers: ProviderSummary[]
   models: ModelSummary[]
+  revision?: number
 }
 
 const NONE: Lists = { providers: [], models: [] }
 
 /** What each environment can answer with, asked again when it says that it changed. */
-const catalogs = sessionResource<Lists>({
+const catalogs: ReturnType<typeof sessionResource<Lists>> = sessionResource<Lists>({
   home: (engine) => engine,
   about: (event) => event.engine ?? LOCAL_ENGINE,
   touchedBy: ({ event, payload }) => event === 'models.changed'
     || (event === 'model.discovery.completed' && Object.keys(payload.added ?? {}).length > 0),
   ask: async (engine) => {
-    const [{ providers }, { models }] = await Promise.all([engineApi.providerList(engine), engineApi.modelList(undefined, undefined, engine)])
-    return { providers, models: models.map((model) => ({ ...model, saved: true })) }
+    const before = catalogs.get(engine)
+    const known = before?.revision !== undefined && (await capabilitiesOf(engine)).model_catalog_v1 ? before.revision : undefined
+    const [{ providers }, listed] = await Promise.all([engineApi.providerList(engine), engineApi.modelList(undefined, undefined, engine, known)])
+    return { providers, models: listed.unchanged && before ? before.models : listed.models.map((model) => ({ ...model, saved: true })), revision: listed.revision }
   },
   onFailure: (error) => toast.error(commandMessage(error)),
 })
@@ -54,6 +58,13 @@ export function useEnvironmentCatalog(engine: string | null): EnvironmentCatalog
   const several = useEnvironments(hasSeveralEnvironments)
   const other = several && engine !== null && engine !== (data?.catalogEngine ?? contextEngine()) ? engine : ''
   const lists = catalogs.use(other)
+
+  useEffect(() => {
+    if (!other) return
+    const onFocus = () => { if (catalogs.get(other)?.revision !== undefined) catalogs.refresh(other) }
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [other])
 
   const discover = useCallback(() => {
     if (!other) return void commands?.discoverCatalog()

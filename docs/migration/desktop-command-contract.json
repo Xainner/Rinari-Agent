@@ -6971,6 +6971,11 @@
           "name": "include_disabled",
           "type": "Option<bool>",
           "optional": true
+        },
+        {
+          "name": "known_revision",
+          "type": "Option<i64>",
+          "optional": true
         }
       ],
       "returns": "Result<serde_json::Value, CommandError>",

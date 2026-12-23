@@ -1373,9 +1373,7 @@
       "kind": "engine",
       "method": "model.list",
       "manual": false,
-      "callers": [
-        "src/services/engine.ts"
-      ]
+      "callers": []
     },
     {
       "command": "model_refresh",
@@ -3388,6 +3386,6 @@
     "engine_backed": 397,
     "host_only": 6,
     "manual_adapters": 8,
-    "without_callers": 127
+    "without_callers": 128
   }
 }

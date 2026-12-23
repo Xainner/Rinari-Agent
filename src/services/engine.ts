@@ -2877,10 +2877,12 @@ export const engineApi = {
     ),
 
   /** Without `includeDisabled`, a turned-off provider's models are left out (#97). */
-  modelList: (provider?: string, includeDisabled?: boolean, engine?: string) =>
-    platform().command<{ models: ModelSummary[] }>("model_list", {
+  /** With `known` (`model_catalog_v1`), a list that did not change comes back `unchanged` and empty. */
+  modelList: (provider?: string, includeDisabled?: boolean, engine?: string, known?: number) =>
+    platform().command<{ models: ModelSummary[]; revision?: number; unchanged?: boolean }>("model_list", {
       provider: provider ?? null,
       include_disabled: includeDisabled ?? null,
+      ...(known === undefined ? {} : { known_revision: known }),
     }, engine ? { engine } : undefined),
   modelGet: (reference: string, provider?: string) =>
     platform().command<{ model: ModelSummary }>("model_get", {

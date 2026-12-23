@@ -66,6 +66,7 @@ import MessageBubble from '../../components/MessageBubble'
 import { useAgencyStore, isAgencySession } from '../../stores/agency'
 import { enterAgencySession } from './openAgencySession'
 import { AgencyDataContext } from './AgencyData'
+import { rememberSessionEngine, resetEnvironmentsForTests } from '../../platform/environments'
 
 const wrap = (node: React.ReactNode) => render(<I18nProvider lang="es">{node}</I18nProvider>)
 const storedRule = (): ScheduledTask => ({
@@ -99,6 +100,17 @@ it('a rehearsal answered before the command returns is not lost', async () => {
   await userEvent.click(await screen.findByTestId('agency-rule-rehearse'))
   await waitFor(() => expect(screen.getByTestId('agency-rule-rehearsal').getAttribute('data-outcome')).toBe('not_rehearsable'))
   expect((screen.getByTestId('agency-rule-rehearse') as HTMLButtonElement).disabled).toBe(false)
+})
+
+it('the rules of a server\'s chat are read and run there', async () => {
+  storedTasks = [storedRule()]
+  rememberSessionEngine('ses_1', 'srv')
+  wrap(<RulesView sessionId="ses_1" />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Ejecutar ahora' }))
+  expect(api.scheduleList).toHaveBeenCalledWith('srv')
+  expect(api.scheduleRunNow).toHaveBeenCalledWith('sch_1', 'srv')
+  await act(async () => { resolveRun?.() })
+  resetEnvironmentsForTests()
 })
 
 it('a double click on «Ejecutar ahora» runs the rule once', async () => {

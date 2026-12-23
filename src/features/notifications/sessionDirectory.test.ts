@@ -34,3 +34,9 @@ it('one that was moved is asked again, also while an older answer is on its way'
   await asked
   expect(await lookupSession('ses_1')).toMatchObject({ profileId: 'new' })
 })
+
+it('the same id in two environments is two conversations', async () => {
+  platform.invoke.mockResolvedValueOnce(answer('here')).mockResolvedValueOnce(answer('there'))
+  expect(await lookupSession('ses_1', 'local')).toMatchObject({ profileId: 'here' })
+  expect(await lookupSession('ses_1', 'srv')).toMatchObject({ profileId: 'there' })
+})

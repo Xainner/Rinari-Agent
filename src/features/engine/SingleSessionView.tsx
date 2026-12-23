@@ -128,7 +128,7 @@ export default function SingleSessionView({
         messages={messages}
         sessionId={sessionId}
         composerDraftKey={draft?.key}
-        draftProject={draft ? { projectId: draft.projectId, onChange: (projectId) => { moveNormalDraft(projectId) } } : undefined}
+        draftProject={draft ? { projectId: draft.projectId, onChange: (projectId) => { moveNormalDraft(projectId) }, locked: Boolean(draft.sessionId) } : undefined}
         isStreaming={busy}
         engineReady={data.ready}
         onSend={commands.send}

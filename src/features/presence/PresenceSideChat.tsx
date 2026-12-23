@@ -8,9 +8,12 @@ import type { AttachmentRef } from '../../types'
 import { dispatchAction } from '../../services/actions'
 import { usePresenceStore } from '../../stores/presence'
 import { useSessionDockStore } from '../../stores/sessionDock'
+import { useUIStore } from '../../stores/ui'
+import { engineOfSession } from '../../platform/environments'
 import { usePaneSession } from '../board/usePaneSession'
 import { ReadTrackingContext } from '../board/useResultVisibility'
 import { useEngineCommands, useEngineData } from '../engine/EngineContext'
+import { shownAlias } from '../engine/environmentCatalog'
 import { runUiCommand } from '../engine/slashUi'
 import type { SendOptions } from '../engine/useEngineSession'
 import { art } from '../rinari/art'
@@ -69,7 +72,7 @@ function PresenceSideConversation({ presenceId, hostSessionId }: { presenceId: s
             messages={session.messages}
             sessionId={presenceId}
             isStreaming={session.busy}
-            engineReady={data.ready}
+            engineReady={session.connected}
             onSend={send}
             onUiCommand={(name, text) => runUiCommand(name, text, {
               sessionId: presenceId,
@@ -85,14 +88,14 @@ function PresenceSideConversation({ presenceId, hostSessionId }: { presenceId: s
             onStop={session.stop}
             onSteer={steering ? (text, files, now) => commands.steerTo(presenceId, text, files, now, context) : undefined}
             onQueue={steering ? (text, files) => commands.queueTo(presenceId, text, files) : undefined}
-            onOpenProviders={() => dispatchAction('settings')}
-            models={data.models}
-            providers={data.providers}
-            activeAlias={session.activeModel?.alias ?? null}
+            onOpenProviders={() => useUIStore.getState().goSettings('providers', engineOfSession(presenceId))}
+            models={session.catalog.models}
+            providers={session.catalog.providers}
+            activeAlias={shownAlias(session.activeModel, session.catalog)}
             activeModel={session.activeModel}
             onUseModel={session.useModel}
-            onDiscoverModels={() => void commands.discoverCatalog()}
-            onRefreshModels={commands.refreshModels}
+            onDiscoverModels={session.catalog.discover}
+            onRefreshModels={session.catalog.refresh}
             sessionMode={session.record?.mode ?? null}
             onModeChange={session.setMode}
             reasoningEffort={session.reasoningEffort}

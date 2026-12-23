@@ -1447,6 +1447,14 @@ export type SteerResult =
   | { session_id: string; delivery: 'steer'; turn_id: string; steer_id: string; interrupted?: string[] }
   | { session_id: string; delivery: 'queued'; position: number }
 
+/** Something new in the profile it was asked for or, in an environment that does not have it, in the one active there. */
+function inProfileThere<T>(profile: string | null, create: (profile: string | null) => Promise<T>): Promise<T> {
+  return create(profile).catch((error: unknown) => {
+    if (profile && isCommandError(error) && error.code === 'INVALID_PARAMS' && error.message.includes('rinari_profile_id')) return create(null)
+    throw error
+  })
+}
+
 export const engineApi = {
   // Ciclo de vida del proceso: es del host, no un método del Engine. Pasarlo
   // por `command()` fallaba al traducir, porque no hay método que traducir.
@@ -1514,12 +1522,7 @@ export const engineApi = {
       },
       { engine: target },
     )
-    const wanted = options?.project_id ? null : options?.rinari_profile_id ?? null
-    const result = await create(wanted).catch((error: unknown) => {
-      // Un entorno que no tiene ese perfil: el suyo activo, como antes.
-      if (wanted && isCommandError(error) && error.code === 'INVALID_PARAMS' && error.message.includes('rinari_profile_id')) return create(null)
-      throw error
-    })
+    const result = await inProfileThere(options?.project_id ? null : options?.rinari_profile_id ?? null, create)
     if (!result?.session) return result
     return { ...result, session: inEnvironment([result.session], target)[0] as SessionSummary }
   },
@@ -1582,17 +1585,17 @@ export const engineApi = {
   getSessionPermission: (reference: string) =>
     platform().command<{ session: SessionSummary }>("session_permission_get", { reference }),
   /** Checks folders for a project without changing anything. */
-  projectFoldersValidate: (paths: string[], projectId?: string) =>
-    platform().command<{ folders: ProjectFolderCheck[] }>('project_folders_validate', { paths, project_id: projectId ?? null }),
+  projectFoldersValidate: (paths: string[], projectId?: string, engine?: string) =>
+    platform().command<{ folders: ProjectFolderCheck[] }>('project_folders_validate', { paths, project_id: projectId ?? null }, engine ? { engine } : undefined),
   /** A project with name, description and working folders (first = primary), each with its trust. */
-  projectCreate: (input: { name: string; description?: string; folders: { path: string; trust: boolean }[]; rinariProfileId?: string | null; open?: boolean }) =>
-    platform().command<{ project: ProjectSummary; session: SessionSummary | null; trust: { path: string; state: string }[] }>('project_create', {
+  projectCreate: (input: { name: string; description?: string; folders: { path: string; trust: boolean }[]; rinariProfileId?: string | null; open?: boolean; engine?: string }) =>
+    inProfileThere(input.rinariProfileId ?? null, (profile) => platform().command<{ project: ProjectSummary; session: SessionSummary | null; trust: { path: string; state: string }[] }>('project_create', {
       name: input.name,
       description: input.description ?? null,
       folders: input.folders,
-      rinari_profile_id: input.rinariProfileId ?? null,
+      rinari_profile_id: profile,
       open: input.open ?? true,
-    }),
+    }, input.engine ? { engine: input.engine } : undefined)),
   projectFolderAdd: (projectId: string, path: string, trust = false) =>
     platform().command<{ project: ProjectSummary }>('project_folder_add', { project_id: projectId, path, trust }),
   projectFolderRemove: (projectId: string, path: string) =>
@@ -2383,7 +2386,8 @@ export const engineApi = {
     platform().command<AboutMe>('memory_about_set', { name: about.name ?? '', uses: about.uses, preferences: about.preferences ?? '' }),
   /** «Limpiar» un apartado de Almacenamiento (#91): nada se borra solo. */
   storageClean: (section: string) => platform().command<{ section: string; freed: number; removed: number; kept: number; usage: StorageUsage }>('storage_clean', { section }),
-  contextSettingsGet: () => platform().command<import('../types/protocol.generated').ContextSettings>('context_settings_get'),
+  contextSettingsGet: (engine?: string) =>
+    platform().command<import('../types/protocol.generated').ContextSettings>('context_settings_get', undefined, engine ? { engine } : undefined),
   // snake_case: el contrato lee `session_id`; con `sessionId` el Engine recibía
   // la petición sin sesión y la compactación manual fallaba.
   /** Compacts now; with `continueWith`, the same turn then sends that message. */
@@ -2395,7 +2399,8 @@ export const engineApi = {
   /** Every saved model's capacity in one call; `refresh` drops the discovery cache first. */
   contextModels: (refresh = false) =>
     platform().command<{ models: import('../features/context/contextStatus').ModelContext[] }>('context_models', { refresh }),
-  contextSettingsSet: (settings: import('../types/protocol.generated').ContextSettings) => platform().command<import('../types/protocol.generated').ContextSettings>('context_settings_set', { settings }),
+  contextSettingsSet: (settings: import('../types/protocol.generated').ContextSettings, engine?: string) =>
+    platform().command<import('../types/protocol.generated').ContextSettings>('context_settings_set', { settings }, engine ? { engine } : undefined),
   visionSettingsSet: (settings: import('../types/protocol.generated').VisionSettings) => platform().command<import('../types/protocol.generated').VisionSettings>('vision_settings_set', { settings }),
   /** Ajustes → Creación de imágenes (plan 0.4.0 #28). `api_key` solo viaja de ida. */
   imagesSettingsGet: () => platform().command<import('../types/protocol.generated').ImageCreationSettings>('images_settings_get'),
@@ -2407,7 +2412,9 @@ export const engineApi = {
   /** El sitio pide una verificación humana: la sesión sigue en un Chrome/Edge de verdad (plan 0.4.0 #45). */
   browserExternalOpen: (session_id: string, url: string) => platform().command<{ session_id: string; state: string }>('browser_external_open', { session_id, url }),
   visionModelReset: (modelId: string) => platform().command<import('../types/protocol.generated').VisionSettings>('vision_model_reset', { model_id: modelId }),
-  sessionImageSupport: (session_id: string | null, model_id?: string) => platform().command<import('../types/protocol.generated').VisualRouteStatus>('session_image_support', { session_id, model_id }),
+  /** `engine`: where a conversation that does not exist yet will be; without it, the one in use. */
+  sessionImageSupport: (session_id: string | null, model_id?: string, engine?: string) =>
+    platform().command<import('../types/protocol.generated').VisualRouteStatus>('session_image_support', { session_id, model_id }, engine ? { engine } : undefined),
   attachmentPrepareStart: (session_id: string, attachments: AttachmentInput[]) =>
     platform().command<Record<string, unknown>>('attachment_prepare_start', { session_id, attachments }),
   attachmentPrepareGet: (job_id: string) =>
@@ -2575,8 +2582,8 @@ export const engineApi = {
       attachments: [],
       origin,
     }),
-  commandList: (sessionId?: string) =>
-    platform().command<{ commands: SlashCommand[] }>('command_list', { session_id: sessionId ?? null }),
+  commandList: (sessionId?: string, engine?: string) =>
+    platform().command<{ commands: SlashCommand[] }>('command_list', { session_id: sessionId ?? null }, engine ? { engine } : undefined),
   /** Con `turnId`, solo ese turno: si ya terminó, el siguiente de la cola no se toca (`NO_ACTIVE_TURN`). */
   cancelTurn: (sessionId: string, turnId?: string) =>
     platform().command<{ status: string; turn_id: string; session_id: string }>("turn_cancel", {
@@ -2814,8 +2821,8 @@ export const engineApi = {
       added?: Record<string, string[]>;
     }>('model_discovery_start', { provider: provider ?? null }, engine ? { engine } : undefined),
   /** `addNew` also saves the models a provider started offering (desktop refresh). */
-  modelRefresh: (provider?: string, addNew = false) =>
-    platform().command<ModelRefreshResult>("model_refresh", { provider: provider ?? null, add_new: addNew }),
+  modelRefresh: (provider?: string, addNew = false, engine?: string) =>
+    platform().command<ModelRefreshResult>("model_refresh", { provider: provider ?? null, add_new: addNew }, engine ? { engine } : undefined),
   modelTest: (reference: string, provider?: string) =>
     platform().command<{ ok: boolean; detail: string; model: ModelSummary }>("model_test", {
       reference,

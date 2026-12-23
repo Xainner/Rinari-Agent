@@ -105,15 +105,25 @@ describe('/autocompact', () => {
       .mockResolvedValueOnce({ model_id: 'opus', model_alias: 'claude-opus-5-5', compact_at_tokens: 500000, compact_at_percent: 80, compact_at_source: 'model' })
     expect(await runUiCommand('autocompact', '500k', deps())).toBe(true)
     expect(contextStatus).toHaveBeenCalledWith({ session_id: 's1' })
-    expect(contextSettingsSet).toHaveBeenCalledWith({ ...settings, model_compact_at: { other: 300000, opus: 500000 } })
+    expect(contextSettingsSet).toHaveBeenCalledWith({ ...settings, model_compact_at: { other: 300000, opus: 500000 } }, undefined)
     expect(String(toast.mock.calls.at(-1)?.[0])).toContain('claude-opus-5-5 compacta al llegar a 500k tokens')
+  })
+
+  it('the limits it changes are the ones of where the conversation lives', async () => {
+    contextStatus.mockResolvedValue({ model_id: 'opus', model_alias: 'opus', compact_at_tokens: 500000, compact_at_percent: 80, compact_at_source: 'model' })
+    contextSettingsGet.mockClear()
+    rememberSessionEngine('s1', 'srv_1')
+    expect(await runUiCommand('autocompact', '500k', deps())).toBe(true)
+    resetEnvironmentsForTests()
+    expect(contextSettingsGet).toHaveBeenCalledWith('srv_1')
+    expect(contextSettingsSet).toHaveBeenCalledWith(expect.objectContaining({ model_compact_at: { other: 300000, opus: 500000 } }), 'srv_1')
   })
 
   it('off removes it, and an unreadable amount changes nothing and keeps the text', async () => {
     contextSettingsGet.mockResolvedValue({ ...settings, model_compact_at: { opus: 500000 } })
     contextStatus.mockResolvedValue({ model_id: 'opus', model_alias: 'opus', compact_at_tokens: 800000, compact_at_percent: 80, compact_at_source: 'percent' })
     await runUiCommand('autocompact', 'off', deps())
-    expect(contextSettingsSet).toHaveBeenCalledWith({ ...settings, model_compact_at: {} })
+    expect(contextSettingsSet).toHaveBeenCalledWith({ ...settings, model_compact_at: {} }, undefined)
     contextSettingsSet.mockClear()
     expect(await runUiCommand('autocompact', 'mucho', deps())).toBe(false)
     expect(contextSettingsSet).not.toHaveBeenCalled()

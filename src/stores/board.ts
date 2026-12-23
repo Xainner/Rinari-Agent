@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { engineOfSession } from '../platform/environments'
 import type { ModelSummary } from '../services/engine'
 import {
   followProjectPermission,
@@ -8,6 +9,7 @@ import {
   type DraftPermission,
 } from './conversationDraft'
 import { useComposerStore } from './composer'
+import { useEnvironments } from './environments'
 import {
   DOCK_MAX_WIDTH,
   DOCK_MIN_WIDTH,
@@ -61,7 +63,10 @@ export interface BoardPane {
    * was kept has none: nobody knows yet, and it is shown.
    */
   profileId?: string
-  /** The environment its conversation lives in, once known: only there does «not found» mean gone. */
+  /**
+   * The environment its conversation lives in, once known: only there does «not
+   * found» mean gone. For a draft, the one it will be created in.
+   */
   engine?: string
 }
 
@@ -182,6 +187,8 @@ interface BoardState extends PersistedBoard {
    */
   addDraftPane: (projectId: string | null, options?: { focus?: boolean; afterPaneId?: string }) => BoardPane
   updatePaneDraft: (paneId: string, patch: Partial<PaneDraft>) => void
+  /** Where the conversation of a draft pane will be created, until it is. The model it had picked is of the other place. */
+  setDraftEngine: (paneId: string, engine: string) => void
   /** El borrador ya tiene sesión con su primer mensaje: el panel pasa a ella. */
   materializePane: (paneId: string, sessionId: string) => void
   removePane: (paneId: string) => void
@@ -303,11 +310,13 @@ function normalizePane(raw: unknown, seen: Set<string>): BoardPane | null {
   if (!raw || typeof raw !== 'object') return null
   const item = raw as Partial<BoardPane>
   const profileId = text(item.profileId)
+  const engine = text(item.engine)
   const layout = {
     paneId: text(item.paneId) ?? newId('pane'),
     width: clamp(item.width, PANE_MIN_WIDTH, PANE_MAX_WIDTH, PANE_DEFAULT_WIDTH),
     collapsed: bool(item.collapsed, false),
     ...(profileId ? { profileId } : {}),
+    ...(engine ? { engine } : {}),
   }
   if (item.sessionId === '' && item.draft) {
     const draft = normalizeDraft(item.draft)
@@ -316,8 +325,7 @@ function normalizePane(raw: unknown, seen: Set<string>): BoardPane | null {
   const sessionId = text(item.sessionId)
   if (!sessionId || seen.has(sessionId)) return null
   seen.add(sessionId)
-  const engine = text(item.engine)
-  return { ...layout, sessionId, ...(engine ? { engine } : {}) }
+  return { ...layout, sessionId }
 }
 
 /**
@@ -610,6 +618,8 @@ export const useBoardStore = create<BoardState>((set, get) => {
     }
     const pane: BoardPane = {
       ...newPane(),
+      // Where its project is or, a general one, where the last one was started.
+      engine: engineOfSession(projectId) ?? useEnvironments.getState().defaultEngine,
       // Con la de su proyecto, como en Normal: un proyecto de solo lectura no
       // abre un panel que escribe.
       draft: { projectId, mode: 'build', permissionProfile: projectPermissionDefault(projectId), permissionPicked: false },
@@ -622,6 +632,12 @@ export const useBoardStore = create<BoardState>((set, get) => {
     // A first message that fails after its pane was closed: what comes back later knows its conversation.
     return { panes: state.panes.map(patched), closedDrafts: state.closedDrafts.map(patched) }
   }),
+
+  setDraftEngine: (paneId, engine) => set((state) => ({
+    panes: state.panes.map((pane) => (pane.paneId === paneId && isDraftPane(pane) && !pane.draft.sessionId && pane.engine !== engine
+      ? { ...pane, engine, draft: { ...pane.draft, model: null } }
+      : pane)),
+  })),
 
   materializePane: (paneId, sessionId) => {
     const state = get()

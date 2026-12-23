@@ -8,7 +8,8 @@ import { environmentOf, useEnvironments } from '../../stores/environments'
  * questions, the messages that wait. One load per conversation, shared by
  * whoever looks at it, from the first one until the last one leaves. It is asked
  * again when an event touches it, and when its environment is back: what
- * changed meanwhile had nobody to tell it to.
+ * changed meanwhile had nobody to tell it to. With `home` and `about` it is
+ * something of anything else that has an id, like an environment itself.
  */
 export interface SessionResource<T> {
   subscribe: (sessionId: string, listener: () => void) => () => void
@@ -26,14 +27,19 @@ interface Entry<T> {
   asked: number
 }
 
-const homeOf = (sessionId: string) => engineOfSession(sessionId) ?? LOCAL_ENGINE
+const homeOfSession = (sessionId: string) => engineOfSession(sessionId) ?? LOCAL_ENGINE
+const sessionOf = (event: EngineEventMsg): unknown => event.payload.session_id
 const isReady = (engine: string) => environmentOf(engine)?.state === 'ready'
 
-export function sessionResource<T>({ ask, touchedBy, onFailure }: {
+export function sessionResource<T>({ ask, touchedBy, onFailure, home: homeOf = homeOfSession, about = sessionOf }: {
   ask: (sessionId: string) => Promise<T>
   /** Whether an event of that conversation can have changed it. */
   touchedBy: (event: EngineEventMsg) => boolean
   onFailure?: (error: unknown) => void
+  /** The environment that keeps it. */
+  home?: (id: string) => string
+  /** The id of what an event is about. */
+  about?: (event: EngineEventMsg) => unknown
 }): SessionResource<T> {
   const entries = new Map<string, Entry<T>>()
   let stop: (() => void) | null = null
@@ -59,7 +65,7 @@ export function sessionResource<T>({ ask, touchedBy, onFailure }: {
     let stopped = false
     let unlisten: (() => void) | undefined
     void onEngineEvent((event) => {
-      const sessionId = event.payload.session_id
+      const sessionId = about(event)
       if (!stopped && typeof sessionId === 'string' && entries.has(sessionId) && touchedBy(event)) refresh(sessionId)
     }).then((off) => {
       if (stopped) off()

@@ -21,6 +21,7 @@ import { panesOnFolderOf } from './sharedFolder'
 import { useProjectExpansionStore } from '../../stores/projectExpansion'
 import { inProfile, useProfileStore } from '../profiles/profileStore'
 import { useCreateProjectStore } from '../projects/createProjectStore'
+import { useEnvironments } from '../../stores/environments'
 import { SearchClearButton } from '../../components/ui/SearchField'
 import { useFolderPicker } from '../remote/useFolderPicker'
 
@@ -49,7 +50,10 @@ type PendingProject = { project: ProjectSummary; sharedWith: string[] }
  */
 export default function AddPaneDialog({ open, onOpenChange, onAdded, onAddDraft }: AddPaneDialogProps) {
   const { t } = useI18n()
-  const { pickFolders, dialog: folderDialog } = useFolderPicker()
+  // Una carpeta es de donde nacería una conversación nueva, no de lo que haya
+  // abierto en Normal: desde aquí no se ve.
+  const engine = useEnvironments((state) => state.defaultEngine)
+  const { pickFolders, dialog: folderDialog } = useFolderPicker(engine)
   const commands = useEngineCommands()
   const data = useEngineData()
   const panes = useBoardStore((state) => state.panes)
@@ -117,7 +121,7 @@ export default function AddPaneDialog({ open, onOpenChange, onAdded, onAddDraft 
     // Una carpeta de un proyecto ya visible abre ese proyecto, como elegirlo en la
     // lista. Lo decide el Engine: compara rutas canónicas (nombres cortos de
     // Windows, enlaces, mayúsculas), cosa que el renderer no puede hacer.
-    const owner = await engineApi.projectFoldersValidate([picked])
+    const owner = await engineApi.projectFoldersValidate([picked], undefined, engine)
       .then((result) => result.folders[0]?.error)
       .catch(() => null)
     const existing = owner?.code === 'IN_PROJECT'
@@ -134,6 +138,7 @@ export default function AddPaneDialog({ open, onOpenChange, onAdded, onAddDraft 
     setQuery('')
     useCreateProjectStore.getState().openWith([picked], {
       openSession: false,
+      engine,
       onCreated: (project) => {
         void commands.refreshProjects()
         onAddDraft(project.id)

@@ -1,13 +1,12 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { toast } from 'sonner'
 import { useI18n } from '../../i18n'
-import { engineOfSession } from '../../platform/environments'
 import type { SessionSummary } from '../../services/engine'
 import { workRoot } from '../projects/workRoot'
 import { ResizeHandle } from '../../components/ui/resize-handle'
 import { useDragResize } from '../../hooks/useDragResize'
 import { useEngineCommands, useEngineData } from '../engine/EngineContext'
-import { focusedPane, useProfilePanes } from './profilePanes'
+import { focusedPane, paneEngine, useProfilePanes } from './profilePanes'
 import { resolutionForState, resolveSession } from './resolveSession'
 import { useUIStore } from '../../stores/ui'
 import {
@@ -318,7 +317,7 @@ export default function BoardView({ actionsRef }: { actionsRef?: MutableRefObjec
                       onFocus={focusPane}
                       onOpenSingle={openSingle}
                       onRemove={removePane}
-                      onOpenProviders={() => goSettings('providers', engineOfSession(pane.sessionId || pane.draft?.projectId))}
+                      onOpenProviders={() => goSettings('providers', paneEngine(pane))}
                       collapsedVariant={collapsedVariant}
                     />
                     {!pane.collapsed && !fitToView && <PaneResizer pane={pane} />}

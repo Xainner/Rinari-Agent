@@ -6,6 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { I18nProvider, translate } from '../../i18n'
 import { usePresenceStore } from '../../stores/presence'
 import { useSessionDockStore } from '../../stores/sessionDock'
+import { useEnvironments } from '../../stores/environments'
+import { useUIStore } from '../../stores/ui'
+import { rememberSessionEngine, resetEnvironmentsForTests } from '../../platform/environments'
 import { attentionText, itemText } from './autonomy'
 
 const commands = {
@@ -27,9 +30,12 @@ vi.mock('../engine/EngineContext', () => ({
   useRuntimeStore: () => ({ getState: () => ({ busySessions: busy }) }),
 }))
 const paneSend = vi.fn(async () => true)
+/** What the place where she works has: not what the chat next to her has. */
+const catalog = { models: [{ id: 'mdl_1', alias: 'qwen' }], providers: [{ alias: 'ollama' }], known: true, discover: vi.fn(), refresh: vi.fn() }
+let connected = true
 vi.mock('../board/usePaneSession', () => ({
   usePaneSession: (sessionId: string) => ({
-    sessionId, record: null, messages: [], timelines: {}, busy: false, activeModel: null,
+    sessionId, record: null, messages: [], timelines: {}, busy: false, connected, activeModel: null, catalog,
     send: paneSend, stop: vi.fn(), setMode: vi.fn(), setPermission: vi.fn(), useModel: vi.fn(),
     searchFiles: vi.fn(), prepareAttachments: vi.fn(), cancelAttachmentPreparation: vi.fn(), implementPlan: vi.fn(),
     resolveApproval: vi.fn(), reasoningEffort: 'off', setReasoningEffort: vi.fn(),
@@ -54,6 +60,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   busy.clear()
   chatProps = null
+  connected = true
+  resetEnvironmentsForTests()
   capabilities = { turn_context_v1: true, turn_steering_v1: true }
   usePresenceStore.setState({ enabled: true, sessionId: 'p' })
   useSessionDockStore.setState({ layouts: {} })
@@ -79,6 +87,18 @@ describe('Rinari in the side panel (plan 0.4.6 §11.1)', () => {
     const onSend = chatProps?.onSend as (text: string) => Promise<boolean>
     await act(async () => { await onSend('hola') })
     expect(paneSend).toHaveBeenCalledWith('hola', [], {})
+  })
+
+  it('works with what there is where her conversation lives, and its settings are the ones opened', () => {
+    rememberSessionEngine('p', 'srv_1')
+    connected = false
+    render(<I18nProvider lang="es"><PresenceSideChat hostSessionId="ses_chat" /></I18nProvider>)
+    expect(chatProps).toMatchObject({ models: catalog.models, providers: catalog.providers, engineReady: false })
+    ;(chatProps?.onRefreshModels as () => void)()
+    expect(catalog.refresh).toHaveBeenCalled()
+    act(() => (chatProps?.onOpenProviders as () => void)())
+    expect(useUIStore.getState()).toMatchObject({ view: 'settings', settingsSection: 'providers' })
+    expect(useEnvironments.getState().settingsEngine).toBe('srv_1')
   })
 
   it('says how to turn Presencia on when it is off', () => {

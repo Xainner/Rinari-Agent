@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { installMockPlatform } from '../../test/mockPlatform'
-const { invoke, openFiles: openFolderDialog } = installMockPlatform()
+const { bridge, invoke, openFiles: openFolderDialog } = installMockPlatform()
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 
+import { resetEnvironmentsForTests, setContextEngine } from '../../platform/environments'
 import { useBoardStore, defaultBoard } from '../../stores/board'
 import { useProjectExpansionStore } from '../../stores/projectExpansion'
 import { useCreateProjectStore } from '../projects/createProjectStore'
@@ -84,6 +85,19 @@ it('a new folder opens the «Nuevo proyecto» window; creating there adds a draf
   expect(onAddDraft).toHaveBeenCalledWith('proj_new')
   expect(engine.createSession).not.toHaveBeenCalled()
   expect(engine.openProject).not.toHaveBeenCalled()
+})
+
+it('a folder is of where a new conversation goes, not of where the one open in Normal is', async () => {
+  // Normal has one of a server open: from here nobody sees it.
+  setContextEngine('srv_1')
+  vi.mocked(openFolderDialog).mockResolvedValue(['/repo/new'])
+  const command = vi.spyOn(bridge, 'command')
+  render(<BoardHarness engine={engineFixture({ projects, sessions })}><AddPaneDialog open onOpenChange={vi.fn()} onAdded={vi.fn()} onAddDraft={vi.fn()} /></BoardHarness>)
+  await userEvent.click(screen.getByRole('button', { name: /Abrir carpeta/ }))
+  await vi.waitFor(() => expect(useCreateProjectStore.getState()).toMatchObject({ open: true, paths: ['/repo/new'], options: { engine: 'local' } }))
+  expect(command.mock.calls.find(([name]) => name === 'project_folders_validate')?.[2]).toEqual({ engine: 'local' })
+  command.mockRestore()
+  resetEnvironmentsForTests()
 })
 
 it('a folder the Engine says belongs to a visible project adds that project without the window', async () => {

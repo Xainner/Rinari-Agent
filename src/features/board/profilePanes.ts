@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { engineOfSession, rememberSessionEngine } from '../../platform/environments'
 import { setBoardScope, useBoardStore, type BoardPane } from '../../stores/board'
 import { attentionCounts, useBoardStatusStore, type BoardAttentionCounts } from '../../stores/boardStatus'
+import { environmentOf, useEnvironments } from '../../stores/environments'
 import { useProfileStore } from '../profiles/profileStore'
 import { useOptionalEngineData } from '../engine/EngineContext'
 
@@ -25,6 +26,21 @@ export function paneProfile(pane: BoardPane, data: PaneOwners | null = owners): 
     ? data?.sessionsById[pane.sessionId]
     : data?.projects.find((item) => item.id === pane.draft?.projectId)
   return owner?.rinari_profile_id ?? pane.profileId ?? null
+}
+
+/** Where a pane's conversation lives, or its project: what the lists say now, or what was kept. */
+function home({ sessionId, draft, engine }: BoardPane): string | null {
+  return engineOfSession(sessionId) ?? engineOfSession(draft?.sessionId) ?? engineOfSession(draft?.projectId) ?? engine ?? null
+}
+
+/**
+ * The environment a pane works in: its models, its settings and, for a draft,
+ * where its conversation will be created. `null` while nobody knows. A draft
+ * whose server is not paired any more starts where a new one would.
+ */
+export function paneEngine(pane: BoardPane): string | null {
+  const engine = home(pane)
+  return pane.draft && !(engine && environmentOf(engine)) ? useEnvironments.getState().defaultEngine : engine
 }
 
 /** Whether a pane is on screen. One without a known owner is, so nothing vanishes by mistake. */
@@ -54,7 +70,7 @@ function follow(): void {
     let changed = false
     const panes = state.panes.map((pane) => {
       const profileId = paneProfile(pane) ?? undefined
-      const engine = engineOfSession(pane.sessionId) ?? pane.engine
+      const engine = home(pane) ?? undefined
       // Without this, what is asked about it would go to this computer's Rinari,
       // which answers that it does not exist.
       if (engine && engine === pane.engine && engineOfSession(pane.sessionId) === null) rememberSessionEngine(pane.sessionId, engine)

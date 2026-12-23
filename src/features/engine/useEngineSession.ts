@@ -442,6 +442,7 @@ export function useEngineSession() {
         activate: false,
         mode: current.mode,
         permissionProfile: current.permissionProfile,
+        engine: current.engine,
       })
       if (!created) return null
       const ui = useSessionUiStore.getState()
@@ -509,9 +510,6 @@ export function useEngineSession() {
   }, [runtime, sendTo, sessions.setModeFor])
 
   // -- lectura por sesión -------------------------------------------------------
-
-  const activeModelFor = useCallback((sessionId: string): ModelSummary | null =>
-    selectSessionModel(catalog.models, sessions.sessionsById[sessionId]), [catalog.models, sessions.sessionsById])
 
   const isBusy = useCallback((sessionId: string): boolean =>
     sessionId !== '' && runtime.store.getState().busySessions.has(sessionId), [runtime])
@@ -588,7 +586,6 @@ export function useEngineSession() {
     sessionsError: sessions.sessionsError,
     catalogError: catalog.catalogError,
     activeModel,
-    activeModelFor,
     isBusy,
     refreshCatalog: catalog.refreshCatalog,
     discoverCatalog: catalog.discoverCatalog,

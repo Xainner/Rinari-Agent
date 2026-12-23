@@ -15,7 +15,7 @@ import TurnTimelineView from '../features/activity/TurnTimelineView'
 import { ActivityLayoutContext, type ActivityLayout } from '../features/activity/activityLayout'
 import { useI18n } from '../i18n'
 import { useUIStore } from '../stores/ui'
-import Composer from './composer/Composer'
+import Composer, { type DraftDestination } from './composer/Composer'
 import { ChatFileDropZone } from './composer/ChatFileDropZone'
 import HomeWelcome, { type HomePersona } from '../features/home/HomeWelcome'
 import type { HomeContext } from '../features/home/suggestions'
@@ -136,7 +136,7 @@ interface ChatViewProps {
   /** Clave del borrador del composer cuando aún no hay sesión (conversación nueva). */
   composerDraftKey?: string
   /** Proyecto elegible de la conversación nueva (#42); solo sin sesión. */
-  draftProject?: { projectId: string | null; onChange: (projectId: string | null) => void }
+  draftProject?: DraftDestination
 }
 
 function ChatView({
@@ -211,10 +211,13 @@ function ChatView({
   const onSearchFiles = useStableCallback(onSearchFilesProp)
   const onReviewChanges = useStableCallback(onReviewChangesProp)
   const draftProjectChange = useStableCallback(draftProjectProp?.onChange)
-  const draftProjectId = draftProjectProp?.projectId
+  const draftEngineChange = useStableCallback(draftProjectProp?.onEngineChange)
+  const { projectId: draftProjectId, engine: draftEngine, locked: draftLocked } = draftProjectProp ?? {}
   const draftProject = useMemo(
-    () => (draftProjectChange ? { projectId: draftProjectId ?? null, onChange: draftProjectChange } : undefined),
-    [draftProjectId, draftProjectChange],
+    () => (draftProjectChange
+      ? { projectId: draftProjectId ?? null, onChange: draftProjectChange, engine: draftEngine, onEngineChange: draftEngineChange, locked: draftLocked }
+      : undefined),
+    [draftProjectId, draftProjectChange, draftEngine, draftEngineChange, draftLocked],
   )
   const autoFollow = useUIStore((s) => s.autoFollow)
   const scrollRef = useRef<HTMLDivElement>(null)

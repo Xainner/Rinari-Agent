@@ -62,15 +62,17 @@ it('a failed first send keeps the draft pane and remembers the created session f
 
 it('a pane whose model could not be set drops it and shows the model its conversation has', async () => {
   const picked = { id: 'm-local', alias: 'Local', provider: 'ollama', provider_model_id: 'qwen', active: false } as never
-  const conversation = { id: 'm-global', alias: 'Global', provider: 'anthropic', provider_model_id: 'g', active: true } as never
+  const conversation = { id: 'm-global', alias: 'Global', provider: 'anthropic', provider_model_id: 'g', active: false } as never
+  const theDefault = { id: 'm-new', alias: 'Nuevo', provider: 'anthropic', provider_model_id: 'n', active: true } as never
   const engine = engineFixture({
     sessions: [],
+    sessionsById: { ses_new: sessionFixture('ses_new', 'Nueva', null, { model_id: 'm-global' }) },
+    models: [picked, conversation, theDefault],
     materializeDraft: vi.fn(async (_draft, options) => {
       options.onModelNotSet?.()
       return 'ses_new'
     }),
     sendTo: vi.fn(async () => false),
-    activeModelFor: vi.fn((sessionId: string) => (sessionId === 'ses_new' ? conversation : null)),
   })
   const pane = useBoardStore.getState().addDraftPane(null)
   useBoardStore.getState().updatePaneDraft(pane.paneId, { model: picked })

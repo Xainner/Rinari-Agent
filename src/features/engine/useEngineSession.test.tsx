@@ -415,6 +415,15 @@ describe('new conversations are drafts until their first message', () => {
     expect(commandsNamed('turn_start')[0][1]).toMatchObject({ session_id: 'ses_new', message: 'hola' })
   })
 
+  it('a Boards draft is created in the environment of its pane, not in the one in use', async () => {
+    const hook = await mount([session('s1')])
+    const command = vi.spyOn(bridge, 'command')
+    const draft: ConversationDraft = { key: 'draft:pane:p1', projectId: null, mode: 'build', permissionProfile: 'workspace' }
+    await act(async () => { await hook.result.current.materializeDraft({ ...draft, engine: 'srv_1' }, { activate: false }) })
+    expect(command.mock.calls.find(([name]) => name === 'session_create')?.[2]).toEqual({ engine: 'srv_1' })
+    command.mockRestore()
+  })
+
   it('a Normal draft whose new default model could not be set creates nothing and sends nothing', async () => {
     const hook = await mount([session('s1')])
     act(() => hook.result.current.openDraft('proj_a'))

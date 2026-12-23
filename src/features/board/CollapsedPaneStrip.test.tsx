@@ -30,6 +30,7 @@ function session(patch: Partial<PaneSession> = {}): PaneSession {
     project: { name: 'pagos' },
     projectRoot: '/repo/pagos',
     activeModel: { alias: 'main', provider: 'local' },
+    catalog: { models: [], providers: [], known: true },
     gitStatus: { status: { branch: 'stripe-v3' } },
     timelines: { t1: finished, t2: running },
     approvals: [],
@@ -45,7 +46,7 @@ function session(patch: Partial<PaneSession> = {}): PaneSession {
 function mount(value: PaneSession, variant: 'column' | 'strip' = 'column', onExpand = vi.fn()) {
   render(
     <I18nProvider lang="es">
-      <CollapsedPaneStrip paneId="pane_0" session={value} focused={false} providers={[]} variant={variant} onExpand={onExpand} onOpenSingle={vi.fn()} onRemove={vi.fn()} />
+      <CollapsedPaneStrip paneId="pane_0" session={value} focused={false} variant={variant} onExpand={onExpand} onOpenSingle={vi.fn()} onRemove={vi.fn()} />
     </I18nProvider>,
   )
   return onExpand
@@ -136,7 +137,7 @@ describe('collapsed pane as a column (plan-boards B.2)', () => {
     const resolve = vi.fn()
     const view = (approvals: typeof state.approvals) => (
       <I18nProvider lang="es">
-        <CollapsedPaneStrip paneId="pane_0" session={{ ...asking(state, resolve), approvals }} focused={false} providers={[]} variant="column" onExpand={vi.fn()} onOpenSingle={vi.fn()} onRemove={vi.fn()} />
+        <CollapsedPaneStrip paneId="pane_0" session={{ ...asking(state, resolve), approvals }} focused={false} variant="column" onExpand={vi.fn()} onOpenSingle={vi.fn()} onRemove={vi.fn()} />
       </I18nProvider>
     )
     const { rerender } = render(view([first, second]))

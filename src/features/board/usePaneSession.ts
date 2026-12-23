@@ -26,6 +26,7 @@ import { useI18n } from '../../i18n'
 import { engineOfSession } from '../../platform/environments'
 import { useEnvironments } from '../../stores/environments'
 import { offlineNote, sessionConnection } from '../engine/findSession'
+import { useEnvironmentCatalog, type EnvironmentCatalog } from '../engine/environmentCatalog'
 import { useSessionQueue } from '../engine/sessionQueue'
 import { prepareAgain, usePanePreparation, wantPrepared, type PaneAvailability } from './panePreparation'
 
@@ -44,6 +45,8 @@ export interface PaneSession {
   approvals: PendingApproval[]
   /** Modelo fijado en la sesión; `null` si no existe en el catálogo. */
   activeModel: ModelSummary | null
+  /** The models and accounts of where it lives. */
+  catalog: EnvironmentCatalog
   gitStatus: ProjectStatus | null
   gitError: string | null
   availability: PaneAvailability
@@ -126,7 +129,8 @@ export function usePaneSession(sessionId: string): PaneSession {
   }, [data.projects, record])
   const gitStatus = gitRoot ? (data.projectStatusByRoot[gitRoot] ?? null) : null
   const gitError = gitRoot ? (data.projectStatusErrorByRoot[gitRoot] ?? null) : null
-  const activeModel = useMemo(() => selectSessionModel(data.models, record), [data.models, record])
+  const catalog = useEnvironmentCatalog(engineOfSession(sessionId))
+  const activeModel = useMemo(() => selectSessionModel(catalog.models, record), [catalog.models, record])
 
   const send = useCallback(
     (text: string, attachments: AttachmentRef[] = [], options?: SendOptions) =>
@@ -193,6 +197,7 @@ export function usePaneSession(sessionId: string): PaneSession {
     connected,
     approvals,
     activeModel,
+    catalog,
     gitStatus,
     gitError,
     availability,
@@ -215,7 +220,7 @@ export function usePaneSession(sessionId: string): PaneSession {
     retryPreparation,
   }), [
     sessionId, record, project, projectRoot, messages, timelines, busy, connected, approvals,
-    activeModel, gitStatus, gitError, availability, status, unread, markSeen, markAllSeen, reasoningEffort, setReasoningEffort,
+    activeModel, catalog, gitStatus, gitError, availability, status, unread, markSeen, markAllSeen, reasoningEffort, setReasoningEffort,
     send, stop, setMode, setPermission, useModel, searchFiles, prepareAttachments,
     cancelAttachmentPreparation, implementPlan, resolveApproval, retryPreparation,
   ])

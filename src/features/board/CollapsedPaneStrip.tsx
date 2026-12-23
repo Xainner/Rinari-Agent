@@ -9,7 +9,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../../components/ui/dropdown-menu'
-import type { ProviderSummary } from '../../services/engine'
 import { cn } from '../../lib/utils'
 import { interventionsOf, paneFace, paneStatusHint, paneStatusKey, paneTitle, unreadLabel, verdictOf } from './paneState'
 import type { PaneSession } from './usePaneSession'
@@ -33,7 +32,6 @@ export interface CollapsedPaneStripProps {
   paneId: string
   session: PaneSession
   focused: boolean
-  providers: ProviderSummary[]
   /** `column`: ~200 px con el estado en vivo; `strip`: la tira de 48 px cuando no cabe. */
   variant?: 'column' | 'strip'
   onExpand: () => void
@@ -81,9 +79,9 @@ function StepsRing({ done, total }: { done: number; total: number }) {
  * vistazo. No monta chat, composer ni workspace: el runtime sigue vivo aparte.
  * El área principal es un botón real de expandir; el menú es un botón hermano.
  */
-function CollapsedPaneStrip({ paneId, session, focused, providers, variant = 'strip', onExpand, onOpenSingle, onRemove, foldFrom, onFoldEnd }: CollapsedPaneStripProps) {
+function CollapsedPaneStrip({ paneId, session, focused, variant = 'strip', onExpand, onOpenSingle, onRemove, foldFrom, onFoldEnd }: CollapsedPaneStripProps) {
   const { t, lang } = useI18n()
-  const { record, project, projectRoot, activeModel, status, gitStatus } = session
+  const { record, project, projectRoot, activeModel, catalog, status, gitStatus } = session
   const title = paneTitle(record, t)
   const projectName = project?.name ?? projectRoot ?? null
   const statusLabel = t(paneStatusKey(status))
@@ -91,8 +89,9 @@ function CollapsedPaneStrip({ paneId, session, focused, providers, variant = 'st
   const interventions = interventionsOf(status)
   const asking = asksHere(session)
   const providerAlias = activeModel?.provider ?? null
-  const providerRecord = providers.find((provider) => provider.id === activeModel?.provider_id) ?? providers.find((provider) => provider.alias === providerAlias)
-  const modelLabel = activeModel ? `${activeModel.provider} › ${activeModel.alias}` : record?.model_id ?? t('board.pane.modelMissing')
+  const providerRecord = catalog.providers.find((provider) => provider.id === activeModel?.provider_id) ?? catalog.providers.find((provider) => provider.alias === providerAlias)
+  // Until its environment has said what it has, nothing is said of the model.
+  const modelLabel = activeModel ? `${activeModel.provider} › ${activeModel.alias}` : catalog.known ? t('board.pane.modelMissing') : null
   const summary = [title, projectName, modelLabel, statusLabel, statusHint === statusLabel ? null : statusHint].filter(Boolean).join(' · ')
   const working = status.kind === 'working' || status.kind === 'cancelling'
   const checklist = useChecklistStore((state) => state.bySession[session.sessionId]?.checklist ?? null)
@@ -225,7 +224,7 @@ function CollapsedPaneStrip({ paneId, session, focused, providers, variant = 'st
           {asking && <NeedsYouActions session={session} onAnswer={answer} />}
           <div className="pane-column-foot">
             <ProviderLogo productId={providerRecord?.product_id} alias={providerAlias} endpoint={providerRecord?.endpoint} size={12} />
-            <span className="truncate" title={modelLabel}>{activeModel?.alias ?? modelLabel}</span>
+            <span className="truncate" title={modelLabel ?? undefined}>{activeModel?.alias ?? modelLabel}</span>
             <span className="pane-column-foot-meta">
               {digest.tokens != null && <span title={t('usage.output')}>↓ {formatTokens(digest.tokens, lang)}</span>}
               {digest.elapsedMs != null && <span>{shortElapsed(digest.elapsedMs)}</span>}

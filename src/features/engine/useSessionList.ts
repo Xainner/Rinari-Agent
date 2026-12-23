@@ -77,6 +77,8 @@ export interface CreateSessionOptions {
   /** Modo y permisos elegidos en el borrador antes del primer envío. */
   mode?: string
   permissionProfile?: string
+  /** Dónde se crea; sin él, en el entorno en uso. */
+  engine?: string
 }
 
 export type HistoryPhase = 'unloaded' | 'loading' | 'loaded' | 'error'
@@ -630,6 +632,7 @@ export function useSessionList(options: {
         title: options.title ?? translate(useUIStore.getState().lang, 'sidebar.newChat'),
         mode: options.mode ?? 'build',
         permission_profile: options.permissionProfile,
+        engine: options.engine,
         rinari_profile_id: useProfileStore.getState().activeId,
       })
       rememberRows([result.session])

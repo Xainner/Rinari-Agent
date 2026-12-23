@@ -105,7 +105,6 @@ export function engineFixture(overrides: Partial<EngineSession> = {}): EngineSes
     sessionsError: null,
     catalogError: null,
     activeModel: null,
-    activeModelFor: vi.fn(() => null),
     isBusy: vi.fn(() => false),
     refreshCatalog: vi.fn(async () => {}),
     discoverCatalog: vi.fn(async () => {}),

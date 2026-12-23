@@ -6,6 +6,7 @@ import { useI18n } from '../../i18n'
 import ChatView from '../../components/ChatView'
 import QueueBar from '../../components/chat/QueueBar'
 import { useEngineCommands, useEngineData } from '../engine/EngineContext'
+import { shownAlias } from '../engine/environmentCatalog'
 import { isDraftPane, useBoardStore, type BoardPane } from '../../stores/board'
 import { useProfilePanes } from './profilePanes'
 import { useSessionDockStore } from '../../stores/sessionDock'
@@ -128,7 +129,6 @@ function LiveSessionPane({
         paneId={pane.paneId}
         session={session}
         focused={focused}
-        providers={data.providers}
         variant={collapsedVariant}
         onExpand={() => expandPane(pane.paneId, { focus: true })}
         onOpenSingle={() => onOpenSingle(pane.sessionId)}
@@ -241,13 +241,13 @@ function LiveSessionPane({
               onSteer={steering ? (text, files, now) => commands.steerTo(pane.sessionId, text, files, now) : undefined}
               onQueue={steering ? (text, files) => commands.queueTo(pane.sessionId, text, files) : undefined}
               onOpenProviders={onOpenProviders}
-              models={data.models}
-              providers={data.providers}
-              activeAlias={session.activeModel?.alias ?? null}
+              models={session.catalog.models}
+              providers={session.catalog.providers}
+              activeAlias={shownAlias(session.activeModel, session.catalog)}
               activeModel={session.activeModel}
               onUseModel={session.useModel}
-              onDiscoverModels={() => void commands.discoverCatalog()}
-              onRefreshModels={commands.refreshModels}
+              onDiscoverModels={session.catalog.discover}
+              onRefreshModels={session.catalog.refresh}
               sessionMode={session.record?.mode ?? null}
               onModeChange={session.setMode}
               reasoningEffort={session.reasoningEffort}

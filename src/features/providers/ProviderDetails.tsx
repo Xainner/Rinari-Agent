@@ -118,7 +118,12 @@ export default function ProviderDetails({
           <Fact label={t('providers.fact.credential')}>{credential}</Fact>
           {provider.account_hint && <Fact label={t('providers.fact.account')}>{provider.account_hint}</Fact>}
           {provider.endpoint && <Fact label={t('providers.fact.endpoint')}><span className="provider-fact-mono" title={provider.endpoint}>{provider.endpoint}</span></Fact>}
-          {provider.model_count !== undefined && <Fact label={t('providers.fact.models')}>{t(provider.model_count === 1 ? 'providers.savedModelOne' : 'providers.savedModelCount', { n: provider.model_count })}</Fact>}
+          {provider.model_count !== undefined && <Fact label={t('providers.fact.models')}>{t(provider.model_count === 1 ? 'providers.savedModelOne' : 'providers.savedModelCount', { n: provider.model_count })}{provider.selectable_count !== undefined && provider.selectable_count !== provider.model_count ? ` · ${t(provider.selectable_count === 1 ? 'providers.selectableOne' : 'providers.selectableCount', { n: provider.selectable_count })}` : ''}</Fact>}
+          {provider.catalog && <Fact label={t('providers.fact.list')}>
+            {provider.catalog.answered_at ? t('providers.list.read', { when: new Date(provider.catalog.answered_at).toLocaleString(lang) }) : t('providers.list.never')}
+            {provider.catalog.coverage === 'partial' ? ` · ${t('providers.list.partial')}` : ''}
+            {provider.catalog.error && <span className="block text-[var(--warning)]">{t('providers.list.failed', { error: provider.catalog.error })}</span>}
+          </Fact>}
           <Fact label={t('providers.fact.checked')}>{checked ?? t('settings.connection.notChecked')}</Fact>
         </dl>
         {missingKey && (

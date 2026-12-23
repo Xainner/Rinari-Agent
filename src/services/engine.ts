@@ -316,6 +316,9 @@ export interface ModelRefreshResult {
 }
 
 export interface ProviderSummary extends Partial<ProviderIdentity> {
+  /** `model_catalog_v1`: how many can be chosen, and how old the list is. */
+  selectable_count?: number;
+  catalog?: { coverage: 'complete' | 'partial' | 'estimated' | null; answered_at: string | null; complete_at: string | null; checked_at: string | null; error: string | null };
   id: string;
   alias: string;
   type: string;

@@ -1,3 +1,4 @@
+import { isUnlisted } from '../../lib/modelOffer'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Brain, ChevronDown, Eye, EyeOff, FlaskConical, LoaderCircle, Pencil, RefreshCw, Search, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -198,7 +199,8 @@ export default function ModelCatalog({
       {rows.map((model) => {
         const active = choice ? choice.chosen === model.alias : model.active
         const context = model.capabilities?.max_context_tokens
-        const unavailable = model.availability === 'unavailable'
+        const unlisted = isUnlisted(model)
+        const unavailable = !unlisted && model.availability === 'unavailable'
         return (
           <div key={model.id} className="model-row" data-testid="model-row" data-active={active || undefined} data-unavailable={unavailable || undefined} data-editing={editing === model.id || undefined}>
             <div className="model-row-line">
@@ -208,13 +210,14 @@ export default function ModelCatalog({
               </span>
               <span className="model-row-caps">
                 {active && <span className="r-chip" data-tone="accent">{t('providers.active')}</span>}
+                {unlisted && <span className="r-chip" data-tone="warning">{t('models.unlisted')}</span>}
                 {unavailable && <span className="r-chip" data-tone="warning">{t('models.unavailable')}</span>}
                 {typeof context === 'number' && <span className="model-row-context" title={t('providers.contextTokens', { n: context.toLocaleString(lang) })}>{shortTokens(context)}</span>}
                 {model.capabilities?.vision === true && <span className="model-row-cap" title={t('providers.visionCapability')}><Eye size={13} aria-label={t('providers.visionCapability')} /></span>}
                 {model.capabilities?.reasoning_effort === true && <span className="model-row-cap" title={t('providers.reasoningCapability')}><Brain size={13} aria-label={t('providers.reasoningCapability')} /></span>}
               </span>
               <span className="model-row-actions">
-                {!active && <button type="button" onClick={() => useModel(model.alias)} disabled={busy !== null} className="btn btn-secondary btn-xs">{t('providers.modelUse')}</button>}
+                {!active && model.selectable !== false && <button type="button" onClick={() => useModel(model.alias)} disabled={busy !== null} className="btn btn-secondary btn-xs">{t('providers.modelUse')}</button>}
                 <button type="button" onClick={() => void testModel(model.alias)} disabled={busy !== null} className="btn btn-quiet btn-icon btn-xs" aria-label={t('providers.modelTest')} title={t('providers.modelTest')}>
                   {busy === `test:${model.alias}` ? <LoaderCircle size={13} className="motion-safe:animate-spin" aria-hidden="true" /> : <FlaskConical size={13} aria-hidden="true" />}
                 </button>

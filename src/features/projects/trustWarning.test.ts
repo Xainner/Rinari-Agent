@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const toast = vi.hoisted(() => ({ info: vi.fn(), warning: vi.fn(), success: vi.fn(), error: vi.fn() }))
 vi.mock('sonner', () => ({ toast }))
 
+import { engineApi } from '../../services/engine'
+import { useProjectOffersCheck } from '../connectors/connectorStore'
 import { applyTrustChangedEvent, resetTrustWarningsForTest, warnUntrustedOnce } from './trustWarning'
 
 describe('applyTrustChangedEvent (#38)', () => {
@@ -23,6 +25,20 @@ describe('applyTrustChangedEvent (#38)', () => {
     const options = toast.warning.mock.calls[0][1]
     expect(options.id).toBe('project-trust-prj_1')
     expect(options.action).toBeTruthy()
+  })
+
+  it('trusts the folder of the environment that said it, not the one with that path here', async () => {
+    const trust = vi.spyOn(engineApi, 'projectTrust').mockResolvedValue({} as never)
+    const press = () => toast.warning.mock.lastCall![1].action.onClick()
+    applyTrustChangedEvent({ path: '/srv/app', project_id: 'prj_1', state: 'revalidation-required' }, 'srv_1')
+    press()
+    await vi.waitFor(() => expect(useProjectOffersCheck.getState()).toMatchObject({ root: '/srv/app', engine: 'srv_1' }))
+    expect(trust).toHaveBeenLastCalledWith('/srv/app', 'srv_1')
+    resetTrustWarningsForTest()
+    warnUntrustedOnce('prj_2', '/srv/app', 'not-trusted', 'project-trust-prj_2', 'srv_2')
+    press()
+    expect(trust).toHaveBeenLastCalledWith('/srv/app', 'srv_2')
+    trust.mockRestore()
   })
 
   it('ignores a malformed event', () => {

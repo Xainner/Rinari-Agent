@@ -6,6 +6,7 @@ import { platform } from './platform'
 import { followNoticeSwitch, refreshNotificationSupport } from './services/notifications'
 import { toast } from 'sonner'
 import { warnUntrusted } from './features/projects/trustWarning'
+import { folderKey } from './features/projects/workRoot'
 import { ProjectOffersPrompt } from './features/connectors/ProjectOffersPrompt'
 import { listenConnectorEvents } from './features/connectors/connectorStore'
 import { IdCard, X } from 'lucide-react'
@@ -33,7 +34,6 @@ import UpdateNotifier from './features/updates/UpdateNotifier'
 import NotificationCenter from './features/notifications/NotificationCenter'
 import NoticeRouter from './features/notifications/NoticeRouter'
 import { openTarget } from './features/notifications/openTarget'
-import { selectAttentionCounts, useBoardStatusStore } from './stores/boardStatus'
 import { projectDisplayName } from './features/projects/workspaceModel'
 import {
   collapseAllPanes,
@@ -42,8 +42,10 @@ import {
   expandAllPanes,
   expandPaneShortcut,
   markAllBoardResultsRead,
+  openOnBoard,
   toggleFocusMode,
 } from './features/board/boardCommands'
+import { useBoardCounts, useProfilePanes } from './features/board/profilePanes'
 import { markEverythingRead } from './features/notifications/attentionCommands'
 import { signalOf, useSessionPendingStore, type SessionSignal } from './features/notifications/attentionIndicators'
 import AppShell from './components/app-shell/AppShell'
@@ -67,7 +69,8 @@ import WelcomeDialog from './features/welcome/WelcomeDialog'
 import ReviewExportDialog from './features/review/ReviewExportDialog'
 import ContinueElsewhereDialog from './features/environments/ContinueElsewhereDialog'
 import { engineOfLink, linkName } from './features/environments/continueElsewhere'
-import { LOCAL_ENGINE, rememberSessionEngine } from './platform/environments'
+import { LOCAL_ENGINE, engineOfSession, rememberSessionEngine } from './platform/environments'
+import { knownCapabilities } from './features/engine/capabilities'
 import { useEnvironments } from './stores/environments'
 import type { ContinuedView } from './components/app-shell/ChatHeader'
 import type { ContinuedLink } from './types/protocol.generated'
@@ -206,7 +209,7 @@ function App() {
     await session.refreshSessions()
     await session.refreshProjects()
     await session.selectSession(opened.session.id)
-    void engineApi.projectIntelligence(root)
+    void engineApi.projectIntelligence(root, LOCAL_ENGINE)
       .then(async (intel) => {
         if (intel.instructions.trusted) return
         const state = intel.instructions.trust_state
@@ -477,12 +480,12 @@ function App() {
   const desktopActionRef = useRef<(action: DesktopAction) => void>(() => {})
   /** Acciones del board (alta/baja de paneles); las registra BoardView cuando existe. */
   const boardActionsRef = useRef<{ addPane: () => void; removePane: () => void }>({ addPane: () => {}, removePane: () => {} })
-  const boardPanes = useBoardStore((s) => s.panes)
+  // The board of the active profile: the sidebar's marks, the side panel's
+  // target and the count on the switch only follow the panes that can be seen.
+  const boardPanes = useProfilePanes({ sessionsById: session.sessionsById, projects: session.projects })
   const boardFocusedPaneId = useBoardStore((s) => s.focusedPaneId)
-  const boardAddPane = useBoardStore((s) => s.addPane)
-  const boardFocusPane = useBoardStore((s) => s.focusPane)
   const boardSessionIds = useMemo(() => new Set(boardPanes.map((pane) => pane.sessionId)), [boardPanes])
-  const boardCounts = useBoardStatusStore(selectAttentionCounts)
+  const boardCounts = useBoardCounts(boardPanes)
   /**
    * Señal por sesión para el sidebar, de **todas** las conversaciones (#33):
    * te necesita, falló o resultado sin leer. Sale de la misma cuenta que el
@@ -501,7 +504,7 @@ function App() {
     const record = session.sessionsById[id]
     // Las conversaciones de la Agency no están en la lista de Rinari.
     if (!record && useAgencyStore.getState().sessionLabels[id]) return useAgencyStore.getState().sessionLabels[id]
-    return record?.title || (record?.project_root ? projectDisplayName(record.project_root) : null) || translate(lang, 'sidebar.newChat')
+    return record?.title || (record?.project_root ? projectDisplayName(record.project_root) : null) || translate(lang, record ? 'sidebar.newChat' : 'board.pane.untitled')
   }
   const focusedBoardPane = boardPanes.find((pane) => pane.paneId === boardFocusedPaneId) ?? null
 
@@ -509,6 +512,7 @@ function App() {
   // paleta. En Boards es el panel enfocado y **nunca** todos los docks
   // montados; en Normal, la sesión activa.
   const dockTargetSessionId = (view === 'board' ? focusedBoardPane?.sessionId : session.activeSession) || null
+  const dockHasTerminal = knownCapabilities(engineOfSession(dockTargetSessionId), session.status?.capabilities).desktop_terminal_v1 === true
   // «Oye Rinari»: llama a Presencia, o al chat que se está mirando si no la hay.
   useWakeWord(dockTargetSessionId)
   // Los botones de las vistas solo aparecen con una conversación de verdad:
@@ -562,9 +566,7 @@ function App() {
   const schedulesEnabled = session.status?.capabilities.scheduled_tasks_v1 === true
   const chooseSession = (id: string) => {
     if (view === 'board') {
-      const existing = useBoardStore.getState().paneForSession(id)
-      if (existing) boardFocusPane(existing.paneId)
-      else boardAddPane(id, { focus: true })
+      openOnBoard(id)
       return
     }
     void session.selectSession(id)
@@ -842,9 +844,7 @@ function App() {
   })
 
   const openInBoard = (id: string) => {
-    const existing = useBoardStore.getState().paneForSession(id)
-    if (existing) boardFocusPane(existing.paneId)
-    else boardAddPane(id, { focus: true })
+    openOnBoard(id)
     goBoard()
   }
 
@@ -919,15 +919,18 @@ function App() {
         case 'terminal': toggleDockSurface('terminal'); break
         case 'commands': setPaletteOpen(true); break
         case 'processes':
-          if (session.activeSession) {
+          // Los de la conversación que se tiene delante, como el resto del panel lateral.
+          if (!dockTargetSessionId) break
+          if (dockHasTerminal) {
+            if (view === 'board' && focusedBoardPane) useBoardStore.getState().expandPane(focusedBoardPane.paneId)
+            else goChat()
+            // Los procesos viven en la pestaña «Rinari» del panel Terminal.
+            useTerminalStore.getState().select(dockTargetSessionId, AGENT_TAB)
+            useSessionDockStore.getState().openView(dockTargetSessionId, 'terminal')
+          } else {
+            if (view === 'board') void session.selectSession(dockTargetSessionId)
             goChat()
-            if (session.status?.capabilities.desktop_terminal_v1 === true) {
-              // Los procesos viven en la pestaña «Rinari» del panel Terminal.
-              useTerminalStore.getState().select(session.activeSession, AGENT_TAB)
-              requestDockToggle({ sessionId: session.activeSession, surface: 'terminal' })
-            } else {
-              setProcessesSignal((value) => value + 1)
-            }
+            setProcessesSignal((value) => value + 1)
           }
           break
         case 'undo': case 'redo': document.execCommand(action); break
@@ -1227,7 +1230,7 @@ function App() {
               <DockViewButtons
                 key={dockButtonsSessionId}
                 sessionId={dockButtonsSessionId}
-                terminalEnabled={session.status?.capabilities.desktop_terminal_v1 === true}
+                terminalEnabled={dockHasTerminal}
                 extraViews={[
                   ...(agentSessions[dockButtonsSessionId] ? ['rules' as const] : postSessions[dockButtonsSessionId] ? ['board' as const] : []),
                   // «Rinari» al lado de cualquier chat, con Presencia encendida (plan 0.4.6 §11.1).
@@ -1365,9 +1368,9 @@ function App() {
               return (projectId !== null && s.project_id === projectId) || s.project_root === projectRoot
             })}
             activeId={session.activeSession}
-            status={session.projectStatusByRoot[projectRoot] ?? null}
-            statusError={session.projectStatusErrorByRoot[projectRoot] ?? null}
-            intel={session.projectIntelByRoot[projectRoot] ?? null}
+            status={session.projectStatusByRoot[folderKey(projectRoot)] ?? null}
+            statusError={session.projectStatusErrorByRoot[folderKey(projectRoot)] ?? null}
+            intel={session.projectIntelByRoot[folderKey(projectRoot)] ?? null}
             onBack={goChat}
             onSelectSession={(id) => {
               void session.selectSession(id)
@@ -1379,7 +1382,7 @@ function App() {
             }}
             onEnsure={() => {
               void session.loadProjectStatus(projectRoot)
-              if (!session.projectIntelByRoot[projectRoot]) {
+              if (!session.projectIntelByRoot[folderKey(projectRoot)]) {
                 void session.loadProjectIntelligence(projectRoot)
               }
             }}
@@ -1495,7 +1498,7 @@ function App() {
         onOpenEngine={goEngine}
         onOpenWorkspace={goWorkspace}
         onOpenProcesses={() => dispatchAction('processes')}
-        processesAvailable={session.activeSession !== ''}
+        processesAvailable={dockTargetSessionId !== null}
         onEngineRestart={() => void session.restartEngine()}
         theme={theme}
         onThemeChange={setTheme}

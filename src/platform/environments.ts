@@ -26,6 +26,8 @@ const SESSION_ARGS = [
   'root',
   'project_root',
 ] as const
+/** A file that a conversation keeps says which one in its address: `artifact://<session>/…`. */
+const sessionOfArtifact = (uri: unknown) => (typeof uri === 'string' ? /^artifact:\/\/([^/]+)\//.exec(uri)?.[1] : undefined)
 /** Ids que main ya sabe enrutar por lo que vio: el renderer no los adivina. */
 const ROUTED_BY_MAIN = ['approval_id', 'question_id'] as const
 
@@ -86,6 +88,11 @@ export function engineOfSession(sessionId: string | null | undefined): string | 
   return sessionId ? (sessionEngines.get(sessionId) ?? null) : null
 }
 
+/** Who answers for a conversation: one that nobody knows yet is taken for this computer's, as Main does. */
+export function homeOfSession(sessionId: string): string {
+  return engineOfSession(sessionId) ?? LOCAL_ENGINE
+}
+
 /**
  * La conversación es de este equipo (o de ningún entorno conocido). Lo que
  * solo existe aquí —el navegador nativo, con sus pestañas y su perfil— es
@@ -111,8 +118,7 @@ export function forgetEngine(engine: string): void {
 export function engineForCall(args: Record<string, unknown> | undefined, explicit?: string | null): string | undefined {
   if (explicit) return explicit
   if (args) {
-    for (const key of SESSION_ARGS) {
-      const value = args[key]
+    for (const value of [...SESSION_ARGS.map((key) => args[key]), sessionOfArtifact(args.uri)]) {
       if (typeof value === 'string') {
         const owner = sessionEngines.get(value)
         if (owner) return owner

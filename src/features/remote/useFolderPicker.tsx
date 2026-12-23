@@ -19,9 +19,10 @@ import {
  * Elegir una carpeta para Rinari. En este equipo es el diálogo nativo de
  * siempre; en el entorno de un servidor, las carpetas de este equipo no le
  * sirven, así que se pide la ruta de una carpeta del servidor. `dialog` se
- * monta una vez en el componente que lo usa.
+ * monta una vez en el componente que lo usa. `own`: el entorno para el que es
+ * la carpeta, si no es donde se trabaja (un panel de Boards tiene el suyo).
  */
-export function useFolderPicker(): { pickFolders: (options?: OpenFilesOptions) => Promise<string[] | null>; dialog: ReactNode } {
+export function useFolderPicker(own?: string): { pickFolders: (options?: OpenFilesOptions) => Promise<string[] | null>; dialog: ReactNode } {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
   const [value, setValue] = useState('')
@@ -30,14 +31,14 @@ export function useFolderPicker(): { pickFolders: (options?: OpenFilesOptions) =
   const pickFolders = useCallback(async (options: OpenFilesOptions = {}) => {
     // La carpeta es del entorno donde se trabaja (plan «Entornos», E2): el de
     // la conversación, el elegido para una nueva o el de Ajustes.
-    if (contextEngine() === LOCAL_ENGINE) return platform().dialog.openFiles({ ...options, directory: true })
+    if ((own ?? contextEngine()) === LOCAL_ENGINE) return platform().dialog.openFiles({ ...options, directory: true })
     return new Promise<string[] | null>((resolve) => {
       resolver.current?.(null)
       resolver.current = resolve
       setValue('')
       setOpen(true)
     })
-  }, [])
+  }, [own])
 
   const settle = (paths: string[] | null) => {
     resolver.current?.(paths)

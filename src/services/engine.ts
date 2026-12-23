@@ -27,7 +27,7 @@ export type PresenceRuleDraft = Omit<PresenceMessageRule, 'id'> & { id?: string 
 /** Lo que el dueño cambia de la autonomía de Presencia (`presence_autonomy_v1`). */
 export type PresenceAutonomyChange = Partial<Pick<PresenceAutonomy, 'paused' | 'quiet_hours' | 'budget_turn_usd' | 'budget_day_usd' | 'pulse_minutes'>>
 import type { AttachmentRef, Language } from '../types'
-import { contextEngine, rememberSessionEngine } from '../platform/environments'
+import { contextEngine, engineOfSession, rememberSessionEngine } from '../platform/environments'
 import type {
   AgencyAgent,
   AgencyAgentInput,
@@ -1447,6 +1447,14 @@ export type SteerResult =
   | { session_id: string; delivery: 'steer'; turn_id: string; steer_id: string; interrupted?: string[] }
   | { session_id: string; delivery: 'queued'; position: number }
 
+/** Something new in the profile it was asked for or, in an environment that does not have it, in the one active there. */
+function inProfileThere<T>(profile: string | null, create: (profile: string | null) => Promise<T>): Promise<T> {
+  return create(profile).catch((error: unknown) => {
+    if (profile && isCommandError(error) && error.code === 'INVALID_PARAMS' && error.message.includes('rinari_profile_id')) return create(null)
+    throw error
+  })
+}
+
 export const engineApi = {
   // Ciclo de vida del proceso: es del host, no un método del Engine. Pasarlo
   // por `command()` fallaba al traducir, porque no hay método que traducir.
@@ -1514,12 +1522,7 @@ export const engineApi = {
       },
       { engine: target },
     )
-    const wanted = options?.project_id ? null : options?.rinari_profile_id ?? null
-    const result = await create(wanted).catch((error: unknown) => {
-      // Un entorno que no tiene ese perfil: el suyo activo, como antes.
-      if (wanted && isCommandError(error) && error.code === 'INVALID_PARAMS' && error.message.includes('rinari_profile_id')) return create(null)
-      throw error
-    })
+    const result = await inProfileThere(options?.project_id ? null : options?.rinari_profile_id ?? null, create)
     if (!result?.session) return result
     return { ...result, session: inEnvironment([result.session], target)[0] as SessionSummary }
   },
@@ -1528,9 +1531,12 @@ export const engineApi = {
       "session_open",
       { reference },
     ),
-  /** Fila autoritativa de una sesión (cualquier estado); no la reabre ni la reconcilia. */
-  sessionGet: (reference: string) =>
-    platform().command<{ session: SessionSummary }>('session_get', { reference }),
+  /**
+   * Fila autoritativa de una sesión (cualquier estado); no la reabre ni la
+   * reconcilia. `engine`: to ask one environment, not the one it is known to live in.
+   */
+  sessionGet: (reference: string, engine?: string) =>
+    platform().command<{ session: SessionSummary }>('session_get', { reference }, engine ? { engine } : undefined),
   renameSession: (reference: string, title: string) =>
     platform().command<{ session: SessionSummary }>('session_rename', { reference, title }),
   /** Fija o desfija una conversación (capacidad `session_pins_v1`). */
@@ -1579,17 +1585,17 @@ export const engineApi = {
   getSessionPermission: (reference: string) =>
     platform().command<{ session: SessionSummary }>("session_permission_get", { reference }),
   /** Checks folders for a project without changing anything. */
-  projectFoldersValidate: (paths: string[], projectId?: string) =>
-    platform().command<{ folders: ProjectFolderCheck[] }>('project_folders_validate', { paths, project_id: projectId ?? null }),
+  projectFoldersValidate: (paths: string[], projectId?: string, engine?: string) =>
+    platform().command<{ folders: ProjectFolderCheck[] }>('project_folders_validate', { paths, project_id: projectId ?? null }, engine ? { engine } : undefined),
   /** A project with name, description and working folders (first = primary), each with its trust. */
-  projectCreate: (input: { name: string; description?: string; folders: { path: string; trust: boolean }[]; rinariProfileId?: string | null; open?: boolean }) =>
-    platform().command<{ project: ProjectSummary; session: SessionSummary | null; trust: { path: string; state: string }[] }>('project_create', {
+  projectCreate: (input: { name: string; description?: string; folders: { path: string; trust: boolean }[]; rinariProfileId?: string | null; open?: boolean; engine?: string }) =>
+    inProfileThere(input.rinariProfileId ?? null, (profile) => platform().command<{ project: ProjectSummary; session: SessionSummary | null; trust: { path: string; state: string }[] }>('project_create', {
       name: input.name,
       description: input.description ?? null,
       folders: input.folders,
-      rinari_profile_id: input.rinariProfileId ?? null,
+      rinari_profile_id: profile,
       open: input.open ?? true,
-    }),
+    }, input.engine ? { engine: input.engine } : undefined)),
   projectFolderAdd: (projectId: string, path: string, trust = false) =>
     platform().command<{ project: ProjectSummary }>('project_folder_add', { project_id: projectId, path, trust }),
   projectFolderRemove: (projectId: string, path: string) =>
@@ -1602,18 +1608,18 @@ export const engineApi = {
       rinari_profile_id: filter.profile ?? null,
       status: filter.status ?? null,
     }),
-  followupDismiss: (suggestionId: string) =>
-    platform().command<{ suggestion: FollowupSuggestion }>('followup_dismiss', { suggestion_id: suggestionId }),
+  followupDismiss: (suggestionId: string, engine?: string) =>
+    platform().command<{ suggestion: FollowupSuggestion }>('followup_dismiss', { suggestion_id: suggestionId }, engine ? { engine } : undefined),
   /** Opens a new conversation (same project and profile) that starts the task. */
   /** `context` / `isolation`: how the child opens, as chosen on the card (plan-sesiones-hijas 5.5). */
   /** Con `here`, la nota se hace en su misma conversación: no abre nada (0.4.6). */
-  followupAccept: (suggestionId: string, options: { context?: 'brief' | 'fork'; isolation?: 'auto' | 'worktree' | 'same'; here?: boolean } = {}) =>
+  followupAccept: (suggestionId: string, options: { context?: 'brief' | 'fork'; isolation?: 'auto' | 'worktree' | 'same'; here?: boolean } = {}, engine?: string) =>
     platform().command<{ suggestion: FollowupSuggestion; session: SessionSummary; turn: { turn_id: string } | null; child?: ChildSession; already_accepted: boolean; here?: boolean }>('followup_accept', {
       suggestion_id: suggestionId,
       ...(options.context ? { context: options.context } : {}),
       ...(options.isolation ? { isolation: options.isolation } : {}),
       ...(options.here ? { here: true } : {}),
-    }),
+    }, engine ? { engine } : undefined),
   /**
    * «Recordármelo» (0.4.6 §9.3): keeps item `index` of the turn's «Queda» list
    * as the owner's note. Keeping it again returns the note already kept.
@@ -1631,10 +1637,10 @@ export const engineApi = {
   sessionChildrenList: (sessionId: string) =>
     platform().command<{ session_id: string; children: ChildSession[] }>('session_children_list', { sessionId }),
   /** Merge a child's branch into the project: the owner's decision, never the model's. */
-  sessionChildIntegrate: (childSessionId: string) =>
-    platform().command<ChildIntegrateResult>('session_child_integrate', { childSessionId }),
-  sessionChildDiscard: (childSessionId: string) =>
-    platform().command<{ child_session_id: string; discarded: boolean }>('session_child_discard', { childSessionId }),
+  sessionChildIntegrate: (childSessionId: string, engine?: string) =>
+    platform().command<ChildIntegrateResult>('session_child_integrate', { childSessionId }, engine ? { engine } : undefined),
+  sessionChildDiscard: (childSessionId: string, engine?: string) =>
+    platform().command<{ child_session_id: string; discarded: boolean }>('session_child_discard', { childSessionId }, engine ? { engine } : undefined),
   /** «Use the same folder in this project» (or back to a branch per child). */
   sessionChildrenIsolation: (sessionId: string, isolation: 'same' | 'worktree') =>
     platform().command<{ session_id: string; isolation: string }>('session_children_isolation', { sessionId, isolation }),
@@ -1722,20 +1728,22 @@ export const engineApi = {
     platform().command<{ auto_resume_on_limits: 'ask' | 'always' | 'never' }>('resume_settings_set', { auto_resume_on_limits: mode }),
   turnChanges: (turnId: string) =>
     platform().command<TurnChangeSet>('turn_changes_get', { turn_id: turnId }),
-  reviewTurnChanges: (turnId: string, path?: string) =>
+  reviewTurnChanges: (turnId: string, path?: string, engine?: string) =>
     platform().command<{ changeset_id: string; turn_id: string; files: TurnChangedFile[] }>(
       'turn_changes_review',
       { turn_id: turnId, path: path ?? null },
+      engine ? { engine } : undefined,
     ),
-  previewTurnUndo: (turnId: string, paths?: string[]) =>
+  previewTurnUndo: (turnId: string, paths?: string[], engine?: string) =>
     platform().command<TurnUndoPreview>('turn_changes_undo_preview', {
       turn_id: turnId,
       paths: paths ?? null,
-    }),
-  undoTurnChanges: (turnId: string, paths?: string[], applySafeOnly = false) =>
+    }, engine ? { engine } : undefined),
+  undoTurnChanges: (turnId: string, paths?: string[], applySafeOnly = false, engine?: string) =>
     platform().command<TurnUndoPreview & { status: string; applied: string[]; skipped: string[] }>(
       'turn_changes_undo',
       { turn_id: turnId, paths: paths ?? null, apply_safe_only: applySafeOnly },
+      engine ? { engine } : undefined,
     ),
   /** One folder of the conversation's workspace, for the Files tree (#98). */
   workspaceDirList: (sessionId: string, path = '') =>
@@ -1777,32 +1785,33 @@ export const engineApi = {
       path,
       changed_files,
     }),
-  checkpointList: (path?: string) =>
+  checkpointList: (path?: string, engine?: string) =>
     platform().command<{ checkpoints: Array<Record<string, unknown>> }>("checkpoint_list", {
       path: path ?? null,
-    }),
-  checkpointShow: (checkpoint_id: string) =>
+    }, engine ? { engine } : undefined),
+  checkpointShow: (checkpoint_id: string, engine?: string) =>
     platform().command<{ checkpoint: Record<string, unknown> }>("checkpoint_show", {
       checkpoint_id,
-    }),
+    }, engine ? { engine } : undefined),
   checkpointRestore: (input: {
     path: string;
     checkpoint_id?: string;
     preview?: boolean;
     allow_mixed?: boolean;
-  }) =>
+  }, engine?: string) =>
     platform().command<{ result: Record<string, unknown> }>("checkpoint_restore", {
       path: input.path,
       checkpoint_id: input.checkpoint_id ?? null,
       preview: input.preview ?? null,
       allow_mixed: input.allow_mixed ?? null,
-    }),
-  projectChanges: (path: string) =>
-    platform().command<ProjectChanges>("project_changes", { path }),
-  projectDiff: (path: string, file?: string, max_chars?: number) =>
+    }, engine ? { engine } : undefined),
+  projectChanges: (path: string, engine?: string) =>
+    platform().command<ProjectChanges>("project_changes", { path }, engine ? { engine } : undefined),
+  projectDiff: (path: string, file?: string, max_chars?: number, engine?: string) =>
     platform().command<{ diff: string; truncated: boolean; binary: boolean; chars: number }>(
       "project_diff",
       { path, file: file ?? null, max_chars: max_chars ?? null },
+      engine ? { engine } : undefined,
     ),
   agentList: () => platform().command<{ agents: AgentView[] }>("agent_list"),
   agentConfigGet: (agent: string) =>
@@ -1910,9 +1919,10 @@ export const engineApi = {
     platform().command<{ sources: McpImportSource[], candidates: McpImportCandidate[] }>("mcp_import_scan", { ...input }),
   mcpImportApply: (input: { keys: string[]; names?: Record<string, string>; sources?: string[]; json?: unknown }) =>
     platform().command<McpImportResult>("mcp_import_apply", { ...input }),
-  mcpProjectOffersList: (path: string) => platform().command<McpProjectOffers>("mcp_project_offers_list", { path }),
-  mcpProjectOffersDecide: (path: string, decisions: Array<{ key: string; accept: boolean; name?: string }>) =>
-    platform().command<McpImportResult & { project: string }>("mcp_project_offers_decide", { path, decisions }),
+  mcpProjectOffersList: (path: string, engine?: string) =>
+    platform().command<McpProjectOffers>("mcp_project_offers_list", { path }, engine ? { engine } : undefined),
+  mcpProjectOffersDecide: (path: string, decisions: Array<{ key: string; accept: boolean; name?: string }>, engine?: string) =>
+    platform().command<McpImportResult & { project: string }>("mcp_project_offers_decide", { path, decisions }, engine ? { engine } : undefined),
   soulSettingsGet: () =>
     platform().command<{ settings: { character_intensity: 'minimal' | 'balanced' | 'full'; options: string[]; default: string } }>("soul_settings_get"),
   soulSettingsSet: (character_intensity: 'minimal' | 'balanced' | 'full') =>
@@ -2052,17 +2062,17 @@ export const engineApi = {
   skillDuplicatesDismiss: (skills: [string, string]) =>
     platform().command<{ pairs: SkillDuplicatePair[] }>('skill_duplicates_dismiss', { skills }),
   /** Dictado local (whisper.cpp en el Engine). */
-  speechStatus: () => platform().command<SpeechStatus>('speech_status'),
+  speechStatus: (engine?: string) => platform().command<SpeechStatus>('speech_status', undefined, engine ? { engine } : undefined),
   speechSettingsSet: (input: { model?: string; language?: string; vocabulary?: string }) =>
     platform().command<SpeechStatus>('speech_settings_set', input),
-  speechModelDownload: (model: string) =>
-    platform().command<{ model: string; status: string }>('speech_model_download', { model }),
+  speechModelDownload: (model: string, engine?: string) =>
+    platform().command<{ model: string; status: string }>('speech_model_download', { model }, engine ? { engine } : undefined),
   speechModelCancel: (model: string) => platform().command<{ cancelled: boolean }>('speech_model_cancel', { model }),
   speechModelRemove: (model: string) =>
     platform().command<{ removed: boolean; status: SpeechStatus }>('speech_model_remove', { model }),
   /** Empieza a transcribir; el texto llega en `speech.transcribed` con el mismo `job_id`. */
-  speechTranscribe: (audio: string, language?: string) =>
-    platform().command<{ job_id: string; status: string }>('speech_transcribe', { audio, language: language ?? null }),
+  speechTranscribe: (audio: string, language?: string, engine?: string) =>
+    platform().command<{ job_id: string; status: string }>('speech_transcribe', { audio, language: language ?? null }, engine ? { engine } : undefined),
   skillSettingsGet: () => platform().command<{ auto_learn: 'propose' | 'never' }>('skill_settings_get'),
   skillSettingsSet: (autoLearn: 'propose' | 'never') =>
     platform().command<{ auto_learn: 'propose' | 'never' }>('skill_settings_set', { auto_learn: autoLearn }),
@@ -2091,7 +2101,7 @@ export const engineApi = {
     ),
   // Terminal del usuario: un PTY del Engine (ConPTY en Windows). El modelo no
   // escribe aquí; las pulsaciones viajan `raw`, tal cual se teclean.
-  ptyShells: () => platform().command<{ shells: PtyShell[]; supported: boolean }>('pty_shells'),
+  ptyShells: (engine?: string) => platform().command<{ shells: PtyShell[]; supported: boolean }>('pty_shells', undefined, engine ? { engine } : undefined),
   ptyStart: (input: { sessionId: string; command?: string; columns: number; rows: number }) =>
     platform().command<{ pty_id: string; session_id: string | null }>('pty_start', {
       session_id: input.sessionId,
@@ -2099,16 +2109,16 @@ export const engineApi = {
       columns: input.columns,
       rows: input.rows,
     }),
-  ptyWrite: (ptyId: string, data: string) =>
-    platform().command<{ pty_id: string; written: number }>('pty_write', { pty_id: ptyId, data, raw: true }),
-  ptyResize: (ptyId: string, columns: number, rows: number) =>
-    platform().command<{ pty_id: string }>('pty_resize', { pty_id: ptyId, columns, rows }),
-  ptyRead: (ptyId: string) =>
-    platform().command<{ pty_id: string; alive: boolean; exit_code: number | null; data: string; offset?: number }>('pty_read', { pty_id: ptyId }),
-  ptyList: () =>
-    platform().command<{ ptys: { pty_id: string; command: string; alive: boolean; session_id: string | null }[] }>('pty_list'),
-  ptyTerminate: (ptyId: string) =>
-    platform().command<{ pty_id: string; alive: boolean; exit_code: number | null }>('pty_terminate', { pty_id: ptyId }),
+  ptyWrite: (ptyId: string, data: string, engine?: string) =>
+    platform().command<{ pty_id: string; written: number }>('pty_write', { pty_id: ptyId, data, raw: true }, engine ? { engine } : undefined),
+  ptyResize: (ptyId: string, columns: number, rows: number, engine?: string) =>
+    platform().command<{ pty_id: string }>('pty_resize', { pty_id: ptyId, columns, rows }, engine ? { engine } : undefined),
+  ptyRead: (ptyId: string, engine?: string) =>
+    platform().command<{ pty_id: string; alive: boolean; exit_code: number | null; data: string; offset?: number }>('pty_read', { pty_id: ptyId }, engine ? { engine } : undefined),
+  ptyList: (engine?: string) =>
+    platform().command<{ ptys: { pty_id: string; command: string; alive: boolean; session_id: string | null }[] }>('pty_list', undefined, engine ? { engine } : undefined),
+  ptyTerminate: (ptyId: string, engine?: string) =>
+    platform().command<{ pty_id: string; alive: boolean; exit_code: number | null }>('pty_terminate', { pty_id: ptyId }, engine ? { engine } : undefined),
   // Tareas programadas: las corre el Engine, con la app abierta o en la bandeja.
   // Rinari Agency (agency_agents_v1): agentes del perfil activo y su tarjeta.
   agencyAgents: (options?: { includeArchived?: boolean }, engine?: string) =>
@@ -2380,7 +2390,8 @@ export const engineApi = {
     platform().command<AboutMe>('memory_about_set', { name: about.name ?? '', uses: about.uses, preferences: about.preferences ?? '' }),
   /** «Limpiar» un apartado de Almacenamiento (#91): nada se borra solo. */
   storageClean: (section: string) => platform().command<{ section: string; freed: number; removed: number; kept: number; usage: StorageUsage }>('storage_clean', { section }),
-  contextSettingsGet: () => platform().command<import('../types/protocol.generated').ContextSettings>('context_settings_get'),
+  contextSettingsGet: (engine?: string) =>
+    platform().command<import('../types/protocol.generated').ContextSettings>('context_settings_get', undefined, engine ? { engine } : undefined),
   // snake_case: el contrato lee `session_id`; con `sessionId` el Engine recibía
   // la petición sin sesión y la compactación manual fallaba.
   /** Compacts now; with `continueWith`, the same turn then sends that message. */
@@ -2392,7 +2403,8 @@ export const engineApi = {
   /** Every saved model's capacity in one call; `refresh` drops the discovery cache first. */
   contextModels: (refresh = false) =>
     platform().command<{ models: import('../features/context/contextStatus').ModelContext[] }>('context_models', { refresh }),
-  contextSettingsSet: (settings: import('../types/protocol.generated').ContextSettings) => platform().command<import('../types/protocol.generated').ContextSettings>('context_settings_set', { settings }),
+  contextSettingsSet: (settings: import('../types/protocol.generated').ContextSettings, engine?: string) =>
+    platform().command<import('../types/protocol.generated').ContextSettings>('context_settings_set', { settings }, engine ? { engine } : undefined),
   visionSettingsSet: (settings: import('../types/protocol.generated').VisionSettings) => platform().command<import('../types/protocol.generated').VisionSettings>('vision_settings_set', { settings }),
   /** Ajustes → Creación de imágenes (plan 0.4.0 #28). `api_key` solo viaja de ida. */
   imagesSettingsGet: () => platform().command<import('../types/protocol.generated').ImageCreationSettings>('images_settings_get'),
@@ -2403,14 +2415,17 @@ export const engineApi = {
   /** «Volver a activar la visión»: olvida lo que Rinari aprendió de ese modelo (#14). */
   /** El sitio pide una verificación humana: la sesión sigue en un Chrome/Edge de verdad (plan 0.4.0 #45). */
   browserExternalOpen: (session_id: string, url: string) => platform().command<{ session_id: string; state: string }>('browser_external_open', { session_id, url }),
-  visionModelReset: (modelId: string) => platform().command<import('../types/protocol.generated').VisionSettings>('vision_model_reset', { model_id: modelId }),
-  sessionImageSupport: (session_id: string | null, model_id?: string) => platform().command<import('../types/protocol.generated').VisualRouteStatus>('session_image_support', { session_id, model_id }),
+  visionModelReset: (modelId: string, engine?: string) =>
+    platform().command<import('../types/protocol.generated').VisionSettings>('vision_model_reset', { model_id: modelId }, engine ? { engine } : undefined),
+  /** `engine`: where a conversation that does not exist yet will be; without it, the one in use. */
+  sessionImageSupport: (session_id: string | null, model_id?: string, engine?: string) =>
+    platform().command<import('../types/protocol.generated').VisualRouteStatus>('session_image_support', { session_id, model_id }, engine ? { engine } : undefined),
   attachmentPrepareStart: (session_id: string, attachments: AttachmentInput[]) =>
     platform().command<Record<string, unknown>>('attachment_prepare_start', { session_id, attachments }),
-  attachmentPrepareGet: (job_id: string) =>
-    platform().command<Record<string, unknown>>('attachment_prepare_get', { job_id }),
-  attachmentPrepareCancel: (job_id: string) =>
-    platform().command<Record<string, unknown>>('attachment_prepare_cancel', { job_id }),
+  attachmentPrepareGet: (job_id: string, engine?: string) =>
+    platform().command<Record<string, unknown>>('attachment_prepare_get', { job_id }, engine ? { engine } : undefined),
+  attachmentPrepareCancel: (job_id: string, engine?: string) =>
+    platform().command<Record<string, unknown>>('attachment_prepare_cancel', { job_id }, engine ? { engine } : undefined),
   contextGet: (reference: string) =>
     platform().command<{ context: SessionContext }>("context_get", { reference }),
   usageGet: (reference?: string) =>
@@ -2572,11 +2587,13 @@ export const engineApi = {
       attachments: [],
       origin,
     }),
-  commandList: (sessionId?: string) =>
-    platform().command<{ commands: SlashCommand[] }>('command_list', { session_id: sessionId ?? null }),
-  cancelTurn: (sessionId: string) =>
+  commandList: (sessionId?: string, engine?: string) =>
+    platform().command<{ commands: SlashCommand[] }>('command_list', { session_id: sessionId ?? null }, engine ? { engine } : undefined),
+  /** Con `turnId`, solo ese turno: si ya terminó, el siguiente de la cola no se toca (`NO_ACTIVE_TURN`). */
+  cancelTurn: (sessionId: string, turnId?: string) =>
     platform().command<{ status: string; turn_id: string; session_id: string }>("turn_cancel", {
       session_id: sessionId,
+      ...(turnId ? { turn_id: turnId } : {}),
     }),
   resolveApproval: (approvalId: string, decision: string) =>
     platform().command<{ status: string; approval_id: string; decision: string }>("approval_resolve", {
@@ -2620,12 +2637,12 @@ export const engineApi = {
   },
   projectGet: (projectId: string) =>
     platform().command<{ project: ProjectSummary }>('project_get', { project_id: projectId }),
-  projectAdd: (path: string, name?: string, description?: string) =>
+  projectAdd: (path: string, name?: string, description?: string, engine?: string) =>
     platform().command<{ project: ProjectSummary; created: boolean }>('project_add', {
       path,
       name: name ?? null,
       description: description ?? null,
-    }),
+    }, engine ? { engine } : undefined),
   projectUpdate: (
     projectId: string,
     patch: ProjectPatch,
@@ -2653,20 +2670,21 @@ export const engineApi = {
       sessions_deleted: number;
       filesystem_deleted: false;
     }>('project_delete', { project_id: projectId }),
-  projectOpen: (path: string) =>
+  projectOpen: (path: string, engine?: string) =>
     platform().command<{ project: ProjectSummary; session: SessionSummary; created: boolean }>(
       "project_open",
       { path },
+      engine ? { engine } : undefined,
     ),
-  projectStatus: (path: string) =>
-    platform().command<ProjectStatus>("project_status", { path }),
-  projectIntelligence: (path: string) =>
-    platform().command<ProjectIntelligence>("project_intelligence", { path }),
-  projectTrust: (path: string) =>
+  projectStatus: (path: string, engine?: string) =>
+    platform().command<ProjectStatus>("project_status", { path }, engine ? { engine } : undefined),
+  projectIntelligence: (path: string, engine?: string) =>
+    platform().command<ProjectIntelligence>("project_intelligence", { path }, engine ? { engine } : undefined),
+  projectTrust: (path: string, engine?: string) =>
     platform().command<{
       project: { root: string };
       trust: { state: string; canonical_path: string; fingerprint: string | null; trusted_at: string };
-    }>("project_trust", { path }),
+    }>("project_trust", { path }, engine ? { engine } : undefined),
   closeSession: (reference: string) =>
     platform().command<{ session: SessionSummary }>("session_close", { reference }),
   deleteSession: (reference: string, cascade?: boolean) =>
@@ -2766,14 +2784,14 @@ export const engineApi = {
       reference,
       provider: provider ?? null,
     }),
-  modelAdd: (input: { provider: string; provider_model_id: string; alias: string; capabilities?: Record<string, unknown> | null }) =>
+  modelAdd: (input: { provider: string; provider_model_id: string; alias: string; capabilities?: Record<string, unknown> | null }, engine?: string) =>
     platform().command<{ model: ModelSummary }>("model_add", {
       provider: input.provider,
       provider_model_id: input.provider_model_id,
       alias: input.alias,
       capabilities: input.capabilities ?? null,
       settings: null,
-    }),
+    }, engine ? { engine } : undefined),
   modelAlias: (reference: string, newAlias: string, provider?: string) =>
     platform().command<{ model: ModelSummary }>("model_alias", {
       reference,
@@ -2809,8 +2827,8 @@ export const engineApi = {
       added?: Record<string, string[]>;
     }>('model_discovery_start', { provider: provider ?? null }, engine ? { engine } : undefined),
   /** `addNew` also saves the models a provider started offering (desktop refresh). */
-  modelRefresh: (provider?: string, addNew = false) =>
-    platform().command<ModelRefreshResult>("model_refresh", { provider: provider ?? null, add_new: addNew }),
+  modelRefresh: (provider?: string, addNew = false, engine?: string) =>
+    platform().command<ModelRefreshResult>("model_refresh", { provider: provider ?? null, add_new: addNew }, engine ? { engine } : undefined),
   modelTest: (reference: string, provider?: string) =>
     platform().command<{ ok: boolean; detail: string; model: ModelSummary }>("model_test", {
       reference,
@@ -2947,7 +2965,8 @@ export async function prepareAttachmentRefsWithJob(
       return mapPreparedAttachments(prepared, attachments)
     }
     await new Promise<void>((resolve) => globalThis.setTimeout(resolve, pollMs))
-    state = await engineApi.attachmentPrepareGet(jobId)
+    // The job is of the conversation's environment, and its id does not say so.
+    state = await engineApi.attachmentPrepareGet(jobId, engineOfSession(sessionId) ?? undefined)
   }
 }
 

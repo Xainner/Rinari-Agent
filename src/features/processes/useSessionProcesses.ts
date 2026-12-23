@@ -12,11 +12,7 @@ export function useSessionProcesses(sessionId: string, opts: { observeOutput?: b
   const ctx = useContext(ProcessesRuntimeContext)
   if (!ctx) throw new Error('useSessionProcesses debe usarse dentro de ProcessRuntimeProvider')
   const observeOutput = opts.observeOutput ?? false
-  const { subscribe, getSnapshot, select, refresh, stop, acknowledge, dismiss, pin } = ctx
-  const version = ctx.version
-  const epoch = ctx.epoch
-  const engineReady = ctx.engineReady
-  const hasCapability = ctx.hasCapability
+  const { subscribe, scopeOf, getSnapshot, select, refresh, stop, acknowledge, dismiss, pin } = ctx
 
   useEffect(() => {
     if (!sessionId) return
@@ -35,9 +31,8 @@ export function useSessionProcesses(sessionId: string, opts: { observeOutput?: b
       const snapshot = getSnapshot(sessionId)
       return {
         ...snapshot,
-        epoch,
-        engineReady,
-        hasCapability,
+        /** Changes when the Rinari it lives in starts again. */
+        epoch: scopeOf(sessionId).epoch,
         readFresh,
         select: (id: string | null) => select(sessionId, id),
         refresh: () => refresh(sessionId),
@@ -47,8 +42,9 @@ export function useSessionProcesses(sessionId: string, opts: { observeOutput?: b
         pin: (id: string | null) => pin(sessionId, id),
       }
     },
+    // `ctx` is another one with each change of what is known.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [getSnapshot, sessionId, version, epoch, engineReady, hasCapability, readFresh, select, refresh, stop, acknowledge, dismiss, pin],
+    [ctx, sessionId, readFresh, select, refresh, stop, acknowledge, dismiss, pin],
   )
 }
 

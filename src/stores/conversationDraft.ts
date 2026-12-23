@@ -26,6 +26,8 @@ export interface ConversationDraft {
   sessionId?: string
   /** El dueño eligió los permisos a mano: el valor del proyecto ya no los cambia. */
   permissionPicked?: boolean
+  /** The environment it is created in, for a pane of Boards; Normal's is the one in use. */
+  engine?: string
 }
 
 /** Un borrador por destino: el del proyecto A no se mezcla con el de B ni con el general. */

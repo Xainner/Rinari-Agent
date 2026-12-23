@@ -1,38 +1,146 @@
-import { useMemo } from 'react'
-import { useBoardStore, type BoardPane } from '../../stores/board'
-import { useProfileStore, inProfile } from '../profiles/profileStore'
+import { useLayoutEffect, useMemo, useRef } from 'react'
+import { useShallow } from 'zustand/react/shallow'
+import { engineOfSession, rememberSessionEngine } from '../../platform/environments'
+import { setBoardScope, useBoardStore, type BoardPane } from '../../stores/board'
+import { attentionCounts, useBoardStatusStore, type BoardAttentionCounts } from '../../stores/boardStatus'
+import { environmentOf, useEnvironments } from '../../stores/environments'
+import { useProfileStore } from '../profiles/profileStore'
 import { useOptionalEngineData } from '../engine/EngineContext'
 
-type ProfileData = {
+/** What says whose a pane is: the conversations and the projects the app knows. */
+export type PaneOwners = {
   sessionsById: Record<string, { rinari_profile_id?: string | null } | undefined>
   projects: ReadonlyArray<{ id: string; rinari_profile_id?: string | null }>
 }
 
+/** The owners the app last drew the board with, for whatever runs outside React. */
+let owners: PaneOwners | null = null
+
 /**
- * Whether a pane belongs to the active profile: its conversation's profile, or
- * for a draft its project's. A pane whose conversation is not loaded yet, or a
- * general draft, stays visible so nothing vanishes by mistake.
+ * The profile a pane belongs to: its conversation's, or for a draft its
+ * project's. While neither is loaded or says it, and for a general draft, the
+ * one it was opened in. `null` while nobody knows.
  */
-export function paneInProfile(pane: BoardPane, data: ProfileData | null, activeId: string | null): boolean {
-  if (!activeId || !data) return true
-  if (pane.sessionId) {
-    const session = data.sessionsById[pane.sessionId]
-    return session ? inProfile(session, activeId) : true
-  }
-  const projectId = pane.draft?.projectId
-  const project = projectId ? data.projects.find((item) => item.id === projectId) : undefined
-  return project ? inProfile(project, activeId) : true
+export function paneProfile(pane: BoardPane, data: PaneOwners | null = owners): string | null {
+  const owner = pane.sessionId
+    ? data?.sessionsById[pane.sessionId]
+    : data?.projects.find((item) => item.id === pane.draft?.projectId)
+  return owner?.rinari_profile_id ?? pane.profileId ?? null
 }
 
-/** The board's panes as the active profile sees them: one board per profile. */
-export function useProfilePanes(): BoardPane[] {
+/** Where a pane's conversation lives, or its project: what the lists say now, or what was kept. */
+function home({ sessionId, draft, engine }: BoardPane): string | null {
+  return engineOfSession(sessionId) ?? engineOfSession(draft?.sessionId) ?? engineOfSession(draft?.projectId) ?? engine ?? null
+}
+
+/**
+ * The environment a pane works in: its models, its settings and, for a draft,
+ * where its conversation will be created. `null` while nobody knows. A draft
+ * whose server is not paired any more starts where a new one would.
+ */
+export function paneEngine(pane: BoardPane): string | null {
+  const engine = home(pane)
+  return pane.draft && !(engine && environmentOf(engine)) ? useEnvironments.getState().defaultEngine : engine
+}
+
+/** Whether a pane is on screen. One without a known owner is, so nothing vanishes by mistake. */
+export function paneInProfile(pane: BoardPane, data: PaneOwners | null, activeId: string | null): boolean {
+  const profile = activeId ? paneProfile(pane, data) : null
+  return profile === null || profile === activeId
+}
+
+/** The profile on screen. Until the app hears which one is active, the one the board was left in. */
+function shownProfile({ activeId, loaded }: { activeId: string | null; loaded: boolean }, left: string | null): string | null {
+  return activeId ?? (loaded ? null : left)
+}
+
+const onScreen = (pane: BoardPane) => paneInProfile(pane, owners, shownProfile(useProfileStore.getState(), useBoardStore.getState().selectionProfile))
+
+// The board store holds every profile's panes and cannot ask whose they are:
+// its actions on more than one pane go through this same answer.
+setBoardScope(onScreen)
+
+/**
+ * Keeps in each pane what is known now of whose it is and where its conversation
+ * lives: at the next start the board comes up before the lists do, and a server
+ * may not answer. Then puts on screen the board of the active profile.
+ */
+function follow(): void {
+  useBoardStore.setState((state) => {
+    let changed = false
+    const panes = state.panes.map((pane) => {
+      const profileId = paneProfile(pane) ?? undefined
+      const engine = home(pane) ?? undefined
+      // Without this, what is asked about it would go to this computer's Rinari,
+      // which answers that it does not exist.
+      if (engine && engine === pane.engine && engineOfSession(pane.sessionId) === null) rememberSessionEngine(pane.sessionId, engine)
+      if (profileId === pane.profileId && engine === pane.engine) return pane
+      changed = true
+      return { ...pane, ...(profileId ? { profileId } : {}), ...(engine ? { engine } : {}) }
+    })
+    return changed ? { panes } : state
+  })
+  useBoardStore.getState().showProfile(useProfileStore.getState().activeId)
+}
+
+follow()
+useProfileStore.subscribe((state, before) => {
+  if (state.activeId !== before.activeId) follow()
+})
+useBoardStore.subscribe((state, before) => {
+  if (state.panes !== before.panes || state.selectionProfile !== before.selectionProfile) follow()
+})
+
+/** What the app knows now of conversations and projects. */
+function publishOwners(next: PaneOwners): void {
+  if (owners?.sessionsById === next.sessionsById && owners.projects === next.projects) return
+  owners = next
+  follow()
+}
+
+/**
+ * The panes on screen, in order: one board per profile. Commands, shortcuts,
+ * the bell and anything else that acts on Boards starts here. The sessions to
+ * follow are another list, every profile's (`BoardActivityController`): work
+ * in a hidden pane still has to be known.
+ */
+export function visiblePanes(): BoardPane[] {
+  return useBoardStore.getState().panes.filter(onScreen)
+}
+
+/** The focused pane, only if it can be seen. */
+export function focusedPane(): BoardPane | null {
+  const { focusedPaneId } = useBoardStore.getState()
+  return visiblePanes().find((pane) => pane.paneId === focusedPaneId) ?? null
+}
+
+/**
+ * `visiblePanes` for a component. `known` is for `App`, which holds the engine
+ * data itself instead of reading it from the context it provides.
+ */
+export function useProfilePanes(known?: PaneOwners): BoardPane[] {
   const panes = useBoardStore((state) => state.panes)
-  const activeId = useProfileStore((state) => state.activeId)
-  const data = useOptionalEngineData()
-  const sessionsById = data?.sessionsById
-  const projects = data?.projects
-  return useMemo(
-    () => (sessionsById && projects ? panes.filter((pane) => paneInProfile(pane, { sessionsById, projects }, activeId)) : panes),
-    [panes, sessionsById, projects, activeId],
+  const left = useBoardStore((state) => state.selectionProfile)
+  const profile = useProfileStore((state) => shownProfile(state, left))
+  const context = useOptionalEngineData()
+  const { sessionsById, projects } = known ?? context ?? {}
+  useLayoutEffect(() => {
+    if (sessionsById && projects) publishOwners({ sessionsById, projects })
+  }, [sessionsById, projects])
+  const shown = useMemo(
+    () => panes.filter((pane) => paneInProfile(pane, sessionsById && projects ? { sessionsById, projects } : owners, profile)),
+    [panes, sessionsById, projects, profile],
   )
+  // The session list is replaced on every refresh: the same panes keep the same array.
+  const last = useRef(shown)
+  if (last.current.length !== shown.length || last.current.some((pane, index) => pane !== shown[index])) last.current = shown
+  return last.current
+}
+
+/**
+ * The board's counters: the panes on screen, never another profile's. Every
+ * step of a turn publishes the statuses again; only a new number re-renders.
+ */
+export function useBoardCounts(panes: BoardPane[]): BoardAttentionCounts {
+  return useBoardStatusStore(useShallow((state) => attentionCounts(panes.flatMap((pane) => state.byPane[pane.paneId] ?? []))))
 }

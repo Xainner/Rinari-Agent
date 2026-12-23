@@ -37,36 +37,43 @@ function LevelBars({ level }: { level: number }) {
  * Micrófono del composer. Clic para empezar y clic para terminar, o mantener
  * Ctrl+Espacio en el texto. Lo dicho se inserta en el cursor; el composer
  * decide si se envía (ajuste «enviar al terminar», apagado por defecto).
+ * `engine`: el entorno de la conversación, si no es el que está en uso; lo que
+ * se dicta en un panel de este equipo no va al servidor que esté abierto.
  */
 export default function DictationButton({
   textareaRef,
+  engine,
   disabled,
   onText,
 }: {
   textareaRef: RefObject<HTMLTextAreaElement | null>
+  engine?: string
   disabled?: boolean
   onText: (text: string) => void
 }) {
   const { t, lang } = useI18n()
   const goSettings = useUIStore((s) => s.goSettings)
-  const [status, setStatus] = useState<SpeechStatus | null>(null)
+  // What an environment said is of that one: another one is asked again.
+  const [said, setSaid] = useState<{ engine?: string; status: SpeechStatus } | null>(null)
+  const status = said && said.engine === engine ? said.status : null
   const [setupOpen, setSetupOpen] = useState(false)
   const [now, setNow] = useState(() => Date.now())
 
   const refresh = useCallback(async () => {
     try {
-      const next = await engineApi.speechStatus()
-      setStatus(next)
+      const next = await engineApi.speechStatus(engine)
+      setSaid({ engine, status: next })
       return next
     } catch {
-      setStatus(null)
+      setSaid(null)
       return null
     }
-  }, [])
+  }, [engine])
   const progress = useSpeechModelEvents(refresh)
 
   const dictation = useDictation({
     language: status?.language || lang,
+    engine,
     onText,
     onError: (code) => toast.error(ERROR_KEYS[code] ? t(ERROR_KEYS[code]) : t('dictation.error.generic')),
   })
@@ -134,8 +141,8 @@ export default function DictationButton({
   async function download() {
     if (!status) return
     try {
-      await engineApi.speechModelDownload(status.model)
-      setStatus({ ...status, downloading: [...(status.downloading ?? []), status.model] })
+      await engineApi.speechModelDownload(status.model, engine)
+      setSaid({ engine, status: { ...status, downloading: [...(status.downloading ?? []), status.model] } })
     } catch (err) {
       toast.error(commandMessage(err))
     }
@@ -210,7 +217,7 @@ export default function DictationButton({
             )}
           </>
         )}
-        <button type="button" onClick={() => { setSetupOpen(false); goSettings('dictation') }} className="block text-xs text-[var(--accent)] hover:underline">
+        <button type="button" onClick={() => { setSetupOpen(false); goSettings('dictation', engine) }} className="block text-xs text-[var(--accent)] hover:underline">
           {t('dictation.openSettings')}
         </button>
       </PopoverContent>

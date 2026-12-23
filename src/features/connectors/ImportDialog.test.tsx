@@ -12,7 +12,7 @@ import { ImportDialog } from './ImportDialog'
 import { ProjectOffersPrompt } from './ProjectOffersPrompt'
 import { useProjectOffersCheck } from './connectorStore'
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); useProjectOffersCheck.setState({ root: null, nonce: 0 }) })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); useProjectOffersCheck.setState({ root: null, engine: undefined, nonce: 0 }) })
 
 const candidate = (patch: Partial<McpImportCandidate>): McpImportCandidate => ({
   key: 'claude_desktop:github', name: 'github', source: 'claude_desktop', source_label: 'Claude Desktop', transport: 'stdio',
@@ -94,8 +94,28 @@ it('asks once per server a trusted folder brings, and records only what was answ
   const db = dialog.querySelector('[data-key="db"]') as HTMLElement
   await user.click(within(db).getByRole('radio', { name: 'Usar en este proyecto' }))
   await user.click(save)
-  expect(decide).toHaveBeenCalledWith('C:/repo', [{ key: 'db', accept: true }])
+  expect(decide).toHaveBeenCalledWith('C:/repo', [{ key: 'db', accept: true }], undefined)
   await waitFor(() => expect(screen.queryByTestId('project-offers')).toBeNull())
+})
+
+it('what a folder of a server brings is asked for and answered there; «Más tarde» is of that one only', async () => {
+  const list = vi.spyOn(engineApi, 'mcpProjectOffersList').mockImplementation(async (path, engine) => (
+    { project: path, trusted: engine !== undefined, answered: 0, offers: [candidate({ key: 'db', name: 'db', source: 'project' })] }
+  ))
+  const decide = vi.spyOn(engineApi, 'mcpProjectOffersDecide').mockResolvedValue({ project: '/srv/app', created: [], failed: [], rejected: [] })
+  const user = userEvent.setup()
+  render(<I18nProvider lang="es"><ProjectOffersPrompt root="C:/repo" enabled /></I18nProvider>)
+  await waitFor(() => expect(list).toHaveBeenCalledWith('C:/repo', undefined))
+  // Trusted from the notice of a pane, while the chat in use is of this computer.
+  act(() => useProjectOffersCheck.getState().check('/srv/app', 'srv_1'))
+  await user.click(within(await screen.findByTestId('project-offers')).getByRole('button', { name: 'Más tarde' }))
+  await waitFor(() => expect(screen.queryByTestId('project-offers')).toBeNull())
+  act(() => useProjectOffersCheck.getState().check('/srv/app', 'srv_2'))
+  const dialog = await screen.findByTestId('project-offers')
+  await user.click(within(dialog).getByRole('radio', { name: 'Usar en este proyecto' }))
+  await user.click(within(dialog).getByTestId('offers-save'))
+  expect(decide).toHaveBeenCalledWith('/srv/app', [{ key: 'db', accept: true }], 'srv_2')
+  expect(new Set(list.mock.calls.filter(([path]) => path === '/srv/app').map(([, engine]) => engine))).toEqual(new Set(['srv_1', 'srv_2']))
 })
 
 it('an untrusted folder offers nothing, and trusting it asks again', async () => {

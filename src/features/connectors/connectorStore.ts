@@ -141,9 +141,9 @@ export function resetConnectorEvents(): void {
   useConnectorEvents.setState({ engines: {} })
 }
 
-/** Pide volver a mirar una carpeta (por ejemplo, justo después de confiar en ella). */
-export const useProjectOffersCheck = create<{ root: string | null; nonce: number; check: (root: string) => void }>((set) => ({
+/** Pide volver a mirar una carpeta (por ejemplo, justo después de confiar en ella). `engine`: el entorno donde está. */
+export const useProjectOffersCheck = create<{ root: string | null; engine?: string; nonce: number; check: (root: string, engine?: string) => void }>((set) => ({
   root: null,
   nonce: 0,
-  check: (root) => set((state) => ({ root, nonce: state.nonce + 1 })),
+  check: (root, engine) => set((state) => ({ root, engine, nonce: state.nonce + 1 })),
 }))

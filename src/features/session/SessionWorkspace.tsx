@@ -3,6 +3,8 @@ import { ResizeHandle } from '../../components/ui/resize-handle'
 import { useDragResize } from '../../hooks/useDragResize'
 import { useI18n } from '../../i18n'
 import { platform } from '../../platform'
+import { engineOfSession } from '../../platform/environments'
+import { useCapabilities } from '../engine/capabilities'
 import type { SessionSummary } from '../../services/engine'
 import {
   CHAT_MIN_DOCKED_WIDTH,
@@ -17,7 +19,7 @@ import { useDockSignalsStore } from '../../stores/dockSignals'
 import { automaticBrowserUiEnabled } from '../browser/automaticBrowserUi'
 import { useBrowserFrame } from '../browser/useBrowserFrame'
 import { FileWorkspaceProvider } from '../files/FileWorkspace'
-import { useOptionalEngineData, useOptionalRuntimeStore } from '../engine/EngineContext'
+import { useOptionalRuntimeStore } from '../engine/EngineContext'
 import { useFlow } from '../flow/useFlow'
 import { teamIdOfDockKey } from '../agency/AgencyData'
 import type { RuntimeStore } from '../engine/runtimeStore'
@@ -288,7 +290,7 @@ export default function SessionWorkspace({ sessionId, record, children, density,
   const runtime = useOptionalRuntimeStore()
   const chatRef = useRef<HTMLDivElement>(null)
   const closeSummary = useCallback(() => setSummary(sessionId, false), [setSummary, sessionId])
-  const flowSupported = useOptionalEngineData()?.status?.capabilities?.project_flow_v1 === true
+  const flowSupported = useCapabilities(engineOfSession(sessionId)).project_flow_v1 === true
 
   return (
     <FileWorkspaceProvider sessionId={sessionId} onOpen={revealFile} engineGeneration={engineGeneration}>

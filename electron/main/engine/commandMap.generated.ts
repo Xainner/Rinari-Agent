@@ -356,7 +356,7 @@ export const COMMAND_MAP: Record<string, CommandTranslation> = {
   "task_get": {"method":"task.get","params":[{"key":"path","from":"path","optional":false},{"key":"task_id","from":"task_id","optional":false}]},
   "task_tree": {"method":"task.tree","params":[{"key":"path","from":"path","optional":false}]},
   "tool_list": {"method":"tool.list","params":[]},
-  "turn_cancel": {"method":"session.turn.cancel","params":[{"key":"session_id","from":"session_id","optional":false}]},
+  "turn_cancel": {"method":"session.turn.cancel","params":[{"key":"session_id","from":"session_id","optional":false},{"key":"turn_id","from":"turn_id","optional":true}]},
   "turn_changes_get": {"method":"turn.changes.get","params":[{"key":"turn_id","from":"turn_id","optional":false}]},
   "turn_changes_review": {"method":"turn.changes.review","params":[{"key":"turn_id","from":"turn_id","optional":false},{"key":"path","from":"path","optional":false}]},
   "turn_changes_undo": {"method":"turn.changes.undo","params":[{"key":"turn_id","from":"turn_id","optional":false},{"key":"paths","from":"paths","optional":false},{"key":"apply_safe_only","from":"apply_safe_only","optional":false,"fallback":false}]},

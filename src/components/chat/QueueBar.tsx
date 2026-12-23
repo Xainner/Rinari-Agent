@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CalendarClock, ListOrdered } from 'lucide-react'
 import { toast } from 'sonner'
-import { commandMessage, engineApi, onEngineEvent, type QueuedPromptEntry } from '../../services/engine'
+import { commandMessage, engineApi } from '../../services/engine'
+import { refreshSessionQueue, useSessionQueue } from '../../features/engine/sessionQueue'
 import { useI18n } from '../../i18n'
 import { scheduleTaskName } from '../../features/schedules/scheduleModel'
 
@@ -21,51 +22,23 @@ export default function QueueBar({
   showInput?: boolean
 }) {
   const { t } = useI18n()
-  const [entries, setEntries] = useState<QueuedPromptEntry[]>([])
+  const entries = useSessionQueue(sessionId ?? '') ?? []
   const [draft, setDraft] = useState('')
 
-  const reload = useCallback(async () => {
-    if (!sessionId) {
-      setEntries([])
-      return
-    }
-    try {
-      const result = await engineApi.queueList(sessionId)
-      setEntries(
-        result.entries ??
-          result.queue.map((message) => ({ message_id: null, message, state: 'queued', origin: { kind: 'user' } })),
-      )
-    } catch {
-      // La cola es post-core: si el engine no la soporta, no rompe el chat.
-    }
-  }, [sessionId])
-
+  // The first load is the subscription's: only a turn that starts or ends asks again.
+  const asked = useRef(refreshKey)
   useEffect(() => {
-    void reload()
-  }, [reload, refreshKey])
-
-  useEffect(() => {
-    if (!sessionId) return
-    let unlisten: (() => void) | undefined
-    let disposed = false
-    void onEngineEvent((event) => {
-      if (event.event === 'session.queue.updated' && event.payload.session_id === sessionId) void reload()
-    }).then((stop) => {
-      if (disposed) stop()
-      else unlisten = stop
-    })
-    return () => {
-      disposed = true
-      unlisten?.()
-    }
-  }, [sessionId, reload])
+    if (asked.current === refreshKey) return
+    asked.current = refreshKey
+    if (sessionId) refreshSessionQueue(sessionId)
+  }, [sessionId, refreshKey])
 
   async function add() {
     if (!sessionId || draft.trim() === '') return
     try {
       await engineApi.queueAdd(sessionId, draft.trim())
       setDraft('')
-      await reload()
+      refreshSessionQueue(sessionId)
     } catch (err) {
       toast.error(commandMessage(err))
     }
@@ -75,7 +48,7 @@ export default function QueueBar({
     if (!sessionId) return
     try {
       await engineApi.queueClear(sessionId)
-      await reload()
+      refreshSessionQueue(sessionId)
     } catch (err) {
       toast.error(commandMessage(err))
     }

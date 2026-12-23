@@ -13,9 +13,10 @@ export class DictationError extends Error {
 /**
  * Sends a WAV to the Engine and waits for its text. The Engine answers with a
  * job at once and the result arrives as `speech.transcribed` / `speech.failed`
- * with that job id, so turns keep streaming meanwhile.
+ * with that job id, so turns keep streaming meanwhile. `engine`: the one of the
+ * conversation it is said to, if it is not the one in use.
  */
-export async function transcribe(wav: Uint8Array, language?: string): Promise<string> {
+export async function transcribe(wav: Uint8Array, language?: string, engine?: string): Promise<string> {
   let jobId: string | null = null
   const early: Array<{ event: string; payload: Record<string, unknown> }> = []
   let settle: ((value: string) => void) | null = null
@@ -39,7 +40,7 @@ export async function transcribe(wav: Uint8Array, language?: string): Promise<st
       settle = resolve
       fail = reject
     })
-    jobId = (await engineApi.speechTranscribe(toBase64(wav), language)).job_id
+    jobId = (await engineApi.speechTranscribe(toBase64(wav), language, engine)).job_id
     for (const item of early.splice(0)) handle(item.event, item.payload)
     let timer: ReturnType<typeof setTimeout> | undefined
     const timeout = new Promise<never>((_, reject) => {

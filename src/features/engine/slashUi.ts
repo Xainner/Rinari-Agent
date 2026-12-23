@@ -113,11 +113,12 @@ async function autocompact(deps: UiCommandDeps, text: string): Promise<boolean> 
       toast.error(translate(lang, 'autocompact.invalid'))
       return false
     }
-    const settings = await engineApi.contextSettingsGet()
+    const engine = engineOfSession(deps.sessionId) ?? undefined
+    const settings = await engineApi.contextSettingsGet(engine)
     const own = { ...(settings.model_compact_at ?? {}) }
     if (amount === null) delete own[modelId]
     else own[modelId] = amount
-    await engineApi.contextSettingsSet({ ...settings, model_compact_at: own })
+    await engineApi.contextSettingsSet({ ...settings, model_compact_at: own }, engine)
   }
   const now = text.trim() ? await engineApi.contextStatus({ session_id: deps.sessionId }) : status
   const model = now.model_alias ?? modelId

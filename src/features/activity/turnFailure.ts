@@ -1,4 +1,7 @@
+import type { I18nKey } from '../../i18n'
+import { errorText } from '../../services/engine'
 import type { ProviderTab } from '../../stores/ui'
+import type { TurnTimeline } from './types'
 
 /**
  * Por qué falló un turno, a partir de lo que dijo el Engine (`provider_error_code`,
@@ -59,6 +62,25 @@ export function turnFailure(details: Record<string, unknown> | undefined, errorC
     providerCode: text(details.provider_response_code),
     requestId: text(details.request_id),
   }
+}
+
+/**
+ * Why a turn failed, in one sentence and in the app's language: its cause, or
+ * the error by its code when none is proven (#68). Where what the provider
+ * answered does not go below (`alone`), it does not send anybody to look there.
+ */
+export function failureText(
+  turn: Pick<TurnTimeline, 'error' | 'errorCode' | 'errorDetails'>,
+  t: (key: I18nKey, vars?: Record<string, string | number>) => string,
+  alone = false,
+): string {
+  const cause = turnFailure(turn.errorDetails, turn.errorCode)
+  if (!cause) return turn.errorCode ? errorText(turn.errorCode, turn.error) : turn.error || t('turnResult.failed')
+  const said = t(alone && cause.kind === 'request' ? 'failure.requestAlone' : `failure.${cause.kind}` as I18nKey, {
+    provider: cause.providerAlias ?? t('failure.theProvider'),
+    model: cause.model ?? t('failure.thisModel'),
+  })
+  return cause.retryAfterS === undefined ? said : `${said} ${t('failure.retryAfter', { seconds: Math.ceil(cause.retryAfterS) })}`
 }
 
 /** Dónde se revisa cada causa en Ajustes > Proveedores; `null` = no hay pantalla que ayude. */

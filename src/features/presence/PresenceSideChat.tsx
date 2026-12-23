@@ -8,9 +8,12 @@ import type { AttachmentRef } from '../../types'
 import { dispatchAction } from '../../services/actions'
 import { usePresenceStore } from '../../stores/presence'
 import { useSessionDockStore } from '../../stores/sessionDock'
+import { useUIStore } from '../../stores/ui'
+import { engineOfSession } from '../../platform/environments'
 import { usePaneSession } from '../board/usePaneSession'
 import { ReadTrackingContext } from '../board/useResultVisibility'
 import { useEngineCommands, useEngineData } from '../engine/EngineContext'
+import { shownAlias } from '../engine/environmentCatalog'
 import { runUiCommand } from '../engine/slashUi'
 import type { SendOptions } from '../engine/useEngineSession'
 import { art } from '../rinari/art'
@@ -47,9 +50,9 @@ function PresenceSideConversation({ presenceId, hostSessionId }: { presenceId: s
   const { ask: confirm, dialog: confirmDialog } = useConfirm()
   const session = usePaneSession(presenceId)
   const revealDock = useSessionDockStore((state) => state.reveal)
-  const steering = data.status?.capabilities.turn_steering_v1 === true
+  const steering = session.capabilities.turn_steering_v1 === true
   // Un Engine anterior no conoce `context`: sin él, el mensaje va solo.
-  const withContext = data.status?.capabilities.turn_context_v1 === true
+  const withContext = session.capabilities.turn_context_v1 === true
   const context = useMemo(() => (withContext ? { session_id: hostSessionId } : undefined), [hostSessionId, withContext])
   const send = useCallback(
     (text: string, attachments: AttachmentRef[] = [], options: SendOptions = {}) =>
@@ -63,13 +66,13 @@ function PresenceSideConversation({ presenceId, hostSessionId }: { presenceId: s
         <PresenceAwayNotice />
         <ZoneBoundary zone="presence-side">
           <ChatView
-            processesInPanel={data.status?.capabilities.desktop_terminal_v1 === true}
+            processesInPanel={session.capabilities.desktop_terminal_v1 === true}
             homeContext={{ projectName: null, changedFiles: null }}
             homeVariant="pane"
             messages={session.messages}
             sessionId={presenceId}
             isStreaming={session.busy}
-            engineReady={data.ready}
+            engineReady={session.connected}
             onSend={send}
             onUiCommand={(name, text) => runUiCommand(name, text, {
               sessionId: presenceId,
@@ -85,14 +88,14 @@ function PresenceSideConversation({ presenceId, hostSessionId }: { presenceId: s
             onStop={session.stop}
             onSteer={steering ? (text, files, now) => commands.steerTo(presenceId, text, files, now, context) : undefined}
             onQueue={steering ? (text, files) => commands.queueTo(presenceId, text, files) : undefined}
-            onOpenProviders={() => dispatchAction('settings')}
-            models={data.models}
-            providers={data.providers}
-            activeAlias={session.activeModel?.alias ?? null}
+            onOpenProviders={() => useUIStore.getState().goSettings('providers', engineOfSession(presenceId))}
+            models={session.catalog.models}
+            providers={session.catalog.providers}
+            activeAlias={shownAlias(session.activeModel, session.catalog)}
             activeModel={session.activeModel}
             onUseModel={session.useModel}
-            onDiscoverModels={() => void commands.discoverCatalog()}
-            onRefreshModels={commands.refreshModels}
+            onDiscoverModels={session.catalog.discover}
+            onRefreshModels={session.catalog.refresh}
             sessionMode={session.record?.mode ?? null}
             onModeChange={session.setMode}
             reasoningEffort={session.reasoningEffort}
@@ -101,7 +104,7 @@ function PresenceSideConversation({ presenceId, hostSessionId }: { presenceId: s
             onResolveApproval={session.resolveApproval}
             permissionProfile={session.record?.permission_profile ?? 'workspace'}
             effectivePermissionProfile={session.record?.effective_permission_profile ?? 'workspace'}
-            permissionProfilesV2={data.status?.capabilities.permission_profiles_v2 === true}
+            permissionProfilesV2={session.capabilities.permission_profiles_v2 === true}
             onPermissionChange={session.setPermission}
             onSearchFiles={session.searchFiles}
             historyNote={data.historyInfo[presenceId] ?? null}

@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { FileText, Folder, GitBranch, GitBranchPlus, MessagesSquare } from 'lucide-react'
 import { toast } from 'sonner'
 import { useI18n } from '../../i18n'
 import { desktopApi, type QuestionRequest } from '../../services/desktop'
 import { commandMessage } from '../../services/engine'
+import { useAskedFocus, type AskedQuestion } from '../questions/askedQuestion'
 
 export interface SessionOffer {
   title: string
@@ -27,10 +28,12 @@ export function offerOf(request: QuestionRequest): SessionOffer | null {
  * better in its own conversation and waits for the answer. Nothing opens
  * unless the owner chooses «Nueva sesión».
  */
-export function OfferCard({ request, offer, onResolved }: { request: QuestionRequest; offer: SessionOffer; onResolved: () => void }) {
+export function OfferCard({ request, offer, onResolved, asked }: { request: QuestionRequest; offer: SessionOffer; onResolved: () => void; asked?: AskedQuestion | null }) {
   const { t } = useI18n()
   const [busy, setBusy] = useState(false)
   const [expanded, setExpanded] = useState(false)
+  const heading = useRef<HTMLHeadingElement>(null)
+  useAskedFocus(asked, () => heading.current)
   const answer = async (choice: 'new_session' | 'here') => {
     setBusy(true)
     try {
@@ -47,7 +50,7 @@ export function OfferCard({ request, offer, onResolved }: { request: QuestionReq
         <span className="act-tile" data-state="running" aria-hidden="true"><GitBranchPlus size={13} /></span>
         <div className="min-w-0 flex-1">
           <p className="offer-card-kicker">{t('children.offer.question')}</p>
-          <h3 className="offer-card-title">{offer.title}</h3>
+          <h3 ref={heading} tabIndex={-1} className="offer-card-title">{offer.title}</h3>
         </div>
       </div>
       {offer.reason && <p className="offer-card-reason">{offer.reason}</p>}

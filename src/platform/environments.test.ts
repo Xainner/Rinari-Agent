@@ -1,8 +1,20 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { engineOfSession, forgetEngine, livesHere, rememberEventEngine, rememberSessionEngine, resetEnvironmentsForTests } from './environments'
+import { engineForCall, engineOfSession, forgetEngine, livesHere, rememberEventEngine, rememberSessionEngine, resetEnvironmentsForTests, setContextEngine } from './environments'
 
 afterEach(() => resetEnvironmentsForTests())
+
+describe('engineForCall', () => {
+  it('a file that a conversation keeps is asked for where that conversation lives', () => {
+    rememberSessionEngine('ses-far', 'srv-1')
+    expect(engineForCall({ uri: 'artifact://ses-far/attachments/foto.png', max_bytes: null })).toBe('srv-1')
+    // Of one that nobody knows, or that is no file of a conversation: the environment in use.
+    setContextEngine('srv-2')
+    expect(engineForCall({ uri: 'artifact://ses-unknown/attachments/foto.png' })).toBe('srv-2')
+    expect(engineForCall({ uri: 'https://example.com/ses-far/foto.png' })).toBe('srv-2')
+    expect(engineForCall({ uri: 'artifact://ses-far/attachments/foto.png' }, 'srv-3')).toBe('srv-3')
+  })
+})
 
 describe('livesHere', () => {
   it('una conversación de este equipo, o de ningún entorno conocido, es de aquí', () => {

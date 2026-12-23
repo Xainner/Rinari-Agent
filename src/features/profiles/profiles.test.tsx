@@ -64,6 +64,7 @@ describe('profile filtering', () => {
   it('shows only the active profile, and everything when there is none', () => {
     expect(inProfile({ rinari_profile_id: 'trabajo' }, 'default')).toBe(false)
     expect(inProfile({}, 'default')).toBe(true)
+    expect(inProfile({}, 'trabajo')).toBe(true)
     expect(inProfile({ rinari_profile_id: 'trabajo' }, null)).toBe(true)
   })
 
@@ -202,6 +203,20 @@ describe('pending in other profiles (#34)', () => {
     act(() => useProfileStore.setState({ activeId: 'default' }))
     view.rerender(<Probe record={{ id: 'other', rinari_profile_id: 'trabajo' }} />)
     expect(openDraft).toHaveBeenCalledTimes(1)
+  })
+
+  it('a conversation that does not say its profile opens in the one on screen', async () => {
+    const activate = vi.spyOn(engineApi, 'bundleActivate').mockResolvedValue({ active_id: 'default', previous_id: 'trabajo', profile: profiles[0] })
+    act(() => useProfileStore.setState({ activeId: 'trabajo' }))
+    const openDraft = vi.fn()
+    function Probe({ record }: { record: { id: string } }) {
+      useProfileWorkspace({ ready: false, activeRecord: record, refreshSessions: vi.fn(), refreshProjects: vi.fn(), openDraft })
+      return null
+    }
+    render(<Probe record={{ id: 'old' }} />)
+    await act(async () => { await switchToProfileOf(undefined) })
+    expect(activate).not.toHaveBeenCalled()
+    expect(openDraft).not.toHaveBeenCalled()
   })
 
   it('the Presence opens from any profile instead of a new draft (8-dic)', () => {

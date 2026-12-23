@@ -4,6 +4,7 @@ import {
   createInitialTimelineState,
   turnTimelineReducer,
   type TimelineAction,
+  type TimelineBatch,
 } from '../activity/turnTimelineReducer'
 
 /**
@@ -46,7 +47,8 @@ export function createRuntimeStore(): RuntimeStore {
         approvals: current.approvals,
       }
       let next = before
-      for (const action of actions) next = turnTimelineReducer(next, action)
+      const batch: TimelineBatch = {}
+      for (const action of actions) next = turnTimelineReducer(next, action, batch)
       if (next === before) return
       set({
         threads: next.threads,

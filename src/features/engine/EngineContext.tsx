@@ -27,7 +27,7 @@ type CommandKeys =
   | 'closeSession' | 'renameSession' | 'pinSession' | 'archiveSession' | 'restoreSession' | 'forkSession' | 'deleteSession'
   | 'refreshProjects' | 'openProject' | 'updateProject' | 'removeProject'
   | 'loadProjectStatus' | 'loadProjectIntelligence' | 'trustProject'
-  | 'activeModelFor' | 'isBusy'
+  | 'isBusy'
 
 const COMMAND_KEYS: readonly CommandKeys[] = [
   'startEngine', 'shutdownEngine', 'restartEngine', 'refreshStatus', 'refreshSessions',
@@ -41,7 +41,7 @@ const COMMAND_KEYS: readonly CommandKeys[] = [
   'closeSession', 'renameSession', 'pinSession', 'archiveSession', 'restoreSession', 'forkSession', 'deleteSession',
   'refreshProjects', 'openProject', 'updateProject', 'removeProject',
   'loadProjectStatus', 'loadProjectIntelligence', 'trustProject',
-  'activeModelFor', 'isBusy',
+  'isBusy',
 ]
 
 export type EngineCommands = Pick<EngineSession, CommandKeys> & { runtime: RuntimeStore }
@@ -50,7 +50,7 @@ type DataKeys =
   | 'status' | 'ready' | 'engineGeneration'
   | 'sessions' | 'sessionsById' | 'activeSession' | 'sessionsLoaded' | 'sessionsError'
   | 'historyInfo' | 'historyPhases' | 'historyPhase' | 'closedSessions' | 'archivedSessions'
-  | 'providers' | 'models' | 'catalogLoaded' | 'catalogError' | 'activeModel'
+  | 'providers' | 'models' | 'catalogEngine' | 'catalogLoaded' | 'catalogError' | 'activeModel'
   | 'projects' | 'archivedProjects' | 'projectsError'
   | 'projectStatusByRoot' | 'projectStatusErrorByRoot' | 'projectIntelByRoot'
   | 'activeProjectRoot' | 'activeGitStatus' | 'activeGitError'
@@ -94,6 +94,7 @@ export function EngineProvider({ session, children }: { session: EngineSession; 
     archivedSessions: session.archivedSessions,
     providers: session.providers,
     models: session.models,
+    catalogEngine: session.catalogEngine,
     catalogLoaded: session.catalogLoaded,
     catalogError: session.catalogError,
     activeModel: session.activeModel,
@@ -112,7 +113,7 @@ export function EngineProvider({ session, children }: { session: EngineSession; 
     session.status, session.ready, session.engineGeneration,
     session.sessions, session.sessionsById, session.activeSession, session.sessionsLoaded, session.sessionsError,
     session.historyInfo, session.historyPhases, session.historyPhase, session.closedSessions, session.archivedSessions,
-    session.providers, session.models, session.catalogLoaded, session.catalogError, session.activeModel,
+    session.providers, session.models, session.catalogEngine, session.catalogLoaded, session.catalogError, session.activeModel,
     session.projects, session.archivedProjects, session.projectsError,
     session.projectStatusByRoot, session.projectStatusErrorByRoot, session.projectIntelByRoot,
     session.activeProjectRoot, session.activeGitStatus, session.activeGitError,

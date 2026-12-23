@@ -3,14 +3,21 @@ import { useCallback, useMemo } from 'react'
 import { ChevronsLeft, MessageSquarePlus, X } from 'lucide-react'
 import { useI18n } from '../../i18n'
 import ChatView from '../../components/ChatView'
+import { useCapabilities } from '../engine/capabilities'
 import { useEngineCommands, useEngineData } from '../engine/EngineContext'
+import { shownAlias, useEnvironmentCatalog } from '../engine/environmentCatalog'
+import { selectSessionModel } from '../engine/sessionSelectors'
+import { LOCAL_ENGINE } from '../../platform/environments'
 import { paneDraftKey, useBoardStore, type BoardPane, type PaneDraft } from '../../stores/board'
+import { environmentOf, useEnvironments } from '../../stores/environments'
 import { selectReasoning, useSessionUiStore } from '../../stores/sessionUi'
 import type { DraftPermission } from '../../stores/conversationDraft'
 import type { AttachmentRef } from '../../types'
 import type { ModelSummary } from '../../services/engine'
 import { cn } from '../../lib/utils'
 import { movePaneDraft } from '../projects/draftProject'
+import { paneEngine } from './profilePanes'
+import { panesOnFolderOf } from './sharedFolder'
 import { toast } from 'sonner'
 
 const EMPTY_SEARCH = Promise.resolve({ root: '', files: [] })
@@ -19,17 +26,20 @@ const EMPTY_SEARCH = Promise.resolve({ root: '', files: [] })
  * Panel de una conversación nueva que aún no existe. Tiene composer, modo,
  * permisos y modelo, pero ninguna sesión: no consulta historial, procesos ni
  * notificaciones. Con el primer mensaje se crea la sesión (del proyecto o
- * general) y el panel pasa a ser un panel normal de esa sesión.
+ * general) y el panel pasa a ser un panel normal de esa sesión. Nace en el
+ * entorno del panel, el que dice su chip: no en el de Normal ni en el de otro.
  */
 export default function DraftPane({
   pane,
   focused,
+  pointed,
   onFocus,
   onRemove,
   onOpenProviders,
 }: {
   pane: BoardPane & { draft: PaneDraft }
   focused: boolean
+  pointed?: boolean
   onFocus: (paneId: string) => void
   onRemove: (paneId: string) => void
   onOpenProviders: () => void
@@ -38,6 +48,7 @@ export default function DraftPane({
   const commands = useEngineCommands()
   const data = useEngineData()
   const updatePaneDraft = useBoardStore((state) => state.updatePaneDraft)
+  const setDraftEngine = useBoardStore((state) => state.setDraftEngine)
   const materializePane = useBoardStore((state) => state.materializePane)
   const setCollapsed = useBoardStore((state) => state.setCollapsed)
   const expandPane = useBoardStore((state) => state.expandPane)
@@ -48,14 +59,21 @@ export default function DraftPane({
     () => (pane.draft.projectId ? data.projects.find((item) => item.id === pane.draft.projectId) ?? null : null),
     [data.projects, pane.draft.projectId],
   )
-  // Con la sesión ya creada (un primer envío que no salió), el suyo.
-  const activeModel = pane.draft.model ?? (pane.draft.sessionId ? commands.activeModelFor(pane.draft.sessionId) : null) ?? data.activeModel
+  const engine = useEnvironments(() => paneEngine(pane)) ?? LOCAL_ENGINE
+  const connected = useEnvironments(() => (engine === LOCAL_ENGINE ? data.ready : environmentOf(engine)?.state === 'ready'))
+  const catalog = useEnvironmentCatalog(engine)
+  const capabilities = useCapabilities(engine)
+  // Con la sesión ya creada (un primer envío que no salió), el suyo; si no, el
+  // que tendrá al nacer.
+  const activeModel = pane.draft.model
+    ?? selectSessionModel(catalog.models, pane.draft.sessionId ? data.sessionsById[pane.draft.sessionId] : null)
+    ?? catalog.models.find((model) => model.active) ?? null
   const title = t('sidebar.newChat')
 
   const send = useCallback(async (text: string, attachments: AttachmentRef[] = [], options?: SendOptions) => {
     const current = useBoardStore.getState().panes.find((item) => item.paneId === pane.paneId)
     if (!current?.draft) return false
-    const sessionId = await commands.materializeDraft({ key, ...current.draft }, {
+    const sessionId = await commands.materializeDraft({ key, ...current.draft, engine: paneEngine(current) ?? undefined }, {
       activate: false,
       // No quedó puesto: este envío lo dice y el siguiente sale con el de la conversación.
       onModelNotSet: () => updatePaneDraft(pane.paneId, { model: null }),
@@ -81,14 +99,7 @@ export default function DraftPane({
     const chosen = data.projects.find((item) => item.id === projectId)
     if (!chosen) return
     const others = useBoardStore.getState().panes.filter((other) => other.paneId !== pane.paneId)
-    const shared = [
-      ...others
-        .map((other) => data.sessionsById[other.sessionId])
-        .filter((session): session is NonNullable<typeof session> => Boolean(session))
-        .filter((session) => session.project_id === chosen.id || (session.project_root !== null && (session.project_root === chosen.root || session.project_root === chosen.canonical_root)))
-        .map((session) => session.title || session.id),
-      ...others.filter((other) => other.draft?.projectId === chosen.id).map(() => t('sidebar.newChat')),
-    ]
+    const shared = panesOnFolderOf(chosen, others, data.sessionsById, t('sidebar.newChat'))
     if (shared.length > 0) {
       toast.warning(t('board.sameProject.title'), { description: t('board.sameProject.body', { project: chosen.name || chosen.root, panes: shared.join(', ') }) })
     }
@@ -111,6 +122,7 @@ export default function DraftPane({
       data-pane-id={pane.paneId}
       data-draft
       data-focused={focused || undefined}
+      data-pointed={pointed || undefined}
       className={cn('session-pane', focused && 'is-focused')}
       style={{ width: pane.width }}
       onPointerDownCapture={focus}
@@ -138,19 +150,25 @@ export default function DraftPane({
             messages={[]}
             sessionId=""
             composerDraftKey={key}
-            draftProject={{ projectId: pane.draft.projectId, onChange: chooseProject }}
+            draftProject={{
+              projectId: pane.draft.projectId,
+              onChange: chooseProject,
+              engine,
+              onEngineChange: (next) => setDraftEngine(pane.paneId, next),
+              locked: Boolean(pane.draft.sessionId),
+            }}
             isStreaming={false}
-            engineReady={data.ready}
+            engineReady={connected}
             onSend={send}
             onStop={() => {}}
             onOpenProviders={onOpenProviders}
-            models={data.models}
-            providers={data.providers}
-            activeAlias={activeModel?.alias ?? null}
+            models={catalog.models}
+            providers={catalog.providers}
+            activeAlias={shownAlias(activeModel, catalog)}
             activeModel={activeModel}
             onUseModel={(model: ModelSummary) => updatePaneDraft(pane.paneId, { model })}
-            onDiscoverModels={() => void commands.discoverCatalog()}
-            onRefreshModels={commands.refreshModels}
+            onDiscoverModels={catalog.discover}
+            onRefreshModels={catalog.refresh}
             sessionMode={pane.draft.mode}
             onModeChange={(mode) => updatePaneDraft(pane.paneId, { mode })}
             reasoningEffort={reasoningEffort}
@@ -159,7 +177,7 @@ export default function DraftPane({
             onResolveApproval={() => {}}
             permissionProfile={pane.draft.permissionProfile}
             effectivePermissionProfile={pane.draft.permissionProfile}
-            permissionProfilesV2={data.status?.capabilities.permission_profiles_v2 === true}
+            permissionProfilesV2={capabilities.permission_profiles_v2 === true}
             onPermissionChange={(profile) => updatePaneDraft(pane.paneId, { permissionProfile: profile as DraftPermission })}
             onSearchFiles={() => EMPTY_SEARCH}
             historyNote={null}

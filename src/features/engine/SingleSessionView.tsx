@@ -3,6 +3,8 @@ import ChatView from '../../components/ChatView'
 import QueueBar from '../../components/chat/QueueBar'
 import { ReadTrackingContext } from '../board/useResultVisibility'
 import SessionWorkspace from '../session/SessionWorkspace'
+import { engineOfSession } from '../../platform/environments'
+import { useCapabilities } from './capabilities'
 import { useEngineCommands, useEngineData, useRuntimeStore } from './EngineContext'
 import { selectSessionModel, useSessionBusy, useSessionThread, useSessionTimelines } from './sessionSelectors'
 import { selectReasoning, useSessionUiStore } from '../../stores/sessionUi'
@@ -14,7 +16,7 @@ import { useConfirm } from '../../components/ui/useConfirm'
 import { useConversationDraftStore } from '../../stores/conversationDraft'
 import { ZoneBoundary } from '../../components/ZoneBoundary'
 import { moveNormalDraft } from '../projects/draftProject'
-import { workRoot } from '../projects/workRoot'
+import { folderKey, workRoot } from '../projects/workRoot'
 import type { HomePersona } from '../home/HomeWelcome'
 import { PauseCircle } from 'lucide-react'
 import { useI18n } from '../../i18n'
@@ -67,7 +69,8 @@ export default function SingleSessionView({
   const messages = useSessionThread(store, sessionId)
   const timelines = useSessionTimelines(store, sessionId)
   const busy = useSessionBusy(store, sessionId)
-  const steering = data.status?.capabilities.turn_steering_v1 === true
+  const capabilities = useCapabilities(engineOfSession(sessionId))
+  const steering = capabilities.turn_steering_v1 === true
   const reasoningEffort = useSessionUiStore(selectReasoning(preferenceKey))
   const setReasoningFor = useSessionUiStore((state) => state.setReasoningFor)
   const onReasoningChange = useCallback(
@@ -83,7 +86,7 @@ export default function SingleSessionView({
       ? data.projects.find((item) => item.root === record.project_root) ?? null
       : draft?.projectId ? data.projects.find((item) => item.id === draft.projectId) ?? null : null
   const gitRoot = record?.kind === 'PROJECT' ? workRoot(record) : null
-  const gitStatus = gitRoot ? (data.projectStatusByRoot[gitRoot] ?? null) : null
+  const gitStatus = gitRoot ? (data.projectStatusByRoot[folderKey(gitRoot, engineOfSession(sessionId))] ?? null) : null
   // An agent's conversation without its own choice runs with the agent's
   // effort and model: the composer says so instead of «Predeterminado».
   const agent = persona && persona.sessionId === sessionId ? persona : undefined
@@ -108,8 +111,8 @@ export default function SingleSessionView({
       record={record}
       density="normal"
       focused
-      browserEnabled={data.status?.capabilities.browser_view_v1 === true}
-      terminalEnabled={data.status?.capabilities.desktop_terminal_v1 === true}
+      browserEnabled={capabilities.browser_view_v1 === true}
+      terminalEnabled={capabilities.desktop_terminal_v1 === true}
       engineGeneration={data.engineGeneration}
       busy={busy}
     >
@@ -117,7 +120,7 @@ export default function SingleSessionView({
       <ChatView
         queue={haltedNote || queueBar ? <>{haltedNote}{queueBar}</> : undefined}
         assistantName={agent?.agentName}
-        processesInPanel={data.status?.capabilities.desktop_terminal_v1 === true}
+        processesInPanel={capabilities.desktop_terminal_v1 === true}
         homePersona={agent}
         presence={presence}
         onRinari={presence ? undefined : onRinari}
@@ -128,7 +131,7 @@ export default function SingleSessionView({
         messages={messages}
         sessionId={sessionId}
         composerDraftKey={draft?.key}
-        draftProject={draft ? { projectId: draft.projectId, onChange: (projectId) => { moveNormalDraft(projectId) } } : undefined}
+        draftProject={draft ? { projectId: draft.projectId, onChange: (projectId) => { moveNormalDraft(projectId) }, locked: Boolean(draft.sessionId) } : undefined}
         isStreaming={busy}
         engineReady={data.ready}
         onSend={commands.send}
@@ -165,7 +168,7 @@ export default function SingleSessionView({
         onResolveApproval={(id, decision) => void commands.resolveApproval(id, decision)}
         permissionProfile={record?.permission_profile ?? draft?.permissionProfile ?? 'workspace'}
         effectivePermissionProfile={record?.effective_permission_profile ?? draft?.permissionProfile ?? 'workspace'}
-        permissionProfilesV2={data.status?.capabilities.permission_profiles_v2 === true}
+        permissionProfilesV2={capabilities.permission_profiles_v2 === true}
         onPermissionChange={(profile) => void commands.setPermission(profile)}
         onSearchFiles={commands.searchFiles}
         processesOpenSignal={processesOpenSignal}

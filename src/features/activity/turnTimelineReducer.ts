@@ -25,7 +25,9 @@ export type TimelineAction =
   | { type: 'engine/event'; event: EngineEventMsg; now: number }
   | { type: 'message/sent'; sessionId: string; message: ChatMessage }
   | { type: 'turn/ack'; turnId: string; sessionId: string; now: number }
-  | { type: 'turn/cancelling'; sessionId: string }
+  | { type: 'turn/cancelling'; turnId: string }
+  /** It could not be asked to stop: it goes on, and so does what it was waiting for. */
+  | { type: 'turn/uncancelled'; turnId: string }
   | { type: 'steer/sent'; sessionId: string; turnId: string; steerId: string; content: string; now: number; interrupted?: boolean }
   | { type: 'busy/set'; sessionId: string; busy: boolean }
   | { type: 'history/loaded'; sessionId: string; messages: ChatMessage[] }
@@ -35,6 +37,8 @@ export type TimelineAction =
   | { type: 'snapshot/restored'; snapshot: unknown; now: number }
   /** Aprobaciones que ya esperaban al conectar (`approval.list`): cuentan como «te espera». */
   | { type: 'approvals/restored'; approvals: unknown[] }
+  /** Requests that list no longer has: nobody waits for their answer any more. */
+  | { type: 'approvals/gone'; approvalIds: readonly string[] }
   | { type: 'approval/resolving'; approvalId: string }
   | { type: 'approval/pending'; approvalId: string }
 
@@ -97,6 +101,84 @@ function expiryOf(value: unknown): number | undefined {
   if (typeof value !== 'string' || !value) return undefined
   const parsed = Date.parse(value)
   return Number.isFinite(parsed) ? parsed : undefined
+}
+
+function approvalFields(
+  payload: Record<string, unknown>,
+  status: ApprovalTimelineItem['status'],
+  prior?: ApprovalTimelineItem,
+): Omit<ApprovalTimelineItem, 'id' | 'activitySeq' | 'occurredAt'> {
+  return {
+    type: 'approval',
+    approvalId: text(payload.approval_id),
+    status,
+    capability: text(payload.capability) || text(payload.tool) || prior?.capability || '',
+    target: text(payload.target) || prior?.target,
+    risk: text(payload.risk) || prior?.risk || 'medium',
+    description: text(payload.description) || prior?.description || '',
+    decision: text(payload.decision) || prior?.decision,
+    choices: Array.isArray(payload.choices)
+      ? payload.choices.filter((choice): choice is string => typeof choice === 'string')
+      : prior?.choices,
+    ruleId: text(payload.rule_id) || prior?.ruleId,
+    reusable: typeof payload.reusable === 'boolean' ? payload.reusable : prior?.reusable,
+    grantScope: payload.grant_scope === 'project' || payload.grant_scope === 'chats' || payload.grant_scope === 'mcp_tool' ? payload.grant_scope : prior?.grantScope,
+    grantTarget: text(payload.grant_target) || prior?.grantTarget,
+    exact: payload.binding_mode === 'exact' || prior?.exact || undefined,
+    reason: text(payload.reason) || prior?.reason,
+    expiresAt: expiryOf(payload.expires_at) ?? prior?.expiresAt,
+    ...(payload.paused === true || prior?.paused ? { paused: true } : {}),
+  }
+}
+
+/** A request waiting for the owner, with its card: from its event, or from the Engine's list. */
+function pendingApproval(payload: Record<string, unknown>): PendingApproval {
+  const fields = approvalFields(payload, 'pending')
+  return {
+    approval_id: fields.approvalId,
+    session_id: text(payload.session_id),
+    turn_id: text(payload.turn_id),
+    capability: fields.capability,
+    target: fields.target || null,
+    risk: fields.risk,
+    description: fields.description,
+    status: 'pending',
+    ...(fields.expiresAt !== undefined ? { expires_at: fields.expiresAt } : {}),
+    card: { id: `approval:${fields.approvalId}`, activitySeq: 0, occurredAt: 0, ...fields },
+  }
+}
+
+const settledRequest = (item: TimelineItem): item is ApprovalTimelineItem => item.type === 'approval' && item.status !== 'pending' && item.status !== 'resolving'
+
+/** Without these requests; a turn that only waited for them goes on. */
+function withoutApprovals(state: TurnTimelineState, gone: ReadonlySet<string>): TurnTimelineState {
+  const approvals = state.approvals.filter((item) => !gone.has(item.approval_id))
+  if (approvals.length === state.approvals.length) return state
+  let timelines = state.timelines
+  for (const { turn_id: turnId } of state.approvals.filter((item) => gone.has(item.approval_id))) {
+    const turn = turnId ? timelines[turnId] : undefined
+    if (turn?.status !== 'approval' || approvals.some((item) => item.turn_id === turnId)) continue
+    timelines = { ...timelines, [turn.turnId]: { ...turn, status: 'running' } }
+  }
+  return { ...state, timelines, approvals }
+}
+
+/** The request being answered (or open again), also inside a subagent; without an id, every open one. The same list if there is none. */
+function withApprovalStatus(items: TimelineItem[], approvalId: string | null, status: 'pending' | 'resolving'): TimelineItem[] {
+  let changed = false
+  const next = items.map((item): TimelineItem => {
+    // One that was settled meanwhile (in another window) does not open again.
+    if (item.type === 'approval' && (approvalId === null || item.approvalId === approvalId) && item.status !== status && (item.status === 'pending' || item.status === 'resolving')) {
+      changed = true
+      return { ...item, status }
+    }
+    if (item.type !== 'agent' || !item.items) return item
+    const inner = withApprovalStatus(item.items, approvalId, status)
+    if (inner === item.items) return item
+    changed = true
+    return { ...item, items: inner }
+  })
+  return changed ? next : items
 }
 
 function defaultTimeline(turnId: string, sessionId: string, now: number): TurnTimeline {
@@ -550,30 +632,7 @@ function mergeEventItem(
           ? 'denied'
           : 'allowed'
         : 'pending'
-    return {
-      id,
-      type: 'approval',
-      activitySeq,
-      occurredAt,
-      approvalId: text(payload.approval_id),
-      status,
-      capability: text(payload.capability) || text(payload.tool) || prior?.capability || '',
-      target: text(payload.target) || prior?.target,
-      risk: text(payload.risk) || prior?.risk || 'medium',
-      description: text(payload.description) || prior?.description || '',
-      decision: decision || prior?.decision,
-      choices: Array.isArray(payload.choices)
-        ? payload.choices.filter((choice): choice is string => typeof choice === 'string')
-        : prior?.choices,
-      ruleId: text(payload.rule_id) || prior?.ruleId,
-      reusable: typeof payload.reusable === 'boolean' ? payload.reusable : prior?.reusable,
-      grantScope: payload.grant_scope === 'project' || payload.grant_scope === 'chats' || payload.grant_scope === 'mcp_tool' ? payload.grant_scope : prior?.grantScope,
-      grantTarget: text(payload.grant_target) || prior?.grantTarget,
-      exact: payload.binding_mode === 'exact' || prior?.exact || undefined,
-      reason: text(payload.reason) || prior?.reason,
-      expiresAt: expiryOf(payload.expires_at) ?? prior?.expiresAt,
-      ...(payload.paused === true || prior?.paused ? { paused: true } : {}),
-    }
+    return { id, activitySeq, occurredAt, ...approvalFields(payload, status, prior) }
   }
   if (event.startsWith('turn.changes.')) {
     const prior = current?.type === 'changeset' ? current : undefined
@@ -801,7 +860,27 @@ function normalizePersistedTurn(turn: TimelineTurn): TurnTimeline {
   return timeline
 }
 
-export function turnTimelineReducer(state: TurnTimelineState, action: TimelineAction): TurnTimelineState {
+/**
+ * Several actions published as one (`dispatchMany`). The map of turns the first
+ * one made has not been seen by anybody yet, so the next ones write on it: with
+ * many conversations answering at once, copying every turn of all of them for
+ * each word was most of the work.
+ */
+export interface TimelineBatch {
+  timelines?: Record<string, TurnTimeline>
+}
+
+function withTurn(timelines: Record<string, TurnTimeline>, turn: TurnTimeline, batch: TimelineBatch | undefined): Record<string, TurnTimeline> {
+  if (batch && batch.timelines === timelines) {
+    timelines[turn.turnId] = turn
+    return timelines
+  }
+  const next = { ...timelines, [turn.turnId]: turn }
+  if (batch) batch.timelines = next
+  return next
+}
+
+export function turnTimelineReducer(state: TurnTimelineState, action: TimelineAction, batch?: TimelineBatch): TurnTimelineState {
   if (action.type === 'message/sent') {
     return {
       ...state,
@@ -838,8 +917,11 @@ export function turnTimelineReducer(state: TurnTimelineState, action: TimelineAc
   }
   if (action.type === 'timeline/loaded') {
     const timelines = { ...state.timelines }
+    // Answered in another window without this one hearing it.
+    const settled = new Set<string>()
     for (const row of action.turns) {
       const incoming = normalizePersistedTurn(row)
+      for (const item of incoming.items) if (settledRequest(item)) settled.add(item.approvalId)
       const current = timelines[incoming.turnId]
       if (!current) timelines[incoming.turnId] = incoming
       else {
@@ -865,7 +947,7 @@ export function turnTimelineReducer(state: TurnTimelineState, action: TimelineAc
         for (const item of current.items) {
           const existing = merged.items.findIndex((value) => value.id === item.id)
           merged.items = existing >= 0
-            ? merged.items.map((value, index) => index === existing ? { ...value, ...item } as TimelineItem : value)
+            ? merged.items.map((value, index) => index !== existing || (settledRequest(value) && !settledRequest(item)) ? value : { ...value, ...item } as TimelineItem)
             : [...merged.items, item]
         }
         merged.items.sort((a, b) => a.activitySeq - b.activitySeq)
@@ -877,7 +959,7 @@ export function turnTimelineReducer(state: TurnTimelineState, action: TimelineAc
       if (!Object.values(timelines).some((turn) => turn.sessionId === row.session_id &&
         ['running', 'approval', 'cancelling'].includes(turn.status))) busySessions.delete(row.session_id)
     }
-    return { ...state, timelines, busySessions }
+    return withoutApprovals({ ...state, timelines, busySessions }, settled)
   }
   if (action.type === 'turn/ack') {
     const current = state.timelines[action.turnId] ?? defaultTimeline(action.turnId, action.sessionId, action.now)
@@ -917,37 +999,29 @@ export function turnTimelineReducer(state: TurnTimelineState, action: TimelineAc
     }
     return { ...state, timelines: { ...state.timelines, [action.turnId]: { ...timeline, items: [...timeline.items, item] } } }
   }
-  if (action.type === 'turn/cancelling') {
-    const active = Object.values(state.timelines).find(
-      (timeline) => timeline.sessionId === action.sessionId && timeline.status === 'running',
-    )
-    if (!active) return state
+  if (action.type === 'turn/cancelling' || action.type === 'turn/uncancelled') {
+    const cancelling = action.type === 'turn/cancelling'
+    const turn = state.timelines[action.turnId]
+    if (!turn || !(cancelling ? ['running', 'approval'] : ['cancelling']).includes(turn.status)) return state
+    // What it was waiting for is not to be answered while it stops.
+    const request = cancelling ? 'resolving' : 'pending'
+    const approvals = state.approvals.map((item) => item.turn_id === turn.turnId && item.status !== request ? { ...item, status: request } as const : item)
+    const status = cancelling ? 'cancelling' : approvals.some((item) => item.turn_id === turn.turnId) ? 'approval' : 'running'
     return {
       ...state,
-      timelines: {
-        ...state.timelines,
-        [active.turnId]: {
-          ...active,
-          status: 'cancelling',
-          items: active.items.map((item) => item.type === 'approval' && item.status === 'pending' ? { ...item, status: 'resolving' } : item),
-        },
-      },
-      approvals: state.approvals.map((item) => item.session_id === action.sessionId ? { ...item, status: 'resolving' } : item),
+      timelines: { ...state.timelines, [turn.turnId]: { ...turn, status, items: withApprovalStatus(turn.items, null, request) } },
+      approvals,
     }
   }
   if (action.type === 'approval/resolving' || action.type === 'approval/pending') {
-    const timelines = { ...state.timelines }
-    for (const [turnId, timeline] of Object.entries(timelines)) {
-      timelines[turnId] = {
-        ...timeline,
-        items: timeline.items.map((item) =>
-          item.type === 'approval' && item.approvalId === action.approvalId
-            ? { ...item, status: action.type === 'approval/resolving' ? 'resolving' : 'pending' }
-            : item,
-        ),
-      }
+    const status = action.type === 'approval/resolving' ? 'resolving' : 'pending'
+    let timelines = state.timelines
+    for (const [turnId, timeline] of Object.entries(state.timelines)) {
+      const items = withApprovalStatus(timeline.items, action.approvalId, status)
+      if (items !== timeline.items) timelines = { ...timelines, [turnId]: { ...timeline, items } }
     }
-    return { ...state, timelines }
+    const approvals = state.approvals.map((item) => (item.approval_id === action.approvalId ? { ...item, status } as const : item))
+    return { ...state, timelines, approvals }
   }
   if (action.type === 'approvals/restored') {
     const known = new Set(state.approvals.map((item) => item.approval_id))
@@ -959,20 +1033,11 @@ export function turnTimelineReducer(state: TurnTimelineState, action: TimelineAc
       const sessionId = text(card.session_id)
       if (!approvalId || !sessionId || known.has(approvalId)) continue
       known.add(approvalId)
-      added.push({
-        approval_id: approvalId,
-        session_id: sessionId,
-        turn_id: text(card.turn_id),
-        capability: text(card.capability) || text(card.tool),
-        target: text(card.target) || null,
-        risk: text(card.risk) || 'medium',
-        description: text(card.description),
-        status: 'pending',
-        ...(expiryOf(card.expires_at) !== undefined ? { expires_at: expiryOf(card.expires_at) } : {}),
-      })
+      added.push(pendingApproval(card))
     }
     return added.length === 0 ? state : { ...state, approvals: [...state.approvals, ...added] }
   }
+  if (action.type === 'approvals/gone') return withoutApprovals(state, new Set(action.approvalIds))
   if (action.type === 'snapshot/restored') {
     const snapshot = action.snapshot && typeof action.snapshot === 'object'
       ? action.snapshot as Record<string, unknown>
@@ -1078,27 +1143,13 @@ export function turnTimelineReducer(state: TurnTimelineState, action: TimelineAc
   const approvals: PendingApproval[] = event === 'approval.requested'
     ? [
         ...state.approvals.filter((item) => item.approval_id !== text(payload.approval_id)),
-        {
-          approval_id: text(payload.approval_id),
-          session_id: sessionId,
-          turn_id: turnId,
-          capability: text(payload.capability) || text(payload.tool),
-          target: text(payload.target) || null,
-          risk: text(payload.risk) || 'medium',
-          description: text(payload.description),
-          status: 'pending',
-          ...(expiryOf(payload.expires_at) !== undefined ? { expires_at: expiryOf(payload.expires_at) } : {}),
-        },
+        pendingApproval(payload),
       ]
     : event === 'approval.resolved' || event === 'approval.expired'
       ? state.approvals.filter((item) => item.approval_id !== text(payload.approval_id))
       : state.approvals
-  return {
-    ...state,
-    timelines: { ...state.timelines, [turnId]: timeline },
-    busySessions: busyCopy(state.busySessions, sessionId, sessionStaysBusy(state.timelines, state.busySessions, sessionId, turnId, timeline)),
-    approvals,
-  }
+  const busySessions = busyCopy(state.busySessions, sessionId, sessionStaysBusy(state.timelines, state.busySessions, sessionId, turnId, timeline))
+  return { ...state, timelines: withTurn(state.timelines, timeline, batch), busySessions, approvals }
 }
 
 export function engineEventAction(event: EngineEventMsg, now = Date.now()): TimelineAction | null {

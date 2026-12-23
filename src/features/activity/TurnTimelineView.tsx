@@ -67,7 +67,8 @@ import { useOptionalEngineCommands, useOptionalEngineData } from '../engine/Engi
 import { ImageActivity, ImageThumb } from './ImageActivity'
 import type { ApprovalTimelineItem, ContextTimelineItem, TimelineItem, TurnTimeline, VisionTimelineItem } from './types'
 import { approvalCopy, approvalCovers, approvalStep } from './approvalCopy'
-import { verdictReasons } from './verdictText'
+import { ApprovalActions, ScheduledRunContext, scheduledRunOf } from './ApprovalActions'
+import { verdictLabel, verdictReasons } from './verdictText'
 import { activityBlocks, activityState, isChecklistCall, operationIsActive, projectActivity, turnDuration, turnIsActive } from './activityPresentation'
 import { ActivityMotion, ActivityText } from './ActivityText'
 import { ActivityDisclosure, InspectionDetails, InspectionItem, InspectionScope, childInspectionKey } from './ActivityDisclosure'
@@ -77,7 +78,6 @@ import { activityKey, useActivityDisclosure } from '../../stores/activityDisclos
 import { useAgentFocusStore } from '../../stores/agentFocus'
 import { useSessionDockStore } from '../../stores/sessionDock'
 import { useReducedMotion } from 'framer-motion'
-import { runsInItsConversation } from '../schedules/scheduleModel'
 
 interface Props {
   timeline: TurnTimeline
@@ -198,9 +198,7 @@ function VerificationRow({ item, active }: { item: Extract<TimelineItem, { type:
     ? t('verification.running')
     : interrupted
       ? t('activity.interrupted')
-      : item.status === 'failed'
-        ? t('verification.unavailable')
-        : t(`verification.outcome.${outcome ?? 'other'}` as I18nKey)
+      : verdictLabel(item, t)
   const reasons = verdictReasons(item, t)
   return (
     <InspectionDetails inspectionId="verification" data-testid="verification-row" data-outcome={outcome ?? undefined} className="act-row group/activity text-[13px] text-[var(--text-muted)]" data-tone={tone}>
@@ -379,9 +377,14 @@ function ActivityRow({ item, onResolveApproval }: { item: Exclude<TimelineItem, 
     const withdrawn = item.status === 'denied' && item.reason === 'permission_changed'
     const status = withdrawn ? t('approval.withdrawn') : item.status === 'allowed' ? (lang === 'es' ? 'Concedido' : 'Allowed') : item.status === 'denied' ? (lang === 'es' ? 'Denegado' : 'Denied') : item.status === 'expired' ? (lang === 'es' ? 'Expirado' : 'Expired') : ''
     const open = pending || resolving
-    const covers = open && (!item.choices || item.choices.includes('allow_session')) ? approvalCovers(item, t) : null
+    const covers = open ? approvalCovers(item, t) : null
     return (
-      <div className="approval-card my-2 text-[13px]" data-state={open ? 'open' : 'settled'}>
+      <div
+        className="approval-card my-2 text-[13px]"
+        data-state={open ? 'open' : 'settled'}
+        // Going to a request puts the focus on its card, never on one of its answers.
+        {...(open ? { 'data-approval-id': item.approvalId, role: 'group', 'aria-label': t('approval.heading'), tabIndex: -1 } : {})}
+      >
         <div className="flex flex-wrap items-center gap-3 text-[var(--text)]">
           <span className="approval-icon"><ShieldAlert size={17} aria-hidden="true" /></span>
           <div className="min-w-0 flex-1">
@@ -854,55 +857,6 @@ function StreamOutput({ label, content, warning = false }: { label: string; cont
   </div>
 }
 
-/** Sesión de una ejecución programada: sus aprobaciones ofrecen «Permitir para esta tarea». */
-const ScheduledRunContext = createContext<string | null>(null)
-
-function ApprovalActions({ item, disabled, onResolve }: { item: Extract<TimelineItem, { type: 'approval' }>; disabled: boolean; onResolve: (id: string, decision: string) => void }) {
-  const { t } = useI18n()
-  const runSession = useContext(ScheduledRunContext)
-  const [granting, setGranting] = useState(false)
-  // Los alcances según la conversación (#56): en un chat suelto «En este
-  // chat»; en una de proyecto «En esta sesión» y «Siempre en este proyecto».
-  // Un chat suelto no tiene «siempre»: el Engine ya no lo ofrece.
-  const project = item.grantScope === 'project'
-  // Una herramienta de un conector: «Siempre» la deja permitida con su
-  // servidor, también en un chat suelto (no sabemos si es de proyecto).
-  const tool = item.grantScope === 'mcp_tool'
-  const choices: Array<[string, string]> = [
-    ['deny', t('approval.choice.deny')],
-    ['allow_once', t('approval.choice.once')],
-    // In read-only, «this session» covers only this exact command.
-    ['allow_session', t(item.ruleId === 'read_only_command' ? 'approval.choice.sameCommand' : tool ? 'approval.choice.conversation' : project ? 'approval.choice.session' : 'approval.choice.chat')],
-    ['allow_project', t(tool ? 'approval.choice.tool' : 'approval.choice.project')],
-  ]
-  // «Siempre…» solo si el Engine lo ofrece; en un chat suelto, solo el de una herramienta.
-  const offered = choices.filter(([decision]) => decision === 'allow_project'
-    ? (project || tool) && Boolean(item.choices?.includes(decision))
-    : item.choices ? item.choices.includes(decision) : true)
-  const buttonClass = (decision: string) => decision === 'allow_once' ? 'btn btn-primary' : decision === 'deny' ? 'btn btn-ghost' : 'btn btn-secondary'
-  // La tarea suma el permiso y la ejecución sigue: las próximas no preguntan.
-  const allowForTask = async () => {
-    if (!runSession) return
-    setGranting(true)
-    try {
-      await engineApi.scheduleGrant({ sessionId: runSession, capability: item.capability, target: item.target ?? null, approvalId: item.approvalId })
-      onResolve(item.approvalId, 'allow_session')
-    } catch (error) {
-      toast.error(commandMessage(error))
-    } finally {
-      setGranting(false)
-    }
-  }
-  return <>
-    {offered.map(([decision, label]) => <button key={decision} type="button" disabled={disabled} onClick={() => onResolve(item.approvalId, decision)} className={buttonClass(decision)}>{label}</button>)}
-    {runSession && item.reusable !== false && offered.some(([decision]) => decision === 'allow_session') && (
-      <button type="button" disabled={disabled || granting} onClick={() => void allowForTask()} className={buttonClass('allow_task')}>
-        {t('approval.choice.task')}
-      </button>
-    )}
-  </>
-}
-
 const visualPending = (item: VisionTimelineItem) => ['queued', 'preparing', 'running'].includes(item.status)
 
 function VisualProgress({ items, status, onResolveApproval, showProgress = true }: {
@@ -947,11 +901,8 @@ function VisualProgress({ items, status, onResolveApproval, showProgress = true 
  */
 const TurnTimelineView = memo(function TurnTimelineView(props: Props) {
   const { timeline } = props
-  // «Permitir para esta tarea» solo en la sesión propia de una ejecución: una
-  // tarea que corre en su conversación («Repetir aquí») no lleva permisos.
-  const runSession = timeline.origin?.kind === 'schedule' && !runsInItsConversation(timeline.origin) ? timeline.sessionId : null
   return (
-    <ScheduledRunContext.Provider value={runSession}>
+    <ScheduledRunContext.Provider value={scheduledRunOf(timeline)}>
       <TurnSessionContext.Provider value={timeline.sessionId}>
         <TurnTimelineBody {...props} />
       </TurnSessionContext.Provider>

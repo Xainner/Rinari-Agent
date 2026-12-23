@@ -160,6 +160,18 @@ export function useShownEngine(): string {
   return editing ?? context
 }
 
+/**
+ * An environment that is ready and was not: what its Rinari only kept in memory
+ * for this app may be gone, and what changed meanwhile had nobody to tell it to.
+ */
+export function onEnvironmentReady(listener: (engine: string) => void): () => void {
+  return useEnvironments.subscribe((state, before) => {
+    if (state.environments === before.environments) return
+    const wasReady = new Set(before.environments.filter((item) => item.state === 'ready').map((item) => item.engine))
+    for (const item of state.environments) if (item.state === 'ready' && !wasReady.has(item.engine)) listener(item.engine)
+  })
+}
+
 /** El entorno `engine`, si existe. */
 export function environmentOf(engine: string | null | undefined): EnvironmentView | undefined {
   const id = engine || LOCAL_ENGINE

@@ -22,63 +22,10 @@ import {
 import { projectDisplayName } from '../projects/workspaceModel'
 import { cn } from '../../lib/utils'
 import type { PaneSession } from './usePaneSession'
-import type { PaneStatus, PaneStatusKind } from '../engine/sessionSelectors'
-import type { I18nKey } from '../../i18n/es'
-import { RinariAvatar, type RinariState } from '../rinari/RinariAvatar'
-import { rinariStateForTurn } from '../rinari/turnState'
-import { activityState, turnIsActive } from '../activity/activityPresentation'
-import { isPaused, stopText } from '../activity/stopText'
-import type { TurnTimeline } from '../activity/types'
+import { RinariAvatar } from '../rinari/RinariAvatar'
 import { TitleSwap } from '../../components/TitleSwap'
 import { pendingLabel } from './paneDigest'
-
-/** Expresión de Rinari en la cabecera del panel, según su estado real. */
-const STATUS_FACE: Record<PaneStatusKind, RinariState> = {
-  working: 'working',
-  needs_you: 'waiting',
-  done: 'done',
-  failed: 'error',
-  idle: 'idle',
-  cancelling: 'thinking',
-  cancelled: 'idle',
-  stopped: 'idle',
-  loading: 'thinking',
-  unavailable: 'offline',
-}
-
-/**
- * Cara de Rinari en la cabecera del panel. Mientras trabaja sigue el turno en
- * curso (pensando, usando herramientas, escribiendo, esperando una decisión),
- * igual que la conversación normal; en Boards es el único lugar donde aparece.
- */
-export function paneFace(kind: PaneStatusKind, timelines: Record<string, TurnTimeline>): RinariState {
-  if (kind !== 'working') return STATUS_FACE[kind]
-  let live: TurnTimeline | null = null
-  for (const turn of Object.values(timelines)) {
-    if (turnIsActive(turn.status) && (!live || turn.startedAt >= live.startedAt)) live = turn
-  }
-  if (!live) return STATUS_FACE.working
-  const face = rinariStateForTurn(activityState(live).kind)
-  return face === 'idle' ? STATUS_FACE.working : face
-}
-
-export const STATUS_LABEL_KEY = {
-  working: 'board.status.working',
-  needs_you: 'board.status.needsYou',
-  done: 'board.status.done',
-  failed: 'board.status.failed',
-  idle: 'board.status.idle',
-  cancelling: 'board.status.cancelling',
-  cancelled: 'board.status.cancelled',
-  stopped: 'board.status.stopped',
-  loading: 'board.status.loading',
-  unavailable: 'board.status.unavailable',
-} satisfies Record<PaneStatusKind, I18nKey>
-
-/** El estado de un panel en palabras; parado en un permiso que nadie contestó es «En pausa» (A7). */
-export function paneStatusKey(status: Pick<PaneStatus, 'kind' | 'stopReason'>): I18nKey {
-  return status.kind === 'stopped' && isPaused(status.stopReason) ? 'board.status.paused' : STATUS_LABEL_KEY[status.kind]
-}
+import { interventionsOf, paneFace, paneStatusHint, paneStatusKey, paneTitle, unreadLabel } from './paneState'
 
 export interface PaneHeaderProps {
   session: PaneSession
@@ -117,12 +64,14 @@ function PaneHeader({
   onCollapse,
 }: PaneHeaderProps) {
   const { t } = useI18n()
-  const { record, project, projectRoot, gitError, busy, approvals, pendingQuestions, status } = session
+  const { record, project, projectRoot, gitError, status } = session
   const statusLabel = t(paneStatusKey(status))
   const face = useMemo(() => paneFace(status.kind, session.timelines), [status.kind, session.timelines])
-  const title = record?.title || t('sidebar.newChat')
+  const title = paneTitle(record, t)
   const projectName = project?.name ?? projectRoot
-  const interventions = approvals.length + pendingQuestions
+  const interventions = interventionsOf(status)
+  // Without its Rinari, a turn that was running is not said to be.
+  const busy = session.busy && status.availability !== 'disconnected'
 
   return (
     <header className={cn('pane-header', focused && 'is-focused')} data-testid="pane-header">
@@ -147,18 +96,18 @@ function PaneHeader({
           data-testid="pane-status"
           data-kind={status.kind}
           className="pane-header-status"
-          title={status.error ?? (status.stopReason ? stopText(status.stopReason, t) : statusLabel)}
+          title={paneStatusHint(session, t)}
         >
           {statusLabel}
         </span>
-        {status.unreadResultCount > 0 && (
+        {status.unread && (
           <span
             className="pane-header-new"
             data-testid="pane-unread"
-            aria-label={t('board.status.unreadCount', { n: status.unreadResultCount })}
-            title={t('board.status.unreadCount', { n: status.unreadResultCount })}
+            aria-label={unreadLabel(status, t)}
+            title={unreadLabel(status, t)}
           >
-            {t('board.status.new')}{status.unreadResultCount > 1 ? ` · ${status.unreadResultCount}` : ''}
+            {t('board.status.new')}{(status.unreadResultCount ?? 0) > 1 ? ` · ${status.unreadResultCount}` : ''}
           </span>
         )}
       </div>
@@ -170,7 +119,7 @@ function PaneHeader({
         )}
         {interventions > 0 && (
           <span className="pane-header-badge" role="status" aria-label={pendingLabel(t, interventions)} title={pendingLabel(t, interventions)}>
-            {approvals.length > 0 ? <ShieldAlert size={12} aria-hidden="true" /> : <CircleHelp size={12} aria-hidden="true" />}
+            {status.pendingApprovals > 0 ? <ShieldAlert size={12} aria-hidden="true" /> : <CircleHelp size={12} aria-hidden="true" />}
             {interventions}
           </span>
         )}

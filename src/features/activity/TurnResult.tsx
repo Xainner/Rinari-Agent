@@ -2,7 +2,7 @@ import { Check, ChevronRight, CircleAlert, CircleDashed, Copy, CornerDownLeft, S
 import { toast } from 'sonner'
 import { memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { hasTranslation, useI18n, type I18nKey } from '../../i18n'
-import { commandMessage, engineApi, errorText } from '../../services/engine'
+import { commandMessage, engineApi } from '../../services/engine'
 import { copyText } from '../../lib/clipboard'
 import { cn } from '../../lib/utils'
 import { contextEngine, engineOfSession } from '../../platform/environments'
@@ -12,7 +12,7 @@ import MessageBubble from '../../components/MessageBubble'
 import { useResultVisibility } from '../board/useResultVisibility'
 import type { TurnTimeline, ModelTimelineItem, LeftItem } from './types'
 import { presentedChangeSets } from './changeSetPresentation'
-import { failureTab, turnFailure, type TurnFailure } from './turnFailure'
+import { failureTab, failureText, turnFailure, type TurnFailure } from './turnFailure'
 import { AutoResume } from '../resume/AutoResume'
 import { useOptionalEngineCommands } from '../engine/EngineContext'
 import { useCalmMotion } from '../../lib/motion'
@@ -290,24 +290,19 @@ function FailureCause({ timeline }: { timeline: TurnTimeline }) {
   const commands = useOptionalEngineCommands()
   const raw = timeline.error || t('turnResult.failed')
   if (!cause) {
-    // Sin causa acreditada, el error se dice por su código en el idioma de la app (#68).
     return (
       <div role="alert" className="flex items-center gap-2 py-1 text-[13px] text-[var(--danger)]">
-        <CircleAlert size={13} />{timeline.errorCode ? errorText(timeline.errorCode, timeline.error) : raw}
+        <CircleAlert size={13} />{failureText(timeline, t)}
       </div>
     )
   }
   const tab = failureTab(cause.kind)
   const provider = cause.providerAlias ?? t('failure.theProvider')
-  const model = cause.model ?? t('failure.thisModel')
   return (
     <div role="alert" data-failure={cause.kind} className="space-y-1.5 rounded-xl border border-red-500/25 bg-red-500/5 px-3 py-2.5">
       <div className="flex items-start gap-2 text-[13px] text-[var(--danger)]">
         <CircleAlert size={14} className="mt-0.5 shrink-0" />
-        <span>
-          {t(`failure.${cause.kind}` as I18nKey, { provider, model })}
-          {cause.retryAfterS !== undefined && <> {t('failure.retryAfter', { seconds: Math.ceil(cause.retryAfterS) })}</>}
-        </span>
+        <span>{failureText(timeline, t)}</span>
       </div>
       {/* Debajo van las palabras del proveedor. «Desactivado», el motor que se
           cerró y la respuesta cortada son textos de Rinari que la frase de

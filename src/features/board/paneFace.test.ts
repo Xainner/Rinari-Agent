@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { paneFace, paneStatusKey } from './PaneHeader'
+import { paneFace, paneStatusKey } from './paneState'
 import type { TurnTimeline } from '../activity/types'
 
 const turn = (partial: Partial<TurnTimeline>): TurnTimeline => ({

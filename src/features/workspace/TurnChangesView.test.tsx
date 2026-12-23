@@ -27,13 +27,14 @@ vi.mock('../../services/engine', async (importOriginal) => {
     },
   }
 })
-vi.mock('./ChangesPanel', () => ({ default: ({ path }: { path: string }) => <div data-testid={`repo-${path}`} /> }))
+vi.mock('./ChangesPanel', () => ({ default: ({ path, engine }: { path: string; engine?: string }) => <div data-testid={`repo-${path}`} data-engine={engine} /> }))
 
 import { I18nProvider } from '../../i18n'
 import { ChangeSetList } from '../activity/ChangeSetRow'
 import type { ChangeSetTimelineItem } from '../activity/types'
 import { engineEventAction } from '../activity/turnTimelineReducer'
 import { createRuntimeStore } from '../engine/runtimeStore'
+import { rememberSessionEngine, resetEnvironmentsForTests } from '../../platform/environments'
 import { dockNamespaceKey, resetSessionDockForTests, useSessionDockStore } from '../../stores/sessionDock'
 import TurnChangesView from './TurnChangesView'
 
@@ -52,8 +53,11 @@ beforeEach(() => {
   previewTurnUndo.mockReset()
   undoTurnChanges.mockReset()
   runtimeRef.current = null
+  // La conversación es de un servidor: todo lo suyo se pide allí, aunque en
+  // Normal esté abierta otra de este equipo.
+  rememberSessionEngine('ses_a', 'srv_1')
 })
-afterEach(cleanup)
+afterEach(() => { cleanup(); resetEnvironmentsForTests() })
 
 it('la lista del Resumen dice cuántos archivos (bien en plural), cada uno con su tipo y su +/−', async () => {
   const review = (path?: string) => useSessionDockStore.getState().reviewTurn('ses_a', 't1', path)
@@ -85,7 +89,7 @@ it('sin git, «Este turno» enseña los archivos y el diff a color, y sin select
   render(<I18nProvider lang="es"><TurnChangesView sessionId="ses_a" path="/repo" /></I18nProvider>)
   // Sin turnos en el runtime, el foco no basta: la vista dice que no hay cambios.
   expect(await screen.findByText('Esta conversación todavía no cambió archivos.')).toBeTruthy()
-  await waitFor(() => expect(projectChanges).toHaveBeenCalledWith('/repo'))
+  await waitFor(() => expect(projectChanges).toHaveBeenCalledWith('/repo', 'srv_1'))
   expect(screen.queryByRole('radiogroup', { name: 'Qué cambios ver' })).toBeNull()
 })
 
@@ -94,7 +98,7 @@ it('con git, el selector cambia a todo el repo', async () => {
   render(<I18nProvider lang="es"><TurnChangesView sessionId="ses_a" path="/repo" /></I18nProvider>)
   const scope = await screen.findByRole('radiogroup', { name: 'Qué cambios ver' })
   await userEvent.click(within(scope).getByRole('radio', { name: 'Todo el repo' }))
-  expect(screen.getByTestId('repo-/repo')).toBeTruthy()
+  expect(screen.getByTestId('repo-/repo').dataset.engine).toBe('srv_1')
 })
 
 it('«Deshacer» también está en la vista Cambios, para el turno elegido (0.4.6)', async () => {
@@ -109,8 +113,9 @@ it('«Deshacer» también está en la vista Cambios, para el turno elegido (0.4.
   undoTurnChanges.mockResolvedValue({ applied: [{ path: 'src/caja/qr.ts' }] })
   render(<I18nProvider lang="es"><TurnChangesView sessionId="ses_a" path={null} /></I18nProvider>)
   await userEvent.click(await screen.findByRole('button', { name: 'Deshacer' }))
-  expect(previewTurnUndo).toHaveBeenCalledWith('t1')
+  expect(reviewTurnChanges).toHaveBeenCalledWith('t1', undefined, 'srv_1')
+  expect(previewTurnUndo).toHaveBeenCalledWith('t1', undefined, 'srv_1')
   const dialog = await screen.findByRole('alertdialog')
   await userEvent.click(within(dialog).getByRole('button', { name: 'Deshacer' }))
-  await waitFor(() => expect(undoTurnChanges).toHaveBeenCalledWith('t1', undefined, false))
+  await waitFor(() => expect(undoTurnChanges).toHaveBeenCalledWith('t1', undefined, false, 'srv_1'))
 })

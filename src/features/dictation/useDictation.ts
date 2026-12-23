@@ -15,10 +15,13 @@ const SILENCE_RMS = 0.008
  */
 export function useDictation({
   language,
+  engine,
   onText,
   onError,
 }: {
   language?: string
+  /** The environment that transcribes, if it is not the one in use. */
+  engine?: string
   onText: (text: string) => void
   onError: (code: string) => void
 }) {
@@ -29,8 +32,8 @@ export function useDictation({
   const startedRef = useRef(0)
   const pendingStop = useRef(false)
   const pendingCancel = useRef(false)
-  const callbacks = useRef({ onText, onError, language })
-  callbacks.current = { onText, onError, language }
+  const callbacks = useRef({ onText, onError, language, engine })
+  callbacks.current = { onText, onError, language, engine }
 
   const stop = useCallback(async () => {
     const active = recording.current
@@ -57,7 +60,7 @@ export function useDictation({
     setState('transcribing')
     try {
       const wav = await active.stop()
-      const text = (await transcribe(wav, callbacks.current.language)).trim()
+      const text = (await transcribe(wav, callbacks.current.language, callbacks.current.engine)).trim()
       if (text) callbacks.current.onText(text)
       else callbacks.current.onError('EMPTY')
     } catch (error) {

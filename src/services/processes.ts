@@ -195,16 +195,16 @@ export const processesApi = {
     return raw
   },
 
-  /** Procesos de un Engine anterior que siguen vivos (#90). */
-  async orphans(): Promise<OrphanProcess[]> {
-    const raw = await platform().command<unknown>('process_orphans_list', {})
+  /** Procesos de un Engine anterior que siguen vivos (#90). `engine`: el entorno, si no es el que está en uso. */
+  async orphans(engine?: string): Promise<OrphanProcess[]> {
+    const raw = await platform().command<unknown>('process_orphans_list', {}, engine ? { engine } : undefined)
     const rows = isRecord(raw) && Array.isArray(raw.orphans) ? raw.orphans : []
     return rows.filter(isOrphan)
   },
 
-  async stopOrphan(id: string): Promise<boolean> {
+  async stopOrphan(id: string, engine?: string): Promise<boolean> {
     requireId(id)
-    const raw = await platform().command<unknown>('process_orphan_stop', { id })
+    const raw = await platform().command<unknown>('process_orphan_stop', { id }, engine ? { engine } : undefined)
     return isRecord(raw) && raw.stopped === true
   },
 }

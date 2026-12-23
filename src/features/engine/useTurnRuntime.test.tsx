@@ -2,6 +2,7 @@
 import { installMockPlatform } from '../../test/mockPlatform'
 const host = installMockPlatform()
 import { act, cleanup, renderHook } from '@testing-library/react'
+import { toast } from 'sonner'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { SESSION_REFRESH_DEBOUNCE_MS, SESSION_REFRESH_MAX_WAIT_MS, useTurnRuntime } from './useTurnRuntime'
@@ -124,6 +125,124 @@ it('reading again what an Engine waits for closes the «te necesita» whose perm
   expect(useNotificationCenter.getState().items.map((item) => item.id)).toEqual(['run:still'])
   host.invoke.mockImplementation(commands ?? (async () => ({})))
   resetNotificationCenterForTests()
+})
+
+it('an answer nobody waits for any more: the request says what became of it, and stops asking', async () => {
+  cleanup()
+  const commands = host.invoke.getMockImplementation()
+  const turn = (items: unknown[]) => ({ turn_id: 't1', session_id: 'ses_1', turn_index: 0, status: 'running', items })
+  const requested = { event: 'approval.requested', approval_id: 'apr_1', activity_seq: 1, capability: 'shell.exec' }
+  let reachable = false
+  let answer: () => unknown = () => { throw { code: 'APPROVAL_NOT_FOUND', message: 'Unknown approval: apr_1.' } }
+  host.invoke.mockImplementation(async (name: string) => {
+    if (name === 'approval_resolve') return answer()
+    if (name === 'approval_list' && !reachable) throw { code: 'ENGINE_UNAVAILABLE', message: 'offline' }
+    if (name === 'approval_list') return { approvals: [] }
+    if (name === 'session_timeline') return { session_id: 'ses_1', turns: [turn([requested, { event: 'approval.resolved', approval_id: 'apr_1', activity_seq: 1, decision: 'allow_once' }])] }
+    return {}
+  })
+  const { result } = renderHook(() => useTurnRuntime({ onSessionsChanged: () => {} }))
+  await act(async () => { await Promise.resolve() })
+  const ask = () => act(() => emit('approval.requested', { turn_id: 't1', session_id: 'ses_1', approval_id: 'apr_1', activity_seq: 1, capability: 'shell.exec' }))
+  const shown = () => ({
+    waiting: result.current.store.getState().approvals.map((item) => item.status),
+    card: result.current.store.getState().timelines.t1.items.map((item) => (item as { status?: string }).status),
+    turn: result.current.store.getState().timelines.t1.status,
+  })
+  ask()
+  // Nothing says what became of it: it can be answered again.
+  await act(async () => { await result.current.resolveApproval('apr_1', 'deny') })
+  expect(shown()).toEqual({ waiting: ['pending'], card: ['pending'], turn: 'approval' })
+
+  reachable = true
+  await act(async () => { await result.current.resolveApproval('apr_1', 'deny') })
+  expect(shown()).toEqual({ waiting: [], card: ['allowed'], turn: 'running' })
+
+  // It lapsed while the answer was on its way.
+  act(() => result.current.store.getState().reset())
+  ask()
+  answer = () => ({ status: 'expired', approval_id: 'apr_1', decision: 'deny' })
+  await act(async () => { await result.current.resolveApproval('apr_1', 'allow_once') })
+  expect(shown().waiting).toEqual([])
+  host.invoke.mockImplementation(commands ?? (async () => ({})))
+})
+
+it('stopping names the turn that was going on: the next one of the queue is not touched', async () => {
+  cleanup()
+  const commands = host.invoke.getMockImplementation()
+  const warning = vi.spyOn(toast, 'warning')
+  const sent: unknown[] = []
+  let late = false
+  host.invoke.mockImplementation(async (name: string, args?: unknown) => {
+    if (name === 'turn_cancel') {
+      sent.push(args)
+      if (late) throw { code: 'NO_ACTIVE_TURN', message: 'Session ses_1 has no running turn.' }
+      return { status: 'cancel_requested', turn_id: 't1', session_id: 'ses_1' }
+    }
+    if (name === 'session_timeline') return { session_id: 'ses_1', turns: [{ turn_id: 't2', session_id: 'ses_1', turn_index: 1, status: 'completed', items: [], final_response: 'Lista.' }] }
+    if (name === 'approval_list') return { approvals: [] }
+    return {}
+  })
+  const { result } = renderHook(() => useTurnRuntime({ onSessionsChanged: () => {} }))
+  await act(async () => { await Promise.resolve() })
+  const statuses = () => Object.fromEntries(Object.values(result.current.store.getState().timelines).map((turn) => [turn.turnId, turn.status]))
+  act(() => emit('turn.started', { turn_id: 't1', session_id: 'ses_1', turn_index: 0 }))
+  await act(async () => { await result.current.cancelTurn('ses_1') })
+  expect(sent).toEqual([{ session_id: 'ses_1', turn_id: 't1' }])
+  expect(statuses()).toEqual({ t1: 'cancelling' })
+  // It stopped, and the message that waited began: that one is not «unconfirmed».
+  act(() => {
+    emit('turn.cancelled', { turn_id: 't1', session_id: 'ses_1' })
+    emit('turn.started', { turn_id: 't2', session_id: 'ses_1' })
+  })
+  await act(async () => { await vi.advanceTimersByTimeAsync(5_100) })
+  expect(warning).not.toHaveBeenCalled()
+  expect(statuses()).toEqual({ t1: 'cancelled', t2: 'running' })
+
+  // It ended before the request got there, and another one began: how it ended is read, and nothing else is stopped.
+  late = true
+  const stopping = act(async () => { await result.current.cancelTurn('ses_1') })
+  act(() => emit('turn.started', { turn_id: 't3', session_id: 'ses_1' }))
+  await stopping
+  expect(sent[1]).toEqual({ session_id: 'ses_1', turn_id: 't2' })
+  expect(statuses()).toEqual({ t1: 'cancelled', t2: 'completed', t3: 'running' })
+  await act(async () => { await vi.advanceTimersByTimeAsync(5_100) })
+  expect(warning).not.toHaveBeenCalled()
+
+  // Nothing says which turn it is yet: the conversation's, as before.
+  act(() => result.current.store.getState().reset())
+  late = false
+  await act(async () => { await result.current.cancelTurn('ses_1') })
+  expect(sent[2]).toEqual({ session_id: 'ses_1' })
+  warning.mockRestore()
+  host.invoke.mockImplementation(commands ?? (async () => ({})))
+})
+
+it('stopping a turn that waits for a permission: the permission is closed while it stops, and opens again if it could not be asked', async () => {
+  cleanup()
+  const commands = host.invoke.getMockImplementation()
+  let refuse: (() => void) | null = null
+  host.invoke.mockImplementation(async (name: string) => {
+    if (name === 'turn_cancel') return new Promise((_, reject) => { refuse = () => reject({ code: 'ENGINE_UNAVAILABLE', message: 'offline' }) })
+    if (name === 'snapshot_get' || name === 'approval_list') throw { code: 'ENGINE_UNAVAILABLE', message: 'offline' }
+    return {}
+  })
+  const { result } = renderHook(() => useTurnRuntime({ onSessionsChanged: () => {} }))
+  await act(async () => { await Promise.resolve() })
+  act(() => {
+    emit('turn.started', { turn_id: 't1', session_id: 'ses_1' })
+    emit('approval.requested', { turn_id: 't1', session_id: 'ses_1', approval_id: 'apr_1', activity_seq: 1, capability: 'shell.exec' })
+  })
+  const shown = () => {
+    const { timelines, approvals } = result.current.store.getState()
+    return { turn: timelines.t1.status, card: timelines.t1.items.map((item) => (item as { status?: string }).status), waiting: approvals.map((item) => item.status) }
+  }
+  let stopped!: Promise<void>
+  act(() => { stopped = result.current.cancelTurn('ses_1') })
+  expect(shown()).toEqual({ turn: 'cancelling', card: ['resolving'], waiting: ['resolving'] })
+  await act(async () => { refuse!(); await stopped })
+  expect(shown()).toEqual({ turn: 'approval', card: ['pending'], waiting: ['pending'] })
+  host.invoke.mockImplementation(commands ?? (async () => ({})))
 })
 
 it('settles the «te necesita» of the Engine it asked, also when the one in view changes meanwhile', async () => {

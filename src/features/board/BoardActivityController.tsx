@@ -1,47 +1,50 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
+import { toast } from 'sonner'
 import { useEngineData, useOptionalEngineCommands, useRuntimeStore } from '../engine/EngineContext'
+import { findSession, sessionConnection } from '../engine/findSession'
+import { queuedMessages, subscribeSessionQueue } from '../engine/sessionQueue'
 import { onNotificationActivated, onNotificationReplied, sendSystemNotification } from '../../services/notifications'
 import { useComposerStore } from '../../stores/composer'
 import { useAgencyStore } from '../../stores/agency'
-import { enterAgencySession } from '../agency/openAgencySession'
-import { requestTurnReveal } from './boardCommands'
 import {
   derivePaneStatus,
+  samePaneFacts,
   samePaneStatus,
+  selectLiveSessions,
   selectSessionApprovals,
   selectSessionTimelines,
   terminalOutcomeOf,
+  turnsBySession,
+  type PaneFacts,
   type PaneStatus,
   type TerminalOutcome,
 } from '../engine/sessionSelectors'
 import type { TurnTimeline } from '../activity/types'
 import { isDraftPane, useBoardStore } from '../../stores/board'
-import { unreadResultCount, useBoardAttentionStore, type TerminalSource } from '../../stores/boardAttention'
+import { useBoardAttentionStore, type TerminalSource } from '../../stores/boardAttention'
 import { useBoardStatusStore } from '../../stores/boardStatus'
-import { getPendingQuestions, subscribePendingQuestions } from '../questions/usePendingQuestions'
+import { useEnvironments } from '../../stores/environments'
+import { LOCAL_ENGINE, homeOfSession } from '../../platform/environments'
+import { readMarksOf, useSessionReads } from '../../stores/sessionReads'
+import { knownPendingQuestions, subscribePendingQuestions } from '../questions/usePendingQuestions'
 import { useAttentionIndicators } from '../notifications/attentionIndicators'
+import { openTarget } from '../notifications/openTarget'
 import { useUIStore } from '../../stores/ui'
 import { getWindowAttention } from '../../hooks/useWindowAttention'
 import { hasResultBlock } from '../activity/resultBlock'
 import { isDirectUse } from '../environments/directUse'
-import { lookupSession } from '../notifications/sessionDirectory'
-import { switchToProfileOf } from '../profiles/useProfileWorkspace'
 import { useWindowTitle } from '../../hooks/useWindowTitle'
 import { projectDisplayName } from '../projects/workspaceModel'
 import { useI18n } from '../../i18n'
 import { useBoardNotifications, type ConversationTarget } from './useBoardNotifications'
+import { usePanePreparation } from './panePreparation'
 import { useCallback } from 'react'
 
 const ACTIVE = new Set(['running', 'approval', 'cancelling'])
 
-/** Sesiones con un turno vivo, como clave estable (preguntas que vigilar). */
-function activeSessionKey(timelines: Record<string, TurnTimeline>): string {
-  const ids = new Set<string>()
-  for (const turn of Object.values(timelines)) if (ACTIVE.has(turn.status)) ids.add(turn.sessionId)
-  return [...ids].sort().join('|')
-}
-
 interface SessionWatch {
+  /** Its turns the last time they were looked at: the same ones have nothing new. */
+  turns: Record<string, TurnTimeline> | undefined
   /** Último estado conocido por turno para detectar transiciones. */
   statuses: Map<string, string>
   /** Terminales vistos en vivo antes de inicializar (no se degradan a baseline). */
@@ -74,9 +77,10 @@ export default function BoardActivityController() {
   const members = useMemo(() => panes.filter((pane) => !isDraftPane(pane)), [panes])
   const memberIds = members.map((pane) => pane.sessionId).join('|')
 
-  // Reinicio del Engine: las transiciones anteriores ya no son comparables.
+  // Reinicio del Engine de este equipo: las transiciones anteriores de lo suyo
+  // ya no son comparables. Lo de un servidor sigue donde iba.
   useEffect(() => {
-    watches.current.clear()
+    for (const id of [...watches.current.keys()]) if (homeOfSession(id) === LOCAL_ENGINE) watches.current.delete(id)
   }, [data.engineGeneration])
 
   useEffect(() => {
@@ -84,11 +88,11 @@ export default function BoardActivityController() {
     // También los chats de Normal: un resultado que llega mientras miras otro
     // chat queda pendiente igual que en un panel. Sin historial cargado no se
     // inicializa (no hay baseline), así que el pasado nunca cuenta como nuevo.
-    const syncWatches = () => {
+    const syncWatches = (known: Iterable<string>) => {
       const ids = new Set(members)
-      for (const turn of Object.values(store.getState().timelines)) ids.add(turn.sessionId)
+      for (const id of known) ids.add(id)
       for (const id of [...watches.current.keys()]) if (!ids.has(id)) watches.current.delete(id)
-      for (const id of ids) if (!watches.current.has(id)) watches.current.set(id, { statuses: new Map(), liveBeforeInit: new Set() })
+      for (const id of ids) if (!watches.current.has(id)) watches.current.set(id, { turns: undefined, statuses: new Map(), liveBeforeInit: new Set() })
     }
 
     const attention = useBoardAttentionStore.getState()
@@ -108,8 +112,8 @@ export default function BoardActivityController() {
         // Una conversación cuyo historial no se carga (una hija, una tarea
         // programada) también se sigue: lo que se vio empezar y terminar en
         // vivo es nuevo; lo demás que ya conocemos, baseline (#103).
-        const known = Object.values(store.getState().timelines).flatMap((other) => {
-          const done = other.sessionId === turn.sessionId && other.turnId !== turn.turnId ? terminalOutcomeOf(other) : null
+        const known = Object.values(selectSessionTimelines(store.getState(), turn.sessionId)).flatMap((other) => {
+          const done = other.turnId !== turn.turnId ? terminalOutcomeOf(other) : null
           return done ? [{ turnId: other.turnId, outcome: done as TerminalOutcome, completedAt: other.completedAt, seq: other.terminalSeq }] : []
         })
         watch.liveBeforeInit.delete(turn.turnId)
@@ -127,13 +131,17 @@ export default function BoardActivityController() {
     }
 
     const scan = () => {
-      syncWatches()
-      const timelines = store.getState().timelines
+      const groups = turnsBySession(store.getState().timelines)
+      syncWatches(groups.keys())
       const historyInfo = data.historyInfo
       for (const [sessionId, watch] of watches.current) {
-        const turns = Object.values(timelines).filter((turn) => turn.sessionId === sessionId)
+        const group = groups.get(sessionId)
         const session = useBoardAttentionStore.getState().sessions[sessionId]
-        if (!session?.initialized && historyInfo[sessionId]) {
+        const needsBaseline = !session?.initialized && Boolean(historyInfo[sessionId])
+        if (watch.turns === group && !needsBaseline) continue
+        watch.turns = group
+        const turns = Object.values(group ?? {})
+        if (needsBaseline) {
           // Historial cargado: los terminales conocidos son baseline.
           const terminals = turns.flatMap((turn) => {
             const outcome = terminalOutcomeOf(turn)
@@ -157,63 +165,89 @@ export default function BoardActivityController() {
   }, [store, memberIds, data.historyInfo, data.engineGeneration])
 
   // -- recibos huérfanos (#84): una conversación borrada o archivada no deja
-  // un «sin leer» que nadie puede limpiar. Lo que la lista no trae se
-  // pregunta una vez; si el Engine no contesta, no se borra nada.
+  // un «sin leer» que nadie puede limpiar. Lo que la lista no trae se pregunta
+  // donde vive; si quien puede saberlo no contesta (un servidor sin conexión),
+  // no se borra nada y se vuelve a preguntar cuando cambian los entornos.
+  const { t, lang } = useI18n()
+  const places = useEnvironments((state) => state.environments.map((item) => `${item.engine}:${item.state}`).join('|'))
+  /** Con qué entornos se preguntó por cada una; `null` si ya se sabe que existe. */
+  const asked = useRef(new Map<string, string | null>())
   useEffect(() => {
     if (!data.ready || !data.sessionsLoaded || data.sessionsError) return
-    let cancelled = false
-    const forget = (id: string) => { if (!cancelled) useBoardAttentionStore.getState().forgetSession(id) }
-    for (const id of Object.keys(useBoardAttentionStore.getState().sessions)) {
+    const { sessions, forgetSession } = useBoardAttentionStore.getState()
+    for (const id of Object.keys(sessions)) {
       const row = data.sessionsById[id]
       if (row) {
-        if (row.state === 'archived') forget(id)
+        if (row.state === 'archived') forgetSession(id)
         continue
       }
-      void lookupSession(id).then((entry) => { if (entry && (!entry.exists || entry.archived)) forget(id) })
+      const before = asked.current.get(id)
+      if (before === null || before === places) continue
+      asked.current.set(id, places)
+      void findSession(id, t).then((found) => {
+        if (found.status === 'unknown') return
+        if (found.status === 'not_found' || found.session.state === 'archived') forgetSession(id)
+        else asked.current.set(id, null)
+      })
     }
-    return () => { cancelled = true }
-  }, [data.ready, data.sessionsLoaded, data.sessionsError, data.sessionsById])
+  }, [data.ready, data.sessionsLoaded, data.sessionsError, data.sessionsById, places, t])
 
   // -- estado derivado central por panel (toolbar, barra superior, título) ----
+  // With the same facts the open pane reads (`usePaneSession`), so they agree.
   const memberKey = members.map((pane) => `${pane.paneId}:${pane.sessionId}`).join('|')
+  const known = useRef(data)
+  known.current = data
+  const publishStatus = useRef<() => void>(() => undefined)
   useEffect(() => {
     const panes = memberKey ? memberKey.split('|').map((item) => { const [paneId, sessionId] = item.split(':'); return { paneId, sessionId } }) : []
     const sessionIds = [...new Set(panes.map((pane) => pane.sessionId))]
+    const last = new Map<string, PaneFacts>()
     const publish = () => {
       const runtime = store.getState()
       const attention = useBoardAttentionStore.getState().sessions
+      const prepared = usePanePreparation.getState().bySession
+      const { ready, sessionsById, historyPhases } = known.current
       const previous = useBoardStatusStore.getState().byPane
       const next: Record<string, PaneStatus> = {}
       let changed = Object.keys(previous).length !== panes.length
-      for (const pane of panes) {
-        const receipts = attention[pane.sessionId]
-        const status = derivePaneStatus({
-          sessionId: pane.sessionId,
-          timelines: selectSessionTimelines(runtime, pane.sessionId),
-          pendingApprovals: selectSessionApprovals(runtime, pane.sessionId).length,
-          pendingQuestions: getPendingQuestions(pane.sessionId).length,
-          unreadResultCount: unreadResultCount(receipts),
-          availability: !data.ready ? 'disconnected' : data.sessionsById[pane.sessionId] ? 'ready' : 'loading',
-        })
-        const before = previous[pane.paneId] ?? null
-        if (samePaneStatus(before, status)) next[pane.paneId] = before as PaneStatus
-        else { next[pane.paneId] = status; changed = true }
+      for (const { paneId, sessionId } of panes) {
+        const facts: PaneFacts = {
+          sessionId,
+          row: sessionsById[sessionId],
+          timelines: selectSessionTimelines(runtime, sessionId),
+          approvals: selectSessionApprovals(runtime, sessionId),
+          questions: knownPendingQuestions(sessionId),
+          receipts: attention[sessionId],
+          marks: readMarksOf(sessionId),
+          queued: queuedMessages(sessionId),
+          connection: sessionConnection(sessionId, ready),
+          prepared: prepared[sessionId],
+          historyPhase: historyPhases?.[sessionId],
+        }
+        const before = previous[paneId] ?? null
+        const status = before && samePaneFacts(last.get(paneId), facts) ? before : derivePaneStatus(facts)
+        last.set(paneId, facts)
+        if (samePaneStatus(before, status)) next[paneId] = before as PaneStatus
+        else { next[paneId] = status; changed = true }
       }
       if (changed) useBoardStatusStore.getState().publish(next)
     }
-    publish()
+    publishStatus.current = publish
     const unsubscribers = [
       store.subscribe(publish),
       useBoardAttentionStore.subscribe(publish),
-      ...sessionIds.map((sessionId) => subscribePendingQuestions(sessionId, publish)),
+      useSessionReads.subscribe(publish),
+      useEnvironments.subscribe(publish),
+      usePanePreparation.subscribe(publish),
+      ...sessionIds.flatMap((sessionId) => [subscribePendingQuestions(sessionId, publish), subscribeSessionQueue(sessionId, publish)]),
     ]
     return () => {
       for (const stop of unsubscribers) stop()
     }
-  }, [store, memberKey, data.ready, data.sessionsById])
+  }, [store, memberKey])
+  useEffect(() => publishStatus.current(), [memberKey, data.ready, data.sessionsById, data.historyPhases])
 
   // -- avisos y título de ventana -------------------------------------------------
-  const { t } = useI18n()
   // Avisos de todas las conversaciones (#33): nombre de cualquiera, preguntas
   // de las que tienen un turno vivo, y «Ir» abre la conversación en el turno.
   const titleFor = useCallback((sessionId: string): string | null => {
@@ -226,7 +260,8 @@ export default function BoardActivityController() {
     const root = data.sessionsById[sessionId]?.project_root
     return root ? projectDisplayName(root) : null
   }, [data.sessionsById])
-  const activeKey = useSyncExternalStore(store.subscribe, () => activeSessionKey(store.getState().timelines))
+  // Como clave estable: las que tienen un turno vivo (preguntas que vigilar).
+  const activeKey = useSyncExternalStore(store.subscribe, () => selectLiveSessions(store.getState()).join('|'))
   const watchedSessionIds = useMemo(
     () => [...new Set([...members.map((pane) => pane.sessionId), ...(data.activeSession ? [data.activeSession] : []), ...(activeKey ? activeKey.split('|') : [])])],
     [members, data.activeSession, activeKey],
@@ -234,15 +269,13 @@ export default function BoardActivityController() {
   const commands = useOptionalEngineCommands()
   const openConversation = useCallback((target: ConversationTarget) => {
     if (!commands) return
-    // Un aviso de otro perfil cambia antes a ese perfil (#34).
-    const profile = data.sessionsById[target.sessionId]?.rinari_profile_id
-    void switchToProfileOf(profile).then(() => {
-      // Una conversación de la Agency se abre dentro de la Agency, con su página.
-      enterAgencySession(target.sessionId, data.activeSession || null)
-      return commands.selectSession(target.sessionId)
-    }).then(() => {
-      useUIStore.getState().goChat()
-      if (target.turnId) requestTurnReveal({ sessionId: target.sessionId, turnId: target.turnId })
+    const select = (sessionId: string) => void commands.selectSession(sessionId)
+    openTarget({ kind: 'session', ...target }, {
+      active: data.activeSession || null,
+      listed: data.sessionsById,
+      select,
+      choose: (sessionId) => { select(sessionId); useUIStore.getState().goChat() },
+      use: (engine) => { commands.openDraft(); useEnvironments.getState().setDraftEngine(engine) },
     })
   }, [commands, data.sessionsById, data.activeSession])
   useBoardNotifications({
@@ -274,9 +307,9 @@ export default function BoardActivityController() {
     // Conversaciones con un «Responder» que no salió y cuyo aviso aún no se pulsó.
     const returned = new Set<string>()
     const keep = (unsubscribe: () => void) => { if (disposed) unsubscribe(); else stops.push(unsubscribe) }
-    void onNotificationActivated((target) => {
-      if (target.sessionId && target.turnId) openRef.current({ sessionId: target.sessionId, turnId: target.turnId })
-      else if (target.sessionId && !target.proposalId && returned.delete(target.sessionId)) openRef.current({ sessionId: target.sessionId })
+    void onNotificationActivated(({ sessionId, turnId, proposalId, engine }) => {
+      if (sessionId && turnId) openRef.current({ sessionId, turnId, engine })
+      else if (sessionId && !proposalId && returned.delete(sessionId)) openRef.current({ sessionId, engine })
     }).then(keep).catch(() => undefined)
     void onNotificationReplied(({ target, text }) => {
       const engine = commandsRef.current
@@ -290,17 +323,22 @@ export default function BoardActivityController() {
         useComposerStore.getState().keepTextFor(sessionId, text.trim())
         returned.add(sessionId)
         const { t: say, titleFor: nameOf } = wordsRef.current
-        void sendSystemNotification({
-          title: say('notify.replyKept.title'),
-          body: say('notify.replyKept.body', { title: nameOf(sessionId) ?? say('sidebar.newChat') }),
-          target: { sessionId },
+        const title = say('notify.replyKept.title')
+        const body = say('notify.replyKept.body', { title: nameOf(sessionId) ?? say('sidebar.newChat') })
+        void sendSystemNotification({ title, body, target: { sessionId } }).then((shown) => {
+          // What they answered went nowhere: if the system does not say it, the app does.
+          if (shown || disposed) return
+          toast.warning(title, {
+            description: body,
+            duration: 30_000,
+            action: { label: say('notify.open'), onClick: () => { returned.delete(sessionId); openRef.current({ sessionId }) } },
+          })
         })
       })
     }).then(keep).catch(() => undefined)
     return () => { disposed = true; for (const stop of stops.splice(0)) stop() }
   }, [])
   // Una sola cuenta para el título, la barra de tareas y la bandeja.
-  const { lang } = useI18n()
   // Más las que el Engine dice que esperan una respuesta a una pregunta: así
   // cuentan como «te espera» aunque se preguntara antes de conectar (plan
   // «Entornos», sección 9).
@@ -317,11 +355,31 @@ export default function BoardActivityController() {
     ])],
     [members, data.activeSession, waitingKey],
   )
-  const profileFor = useCallback((sessionId: string): string | null => {
-    const record = data.sessionsById[sessionId]
-    return record ? record.rinari_profile_id ?? 'default' : null
-  }, [data.sessionsById])
-  const summary = useAttentionIndicators(store, { ready: data.ready, lang, liveSessionIds, titleFor, profileFor })
+  // One whose Rinari does not say it (a server without profiles) belongs to no
+  // profile: counted in one, it would wait in a list that does not have it.
+  const profileFor = useCallback((sessionId: string) => data.sessionsById[sessionId]?.rinari_profile_id ?? null, [data.sessionsById])
+  // What counts outside the window is what works and what waits: a word of an
+  // answer moves neither, so nothing is counted again for it.
+  const signals = useMemo(() => {
+    const now = () => {
+      const state = store.getState()
+      const live = selectLiveSessions(state)
+      return [state.approvals, live.join('|'), ...live.map(knownPendingQuestions)]
+    }
+    return {
+      getState: store.getState,
+      subscribe: (listener: () => void) => {
+        let last = now()
+        return store.subscribe(() => {
+          const next = now()
+          if (next.length === last.length && next.every((sign, index) => sign === last[index])) return
+          last = next
+          listener()
+        })
+      },
+    }
+  }, [store])
+  const summary = useAttentionIndicators(signals, { ready: data.ready, lang, liveSessionIds, titleFor, profileFor })
   useWindowTitle(summary.count)
 
   return null

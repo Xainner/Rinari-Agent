@@ -2,6 +2,7 @@
 import { installMockPlatform } from '../../test/mockPlatform'
 const mockPlatform = installMockPlatform()
 import { act, cleanup, render, waitFor } from '@testing-library/react'
+import { toast } from 'sonner'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 vi.mock('../../services/desktop', () => ({
@@ -12,8 +13,15 @@ import { engineEventAction } from '../activity/turnTimelineReducer'
 import { useBoardStore, defaultBoard } from '../../stores/board'
 import { unreadTurnIds, useBoardAttentionStore } from '../../stores/boardAttention'
 import { useComposerStore } from '../../stores/composer'
+import { useEnvironments } from '../../stores/environments'
+import { rememberSessionEngine, resetEnvironmentsForTests } from '../../platform/environments'
+import { engineApi } from '../../services/engine'
 import { notificationSupport } from '../../services/notifications'
+import { useSessionPendingStore } from '../notifications/attentionIndicators'
+import { resetSessionDirectoryForTests } from '../notifications/sessionDirectory'
+import { useProfileStore } from '../profiles/profileStore'
 import BoardActivityController from './BoardActivityController'
+import { pendingReveal, settleReveal } from './boardCommands'
 import { BoardHarness, engineFixture, sessionFixture } from './testUtils'
 
 const NOW = 1_700_000_000_000
@@ -165,6 +173,50 @@ it('#103: waits for a history that is loading instead of guessing', () => {
   expect(useBoardAttentionStore.getState().sessions.ses_a).toBeUndefined()
 })
 
+it('what ended in front of you in a server is still new when this computer starts again before its history arrives', () => {
+  rememberSessionEngine('ses_a', 'srv_1')
+  const engine = { ...harness(false), historyPhases: { ses_a: 'loading' as const }, engineGeneration: 1 }
+  const { dispatch } = engine.runtime.getState()
+  const view = render(<BoardHarness engine={engine}><BoardActivityController /></BoardHarness>)
+  act(() => {
+    dispatch(event('turn.started', { turn_id: 't1', session_id: 'ses_a' }))
+    dispatch(event('turn.completed', { turn_id: 't1', session_id: 'ses_a', content: 'ok' }))
+  })
+  view.rerender(<BoardHarness engine={{ ...engine, engineGeneration: 2 }}><BoardActivityController /></BoardHarness>)
+  view.rerender(<BoardHarness engine={{ ...engine, engineGeneration: 2, historyInfo: { ses_a: { total: 2, hasMore: false } } }}><BoardActivityController /></BoardHarness>)
+  expect(useBoardAttentionStore.getState().sessions.ses_a.turns.t1.state).toBe('unread')
+  resetEnvironmentsForTests()
+})
+
+it('#84: an unread result of a server that does not answer waits for it, and goes when it says the chat was deleted', async () => {
+  const environment = (engine: string, state: 'ready' | 'stopped') => ({
+    engine, name: engine, machineName: null, kind: engine === 'local' ? 'local' as const : 'remote' as const, state, environmentId: null, capabilities: {},
+  })
+  const before = useEnvironments.getState().environments
+  useEnvironments.setState({ environments: [environment('local', 'ready'), environment('far', 'stopped')] })
+  const deleted = vi.spyOn(engineApi, 'sessionGet').mockRejectedValue({ code: 'NOT_FOUND', message: 'Session not found' })
+  useBoardAttentionStore.getState().hydrate({
+    ses_far: { initialized: true, trackedActiveTurnIds: [], turns: { t1: { turnId: 't1', outcome: 'completed', state: 'unread', observedAt: NOW } } },
+  } as never)
+  try {
+    const view = render(<BoardHarness engine={harness(true)}><BoardActivityController /></BoardHarness>)
+    await waitFor(() => expect(deleted).toHaveBeenCalled())
+    await act(async () => {})
+    // This computer does not know it: that is not a deleted conversation.
+    expect(unreadTurnIds(useBoardAttentionStore.getState().sessions.ses_far)).toEqual(['t1'])
+    // Each refresh of the list does not ask again.
+    view.rerender(<BoardHarness engine={harness(true)}><BoardActivityController /></BoardHarness>)
+    await act(async () => {})
+    expect(deleted).toHaveBeenCalledTimes(1)
+    act(() => useEnvironments.setState({ environments: [environment('local', 'ready'), environment('far', 'ready')] }))
+    await waitFor(() => expect(useBoardAttentionStore.getState().sessions.ses_far).toBeUndefined())
+    expect(deleted).toHaveBeenCalledWith('ses_far', 'far')
+  } finally {
+    deleted.mockRestore()
+    useEnvironments.setState({ environments: before })
+  }
+})
+
 it('#84: a turn that only compacted the context is not an unread result', () => {
   const engine = harness(true)
   const { dispatch } = engine.runtime.getState()
@@ -219,6 +271,82 @@ it('a «Responder» that does not go waits in that conversation\'s box, below wh
   // Its notice opens the conversation where the text waits.
   act(() => { mockPlatform.bridge.activateNotification({ sessionId: 'ses_a' }) })
   await waitFor(() => expect(selectSession).toHaveBeenCalledWith('ses_a'))
+})
+
+it('the app says that an answer was not sent when the system did not', async () => {
+  useComposerStore.setState({ sessionKey: 'draft', text: '', attachments: [], draftsBySession: {} })
+  notificationSupport.canSend = true
+  const warning = vi.spyOn(toast, 'warning').mockReturnValue('kept')
+  const selectSession = vi.fn(async () => {})
+  const engine = engineFixture({ sessions, historyInfo: { ses_a: { total: 0, hasMore: false } }, sendTo: vi.fn(async () => false), isBusy: () => false, selectSession } as never)
+  render(<BoardHarness engine={engine}><BoardActivityController /></BoardHarness>)
+  await act(async () => { await Promise.resolve() })
+  const reply = async (text: string) => {
+    act(() => { mockPlatform.bridge.replyNotification({ target: { sessionId: 'ses_a' }, text }) })
+    await waitFor(() => expect(useComposerStore.getState().getDraft('ses_a').text).toContain(text))
+    await act(async () => { await Promise.resolve() })
+  }
+  await reply('sí, adelante')
+  expect(warning).not.toHaveBeenCalled()
+
+  mockPlatform.bridge.notificationSupport = { canSend: false, canActivateTarget: false }
+  await reply('y el logo')
+  await waitFor(() => expect(warning).toHaveBeenCalledTimes(1))
+  expect(warning).toHaveBeenCalledWith('Tu respuesta no se envió', expect.objectContaining({ description: 'Quedó escrita en «Backend API». Ábrela para revisarla y enviarla.' }))
+  const { action } = warning.mock.calls[0][1] as { action: { label: string; onClick: () => void } }
+  expect(action.label).toBe('Abrir')
+  act(() => action.onClick())
+  await waitFor(() => expect(selectSession).toHaveBeenCalledWith('ses_a'))
+  mockPlatform.bridge.notificationSupport = { canSend: true, canActivateTarget: true }
+  warning.mockRestore()
+})
+
+it('a conversation that does not say its profile is pending in none, not in the default one', () => {
+  const rows = [sessionFixture('ses_a', 'Backend API'), sessionFixture('ses_b', 'Docs', null, { rinari_profile_id: 'work' })]
+  const engine = engineFixture({ sessions: rows, historyInfo: { ses_a: { total: 0, hasMore: false }, ses_b: { total: 0, hasMore: false } } })
+  const { dispatch } = engine.runtime.getState()
+  render(<BoardHarness engine={engine}><BoardActivityController /></BoardHarness>)
+  act(() => {
+    for (const { id } of rows) {
+      dispatch({ type: 'timeline/loaded', sessionId: id, turns: [] })
+      dispatch(event('turn.started', { turn_id: `t_${id}`, session_id: id }))
+      dispatch(event('turn.completed', { turn_id: `t_${id}`, session_id: id, content: 'ok' }))
+    }
+  })
+  const { bySession } = useSessionPendingStore.getState()
+  expect(Object.fromEntries(Object.values(bySession).map((item) => [item.sessionId, item.profileId]))).toEqual({ ses_a: null, ses_b: 'work' })
+})
+
+it('the notice of a conversation that no list has opens it in its own profile, or says that it is gone', async () => {
+  const before = useProfileStore.getState()
+  const info = vi.spyOn(toast, 'info').mockReturnValue('gone')
+  const activate = vi.fn(async () => true)
+  useProfileStore.setState({ activeId: 'home', activate })
+  const selectSession = vi.fn(async () => {})
+  const engine = engineFixture({ sessions, historyInfo: { ses_a: { total: 0, hasMore: false } }, selectSession } as never)
+  render(<BoardHarness engine={engine}><BoardActivityController /></BoardHarness>)
+  await act(async () => { await Promise.resolve() })
+  mockPlatform.invoke.mockImplementation(async (name: string, args: { reference?: string; session_id?: string }) => {
+    if (name !== 'session_get') return {}
+    if (JSON.stringify(args).includes('ses_gone')) throw { code: 'SESSION_NOT_FOUND', message: 'no such session' }
+    return { session: sessionFixture('ses_run', 'Informe', null, { rinari_profile_id: 'work' }) }
+  })
+  try {
+    act(() => { mockPlatform.bridge.activateNotification({ sessionId: 'ses_run', turnId: 't1' }) })
+    await waitFor(() => expect(selectSession).toHaveBeenCalledWith('ses_run'))
+    expect(activate.mock.calls).toEqual([['work']])
+    expect(pendingReveal('ses_run')).toMatchObject({ turnId: 't1' })
+
+    act(() => { mockPlatform.bridge.activateNotification({ sessionId: 'ses_gone', turnId: 't1' }) })
+    await waitFor(() => expect(info).toHaveBeenCalledWith('Ya no existe: puede que se haya borrado o cerrado.'))
+    expect(selectSession).toHaveBeenCalledTimes(1)
+  } finally {
+    mockPlatform.invoke.mockImplementation(async () => ({}))
+    settleReveal('ses_run')
+    resetSessionDirectoryForTests()
+    useProfileStore.setState({ activeId: before.activeId, activate: before.activate })
+    info.mockRestore()
+  }
 })
 
 it('plan 0.4.6 RC-17: what Rinari on a server used here is not an unread result', () => {

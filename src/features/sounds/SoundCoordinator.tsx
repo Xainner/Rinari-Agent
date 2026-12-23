@@ -5,7 +5,7 @@ import { isDirectUse } from '../environments/directUse'
 import { runNotifies } from '../schedules/NotifyField'
 import type { ScheduleNotify } from '../../services/engine'
 import { requestSound } from '../../services/notificationSounds'
-import { useBoardStore } from '../../stores/board'
+import { visiblePanes } from '../board/profilePanes'
 import { useSoundPrefs } from '../../stores/soundPrefs'
 import { useUIStore } from '../../stores/ui'
 import { isPaused } from '../activity/stopText'
@@ -22,7 +22,7 @@ export function sessionAttended(sessionId: string, activeSession: string): boole
   const view = useUIStore.getState().view
   if (view === 'chat') return activeSession === sessionId
   if (view === 'board') {
-    const pane = useBoardStore.getState().panes.find((item) => item.sessionId === sessionId)
+    const pane = visiblePanes().find((item) => item.sessionId === sessionId)
     return Boolean(pane && !pane.collapsed)
   }
   return false

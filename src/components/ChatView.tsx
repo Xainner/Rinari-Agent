@@ -41,8 +41,10 @@ import { PresenceRowContext, type PresenceRowPlace } from '../features/presence/
 
 const NO_CHILDREN: never[] = []
 
-/** How long a turn that was found may take to draw what was asked for. */
+/** How long a turn that is drawn may take to show what was asked for. */
 const REVEAL_MS = 1_000
+/** How long its row may take to be drawn: a very long conversation on a slow computer. */
+const DRAW_MS = 30_000
 
 export type ConversationPresentation = 'loading' | 'error' | 'empty' | 'conversation'
 
@@ -553,6 +555,9 @@ function ChatView({
     }
     const started = performance.now()
     let still = 0
+    // When the turn's row first appeared: before that there is nothing to judge.
+    let drawn: number | null = null
+    const rowDrawn = () => [...(contentRef.current?.querySelectorAll<HTMLElement>('[data-turn-id]') ?? [])].some((el) => el.dataset.turnId === turnId)
     const step = () => {
       const scroll = scrollRef.current
       if (!scroll || pendingReveal(target.sessionId) !== target) {
@@ -562,6 +567,7 @@ function ChatView({
       }
       const found = find()
       const taken = gestureAtRef.current > started
+      if (drawn === null && (found || rowDrawn())) drawn = performance.now()
       if (found && !taken) {
         const box = found.getBoundingClientRect()
         const view = scroll.getBoundingClientRect()
@@ -572,7 +578,7 @@ function ChatView({
         }
         still = scroll.scrollTop === before ? still + 1 : 0
       }
-      if (!taken && still < 2 && performance.now() - started < REVEAL_MS) {
+      if (!taken && still < 2 && performance.now() - (drawn ?? started) < (drawn === null ? DRAW_MS : REVEAL_MS)) {
         requestAnimationFrame(step)
         return
       }

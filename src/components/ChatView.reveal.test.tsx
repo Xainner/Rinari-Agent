@@ -10,6 +10,8 @@ const { questions } = vi.hoisted(() => ({ questions: vi.fn() }))
 vi.mock('../services/desktop', () => ({ desktopApi: { questions, readFile: vi.fn(), answer: vi.fn() } }))
 
 const scrollToIndex = vi.fn()
+/** The list of a slow computer has its rows and has not drawn them yet. */
+const list = vi.hoisted(() => ({ drawing: true }))
 vi.mock('virtua', async () => {
   const React = await import('react')
   const Virtualizer = React.forwardRef(function Virtualizer(
@@ -17,7 +19,7 @@ vi.mock('virtua', async () => {
     ref: React.ForwardedRef<unknown>,
   ) {
     React.useImperativeHandle(ref, () => ({ scrollToIndex, scrollOffset: 0, findItemIndex: () => 0, getItemOffset: () => 0 }))
-    return <>{data.map((row, index) => children(row as never, index))}</>
+    return <>{list.drawing ? data.map((row, index) => children(row as never, index)) : null}</>
   })
   return { Virtualizer }
 })
@@ -51,6 +53,7 @@ beforeEach(() => {
   resetPendingQuestionsForTests()
   useComposerStore.setState({ sessionKey: 'draft', text: '', attachments: [], draftsBySession: {} })
   settleReveal('ses_a')
+  list.drawing = true
 })
 afterEach(() => {
   cleanup()
@@ -190,4 +193,22 @@ it('what was answered meanwhile, in another window, leaves you at its turn', asy
   show()
   await waitFor(() => expect(scrollToIndex).toHaveBeenCalledWith(1, start))
   await waitFor(() => expect(pendingReveal('ses_a')).toBeNull())
+})
+
+it('a row that takes long to be drawn is still gone to', async () => {
+  let now = 0
+  vi.spyOn(performance, 'now').mockImplementation(() => now)
+  const frames = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 80)))
+  list.drawing = false
+  const { answered, show, update } = mount()
+  answered(0, 3)
+  requestTurnReveal({ sessionId: 'ses_a', turnId: 't1' })
+  show()
+  now = 5_000
+  await frames()
+  expect(pendingReveal('ses_a')).toMatchObject({ turnId: 't1' })
+  list.drawing = true
+  update({})
+  await frames()
+  expect(pendingReveal('ses_a')).toBeNull()
 })

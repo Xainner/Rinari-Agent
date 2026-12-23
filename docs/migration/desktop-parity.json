@@ -2109,6 +2109,24 @@
       ]
     },
     {
+      "command": "schedule_delivery_confirm",
+      "kind": "engine",
+      "method": "schedule.delivery.confirm",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
+    },
+    {
+      "command": "schedule_delivery_retry",
+      "kind": "engine",
+      "method": "schedule.delivery.retry",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
+    },
+    {
       "command": "schedule_get",
       "kind": "engine",
       "method": "schedule.get",
@@ -2132,9 +2150,25 @@
       "callers": []
     },
     {
+      "command": "schedule_preview",
+      "kind": "engine",
+      "method": "schedule.preview",
+      "manual": false,
+      "callers": [
+        "src/services/engine.ts"
+      ]
+    },
+    {
       "command": "schedule_rehearse",
       "kind": "engine",
       "method": "schedule.rehearse",
+      "manual": false,
+      "callers": []
+    },
+    {
+      "command": "schedule_run_get",
+      "kind": "engine",
+      "method": "schedule.run.get",
       "manual": false,
       "callers": []
     },
@@ -2151,6 +2185,13 @@
       "command": "schedule_runs",
       "kind": "engine",
       "method": "schedule.runs",
+      "manual": false,
+      "callers": []
+    },
+    {
+      "command": "schedule_seen",
+      "kind": "engine",
+      "method": "schedule.seen",
       "manual": false,
       "callers": [
         "src/services/engine.ts"
@@ -3343,10 +3384,10 @@
     }
   ],
   "summary": {
-    "commands": 398,
-    "engine_backed": 392,
+    "commands": 403,
+    "engine_backed": 397,
     "host_only": 6,
     "manual_adapters": 8,
-    "without_callers": 125
+    "without_callers": 127
   }
 }

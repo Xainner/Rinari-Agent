@@ -1,4 +1,5 @@
 import { readingCoverage } from '../components/AttachmentReading'
+import type { ScheduledDelivery, ScheduledFile, ScheduledTime, ScheduleStats, ScheduleTimeZone } from '../types/protocol.generated'
 import type {
   ProviderPreset as ProtocolProviderPreset,
   ProviderUsageSnapshot,
@@ -585,6 +586,31 @@ export interface ScheduledRun {
   turn_id: string | null
   summary: string | null
   reason: string | null
+  // What a Rinari with `schedule_delivery_v1` and `schedule_history_v1` adds.
+  problem?: boolean
+  /** It ended in something the owner was not shown yet (`schedule.seen`). */
+  unseen?: boolean
+  times?: number
+  missed?: number
+  since?: number | null
+  summary_cut?: boolean | null
+  files?: ScheduledFile[]
+  files_total?: number
+  verification?: Record<string, unknown> | null
+  left?: Array<Record<string, unknown>>
+  delivery?: 'not_needed' | 'pending' | 'delivered' | 'failed' | 'unknown'
+  deliveries?: ScheduledDelivery[]
+}
+
+/** The whole of what a run made (`schedule.run.get`). */
+export interface ScheduledResult {
+  text: string
+  cut: boolean
+}
+
+export interface SchedulePreview {
+  next_runs: ScheduledTime[]
+  timezone: ScheduleTimeZone
 }
 
 /** Lo que se envía al crear o editar una tarea (`scheduled_tasks_v1`). */
@@ -639,6 +665,8 @@ export interface ScheduledTaskInput {
   deliver_to?: ScheduleDeliverTo | null
   /** Cuánto avisa (`schedule_notify_v1`): cada vuelta, solo problemas o nada que salte. */
   notify?: ScheduleNotify
+  /** `schedule_continuity_v1`: each run is given what the last one that went well made. */
+  use_last_result?: boolean
 }
 
 export type ScheduleNotify = 'all' | 'problems' | 'none'
@@ -646,7 +674,7 @@ export type ScheduleNotify = 'all' | 'problems' | 'none'
 /** A dónde entrega su resultado la regla de un agente (`agency_audit_v1`). */
 export type ScheduleDeliverTo = { kind: 'office'; team_id: string } | { kind: 'agent'; agent_id: string }
 
-export interface ScheduledTask extends Required<Omit<ScheduledTaskInput, 'project_id' | 'model' | 'command' | 'permission_profile' | 'tool' | 'agent_id' | 'watch' | 'target' | 'session_id' | 'deliver_to' | 'notify'>> {
+export interface ScheduledTask extends Required<Omit<ScheduledTaskInput, 'project_id' | 'model' | 'command' | 'permission_profile' | 'tool' | 'agent_id' | 'watch' | 'target' | 'session_id' | 'deliver_to' | 'notify' | 'use_last_result'>> {
   id: string
   notify?: ScheduleNotify
   deliver_to?: ScheduleDeliverTo | null
@@ -665,6 +693,13 @@ export interface ScheduledTask extends Required<Omit<ScheduledTaskInput, 'projec
   /** Descripción corta del Engine, en inglés; la interfaz arma la suya. */
   description: string
   last_run: ScheduledRun | null
+  use_last_result?: boolean
+  // `schedule_times_v1` / `schedule_history_v1`.
+  off_reason?: 'paused' | 'time_passed' | 'never_runs' | null
+  next_runs?: ScheduledTime[]
+  active_run?: ScheduledRun | null
+  last_result_run?: ScheduledRun | null
+  unseen_problems?: number
 }
 
 /** Shell que la terminal puede abrir (`desktop_terminal_v1`). */
@@ -2320,9 +2355,9 @@ export const engineApi = {
     }),
   /** Without `engine`, the tasks of the environment in use. */
   scheduleList: (engine?: string) =>
-    platform().command<{ tasks: ScheduledTask[]; now: number }>('schedule_list', {}, engine ? { engine } : undefined),
+    platform().command<{ tasks: ScheduledTask[]; now: number; timezone?: ScheduleTimeZone }>('schedule_list', {}, engine ? { engine } : undefined),
   scheduleGet: (taskId: string, engine?: string) =>
-    platform().command<{ task: ScheduledTask; runs: ScheduledRun[] }>('schedule_get', { task_id: taskId }, engine ? { engine } : undefined),
+    platform().command<{ task: ScheduledTask; runs: ScheduledRun[]; stats?: ScheduleStats; timezone?: ScheduleTimeZone }>('schedule_get', { task_id: taskId }, engine ? { engine } : undefined),
   scheduleCreate: (task: ScheduledTaskInput, engine?: string) =>
     platform().command<{ task: ScheduledTask }>('schedule_create', { task: task as unknown as Record<string, unknown> }, engine ? { engine } : undefined),
   scheduleUpdate: (taskId: string, patch: Partial<ScheduledTaskInput>, engine?: string) =>
@@ -2333,8 +2368,20 @@ export const engineApi = {
   scheduleRehearse: (task: ScheduledTaskInput) =>
     platform().command<{ status: 'started'; job_id: string }>('schedule_rehearse', { task: task as unknown as Record<string, unknown> }),
   /** Las últimas ejecuciones de una tarea (o regla), la más reciente primero. */
-  scheduleRuns: (taskId: string, limit = 10) =>
-    platform().command<{ runs: ScheduledRun[] }>('schedule_runs', { task_id: taskId, limit }),
+  scheduleRuns: (taskId: string, limit = 10, engine?: string, cursor?: string) =>
+    platform().command<{ runs: ScheduledRun[]; next_cursor?: string | null }>('schedule_runs', { task_id: taskId, limit, ...(cursor ? { cursor } : {}) }, engine ? { engine } : undefined),
+  scheduleRunGet: (runId: string, engine: string) =>
+    platform().command<{ run: ScheduledRun; result: ScheduledResult | null }>('schedule_run_get', { run_id: runId }, { engine }),
+  /** Sends the kept result again, never the work. `confirmed`: though it may have arrived. */
+  scheduleDeliveryRetry: (runId: string, destination: string, confirmed: boolean, engine: string) =>
+    platform().command<{ run: ScheduledRun }>('schedule_delivery_retry', { run_id: runId, destination, ...(confirmed ? { confirmed } : {}) }, { engine }),
+  scheduleDeliveryConfirm: (runId: string, destination: string, engine: string) =>
+    platform().command<{ run: ScheduledRun }>('schedule_delivery_confirm', { run_id: runId, destination }, { engine }),
+  schedulePreview: (schedule: ScheduleSpec, engine?: string) =>
+    platform().command<SchedulePreview>('schedule_preview', { schedule: schedule as unknown as Record<string, unknown> }, engine ? { engine } : undefined),
+  /** The owner was shown how a run ended. */
+  scheduleSeen: (runId: string, engine: string) =>
+    platform().command<{ task: ScheduledTask }>('schedule_seen', { run_id: runId }, { engine }),
   scheduleRunNow: (taskId: string, engine?: string) =>
     platform().command<{ run: ScheduledRun }>('schedule_run_now', { task_id: taskId }, engine ? { engine } : undefined),
   /** «Permitir para esta tarea»: por tarea o por la sesión de la ejecución. */

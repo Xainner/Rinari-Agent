@@ -252,12 +252,17 @@ export type DesktopCommand =
   | "resume_settings_set"
   | "schedule_create"
   | "schedule_delete"
+  | "schedule_delivery_confirm"
+  | "schedule_delivery_retry"
   | "schedule_get"
   | "schedule_grant"
   | "schedule_list"
+  | "schedule_preview"
   | "schedule_rehearse"
+  | "schedule_run_get"
   | "schedule_run_now"
   | "schedule_runs"
+  | "schedule_seen"
   | "schedule_update"
   | "session_archive"
   | "session_checklist_clear"
@@ -652,12 +657,17 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   "resume_settings_set",
   "schedule_create",
   "schedule_delete",
+  "schedule_delivery_confirm",
+  "schedule_delivery_retry",
   "schedule_get",
   "schedule_grant",
   "schedule_list",
+  "schedule_preview",
   "schedule_rehearse",
+  "schedule_run_get",
   "schedule_run_now",
   "schedule_runs",
+  "schedule_seen",
   "schedule_update",
   "session_archive",
   "session_checklist_clear",
@@ -1067,12 +1077,17 @@ export const ENGINE_BACKED_COMMANDS: readonly EngineBackedCommand[] = [
   "resume_settings_set",
   "schedule_create",
   "schedule_delete",
+  "schedule_delivery_confirm",
+  "schedule_delivery_retry",
   "schedule_get",
   "schedule_grant",
   "schedule_list",
+  "schedule_preview",
   "schedule_rehearse",
+  "schedule_run_get",
   "schedule_run_now",
   "schedule_runs",
+  "schedule_seen",
   "schedule_update",
   "session_archive",
   "session_checklist_clear",

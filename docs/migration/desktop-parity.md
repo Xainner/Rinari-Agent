@@ -6,8 +6,8 @@ iniciales vinieron de la captura de Tauri 0.1.3 hecha para la migración, y
 desde entonces el fichero es el inventario de Electron. La regla para añadir
 un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 
-- Comandos: **398**
-- Respaldados por Engine: **392**
+- Comandos: **403**
+- Respaldados por Engine: **397**
 - Resueltos por el host: **6**
 - Adaptadores manuales fail-closed: **8**
 - Imports Tauri activos: **0**
@@ -264,12 +264,17 @@ un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 | `resume_settings_set` | engine | `resume.settings.set` | `src/services/engine.ts` |
 | `schedule_create` | engine | `schedule.create` | `src/services/engine.ts` |
 | `schedule_delete` | engine | `schedule.delete` | `src/services/engine.ts` |
+| `schedule_delivery_confirm` | engine | `schedule.delivery.confirm` | `src/services/engine.ts` |
+| `schedule_delivery_retry` | engine | `schedule.delivery.retry` | `src/services/engine.ts` |
 | `schedule_get` | engine | `schedule.get` | **ninguno** |
 | `schedule_grant` | engine | `schedule.grant` | `src/services/engine.ts` |
 | `schedule_list` | engine | `schedule.list` | **ninguno** |
+| `schedule_preview` | engine | `schedule.preview` | `src/services/engine.ts` |
 | `schedule_rehearse` | engine | `schedule.rehearse` | **ninguno** |
+| `schedule_run_get` | engine | `schedule.run.get` | **ninguno** |
 | `schedule_run_now` | engine | `schedule.run_now` | `src/services/engine.ts` |
-| `schedule_runs` | engine | `schedule.runs` | `src/services/engine.ts` |
+| `schedule_runs` | engine | `schedule.runs` | **ninguno** |
+| `schedule_seen` | engine | `schedule.seen` | `src/services/engine.ts` |
 | `schedule_update` | engine | `schedule.update` | `src/services/engine.ts` |
 | `session_archive` | engine | `session.archive` | `src/services/engine.ts` |
 | `session_checklist_clear` | engine | `session.checklist.clear` | `src/services/engine.ts` |

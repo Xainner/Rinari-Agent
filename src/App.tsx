@@ -69,7 +69,8 @@ import WelcomeDialog from './features/welcome/WelcomeDialog'
 import ReviewExportDialog from './features/review/ReviewExportDialog'
 import ContinueElsewhereDialog from './features/environments/ContinueElsewhereDialog'
 import { engineOfLink, linkName } from './features/environments/continueElsewhere'
-import { LOCAL_ENGINE, engineOfSession, rememberSessionEngine } from './platform/environments'
+import { LOCAL_ENGINE, engineOfSession, homeOfSession, rememberSessionEngine } from './platform/environments'
+import { projectPage } from './features/projects/projectPage'
 import { knownCapabilities } from './features/engine/capabilities'
 import { useEnvironments } from './stores/environments'
 import type { ContinuedView } from './components/app-shell/ChatHeader'
@@ -142,6 +143,7 @@ function App() {
   const goWorkspace = useUIStore((s) => s.goWorkspace)
   const goProject = useUIStore((s) => s.goProject)
   const projectRoot = useUIStore((s) => s.projectRoot)
+  const projectPageId = useUIStore((s) => s.projectId)
   const goSettings = useUIStore((s) => s.goSettings)
   const sidebarCollapsed = useUIStore((s) => s.sidebarCollapsed)
   const toggleSidebarCollapsed = useUIStore((s) => s.toggleSidebarCollapsed)
@@ -180,6 +182,17 @@ function App() {
     : null
   // Seguida en otro entorno (E6b): de dónde vino y dónde siguió, con un clic si ese entorno está conectado.
   const environmentsNow = useEnvironments((state) => state.environments)
+  // What a row offers is what its own environment can do, not the one in use.
+  const supportsAt = (capability: string, engine: string | undefined) => {
+    const there = environmentsNow.find((item) => item.engine === (engine ?? LOCAL_ENGINE))?.capabilities
+    return there && Object.keys(there).length > 0 ? there[capability] === true : session.status?.capabilities[capability] === true
+  }
+  // Projects are named by id: two environments can have the same folder.
+  const projectAt = (root: string, engine: string) => session.projects.find((item) => item.root === root && (item.engine ?? LOCAL_ENGINE) === engine)
+  const activeProjectId = activeRecord?.project_id
+    ?? (session.activeProjectRoot ? projectAt(session.activeProjectRoot, homeOfSession(session.activeSession))?.id ?? null : null)
+  const page = projectPage(session.projects, session.sessions, projectRoot, projectPageId)
+  const { project: pageProject, engine: pageEngine } = page
   const continuedView = (link: ContinuedLink | null | undefined): ContinuedView | null => {
     if (!link?.session_id) return null
     const engine = engineOfLink(environmentsNow, link)
@@ -214,7 +227,7 @@ function App() {
       .then(async (intel) => {
         if (intel.instructions.trusted) return
         const state = intel.instructions.trust_state
-        if (!(await offerTrust(root, state))) warnUntrusted(root, state, `project-trust-${opened.project.id ?? root}`)
+        if (!(await offerTrust(root, state, LOCAL_ENGINE))) warnUntrusted(root, state, `project-trust-${opened.project.id ?? root}`)
       })
       .catch(() => undefined)
       .finally(release)
@@ -222,7 +235,7 @@ function App() {
   }
 
   /** Confiar habilita instrucciones, skills y plugins del proyecto: se pregunta. */
-  async function offerTrust(root: string, state?: TrustState | null): Promise<boolean> {
+  async function offerTrust(root: string, state?: TrustState | null, engine?: string): Promise<boolean> {
     const ok = await confirm({
       title: translate(lang, 'project.trustTitle'),
       // Si ya confiaste y cambió su identidad, se dice eso y no «¿confías?» a secas.
@@ -230,7 +243,7 @@ function App() {
       confirmLabel: translate(lang, 'project.trust'),
       cancelLabel: translate(lang, 'project.trustLater'),
     })
-    if (ok) await session.trustProject(root)
+    if (ok) await session.trustProject(root, engine)
     return ok
   }
 
@@ -1126,7 +1139,7 @@ function App() {
             onOpenEngine={goEngine}
             onOpenSchedules={schedulesEnabled ? goSchedules : undefined}
             onOpenProjectHome={
-              session.activeProjectRoot ? () => goProject(session.activeProjectRoot as string) : null
+              session.activeProjectRoot ? () => goProject(session.activeProjectRoot as string, activeProjectId) : null
             }
             onNewProjectChat={(id) => { session.openDraft(id); goChat() }}
             onMoveSession={(id, projectId) => void desktopApi.moveSession(id, projectId).then(() => session.refreshSessions()).catch(error => toast.error(commandMessage(error)))}
@@ -1151,12 +1164,11 @@ function App() {
               openFlow(scope.id)
             }}
             onSelectSession={chooseSession}
-            onOpenProject={(root) => goProject(root)}
+            onOpenProject={(root, id) => goProject(root, id)}
             onCloseSession={(id) => void session.closeSession(id)}
             onRenameSession={(id, title) => void session.renameSession(id, title)}
-            onPinSession={session.status?.capabilities.session_pins_v1 === true
-              ? (id, pinned) => void session.pinSession(id, pinned)
-              : undefined}
+            supports={supportsAt}
+            onPinSession={(id, pinned) => void session.pinSession(id, pinned)}
             onArchiveSession={(id) => void session.archiveSession(id)}
             onRestoreSession={(id) => void session.restoreSession(id).then(() => goChat())}
             onForkSession={(id) => void session.forkSession(id).then((created) => created && goChat())}
@@ -1165,9 +1177,7 @@ function App() {
             onArchiveProject={(id) => {
               void confirmArchiveProject().then((ok) => { if (ok) void session.removeProject(id, 'archive') })
             }}
-            onDeleteProject={session.status?.capabilities.project_delete_v1 === true
-              ? (id) => void handleDeleteProject(id)
-              : undefined}
+            onDeleteProject={(id) => void handleDeleteProject(id)}
             approvals={session.approvals}
           />
         )}
@@ -1361,41 +1371,35 @@ function App() {
         )}
         {view === 'project' && projectRoot !== null && (
           <ProjectHome
+            key={pageProject?.id ?? projectRoot}
             root={projectRoot}
-            project={session.projects.find((p) => p.root === projectRoot) ?? null}
-            sessions={session.sessions.filter((s) => {
-              const projectId = session.projects.find((p) => p.root === projectRoot)?.id ?? null
-              return (projectId !== null && s.project_id === projectId) || s.project_root === projectRoot
-            })}
+            project={pageProject}
+            sessions={page.sessions}
             activeId={session.activeSession}
-            status={session.projectStatusByRoot[folderKey(projectRoot)] ?? null}
-            statusError={session.projectStatusErrorByRoot[folderKey(projectRoot)] ?? null}
-            intel={session.projectIntelByRoot[folderKey(projectRoot)] ?? null}
+            status={session.projectStatusByRoot[folderKey(projectRoot, pageEngine)] ?? null}
+            statusError={session.projectStatusErrorByRoot[folderKey(projectRoot, pageEngine)] ?? null}
+            intel={session.projectIntelByRoot[folderKey(projectRoot, pageEngine)] ?? null}
             onBack={goChat}
             onSelectSession={(id) => {
               void session.selectSession(id)
               goChat()
             }}
             onNewSession={() => {
-              session.openDraft(session.projects.find((p) => p.root === projectRoot)?.id ?? null)
+              session.openDraft(pageProject?.id ?? null)
               goChat()
             }}
             onEnsure={() => {
-              void session.loadProjectStatus(projectRoot)
-              if (!session.projectIntelByRoot[folderKey(projectRoot)]) {
-                void session.loadProjectIntelligence(projectRoot)
+              void session.loadProjectStatus(projectRoot, false, pageEngine)
+              if (!session.projectIntelByRoot[folderKey(projectRoot, pageEngine)]) {
+                void session.loadProjectIntelligence(projectRoot, pageEngine)
               }
             }}
-            onTrust={() => void offerTrust(projectRoot)}
-            onUpdate={(changes) => {
-              const project = session.projects.find((item) => item.root === projectRoot)
-              return project ? session.updateProject(project.id, changes) : Promise.resolve(false)
-            }}
+            onTrust={() => void offerTrust(projectRoot, undefined, pageEngine)}
+            onUpdate={(changes) => (pageProject ? session.updateProject(pageProject.id, changes) : Promise.resolve(false))}
             onArchive={() => {
-              const project = session.projects.find((item) => item.root === projectRoot)
-              if (project) {
+              if (pageProject) {
                 void confirmArchiveProject().then((ok) => {
-                  if (ok) void session.removeProject(project.id, 'archive').then((done) => done && goChat())
+                  if (ok) void session.removeProject(pageProject.id, 'archive').then((done) => done && goChat())
                 })
               }
             }}
@@ -1480,6 +1484,7 @@ function App() {
       {/* Los servidores que trae el .mcp.json de un proyecto de confianza: se pregunta una vez por cada uno (C4). */}
       <ProjectOffersPrompt
         root={view === 'project' ? projectRoot : activeRecord?.project_root ?? null}
+        engine={view === 'project' ? pageEngine : activeRecord?.engine}
         enabled={session.status?.capabilities.mcp_catalog_v1 === true}
       />
 

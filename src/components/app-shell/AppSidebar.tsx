@@ -123,7 +123,9 @@ export interface AppSidebarProps {
   onViewFlow?: (scope: { kind: 'project' | 'session'; id: string }) => void
   onSelectSession: (id: string) => void
   /** Ir al home del proyecto (vista workspace). */
-  onOpenProject: (root: string) => void
+  onOpenProject: (root: string, projectId: string) => void
+  /** Whether the environment of a row has a capability; without it, every row's action is offered. */
+  supports?: (capability: string, engine: string | undefined) => boolean
   onCloseSession: (id: string) => void
   onRenameSession: (id: string, title: string) => void
   /** Fijar/desfijar; ausente si el Engine no anuncia `session_pins_v1`. */
@@ -198,6 +200,7 @@ export function AppSidebar({
   onViewFlow,
   onSelectSession,
   onOpenProject,
+  supports,
   onCloseSession,
   onRenameSession,
   onPinSession,
@@ -260,15 +263,13 @@ export function AppSidebar({
   // con una clase, sin remontar nada.
   const view = useUIStore((s) => s.view)
   const projectsById = useMemo(() => new Map(projects.map((p) => [p.id, p] as const)), [projects])
-  const projectsByRoot = useMemo(() => new Map(projects.map((p) => [p.root, p] as const)), [projects])
+  // By environment too: two of them can have the same folder.
+  const projectsByRoot = useMemo(() => new Map(projects.map((p) => [`${p.engine ?? 'local'}\n${p.root}`, p] as const)), [projects])
   // Mismo criterio que el modelo del workspace: fuera de secciones de
   // proyecto solo quedan las sueltas.
   function resolveProjectId(session: SessionSummary): string | null {
     if (session.project_id && projectsById.has(session.project_id)) return session.project_id
-    if (session.project_root && projectsByRoot.has(session.project_root)) {
-      return projectsByRoot.get(session.project_root)!.id
-    }
-    return null
+    return (session.project_root && projectsByRoot.get(`${session.engine ?? 'local'}\n${session.project_root}`)?.id) || null
   }
   function isLooseChat(session: SessionSummary | null | undefined): session is SessionSummary {
     return session != null && !(session.kind === 'PROJECT' && resolveProjectId(session) !== null)
@@ -497,7 +498,7 @@ export function AppSidebar({
                 </DropdownMenuItem>
               ) : (
                 <>
-                  {onPinSession && <DropdownMenuItem onSelect={() => onPinSession(session.id, !session.pinned_at)}>
+                  {onPinSession && (supports?.('session_pins_v1', session.engine) ?? true) && <DropdownMenuItem onSelect={() => onPinSession(session.id, !session.pinned_at)}>
                     {session.pinned_at ? <PinOff size={13} /> : <Pin size={13} />} {t(session.pinned_at ? 'sidebar.unpin' : 'sidebar.pin')}
                   </DropdownMenuItem>}
                   <DropdownMenuItem onSelect={() => {
@@ -756,7 +757,7 @@ export function AppSidebar({
                     <DropdownMenuItem onSelect={() => onUpdateProject(project.id, { pinned: !project.pinned })}>
                       <Pin size={13} /> {project.pinned ? t('project.unpin') : t('project.pin')}
                     </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => onOpenProject(project.root)}>
+                    <DropdownMenuItem onSelect={() => onOpenProject(project.root, project.id)}>
                       <Pencil size={13} /> {t('project.edit')}
                     </DropdownMenuItem>
                     {onMoveProjectProfile && otherProfiles.length > 0 && <DropdownMenuSub><DropdownMenuSubTrigger><Layers size={13} /> {t('profiles.moveTo')}</DropdownMenuSubTrigger><DropdownMenuSubContent>
@@ -793,7 +794,7 @@ export function AppSidebar({
                     <button type="button" onClick={() => onUpdateProject(project.id, { archived: false })} className="rounded-md p-1 text-[var(--text-subtle)] hover:bg-[var(--bg-hover)]" aria-label={t('project.restore')} title={t('project.restore')}>
                       <ArchiveRestore size={13} />
                     </button>
-                    {onDeleteProject && (
+                    {onDeleteProject && (supports?.('project_delete_v1', project.engine) ?? true) && (
                       <button type="button" onClick={() => onDeleteProject(project.id)} className="rounded-md p-1 text-[var(--text-subtle)] hover:bg-[var(--bg-hover)] hover:text-[var(--danger)]" aria-label={t('project.deleteForever')} title={t('project.deleteForever')}>
                         <Trash2 size={13} />
                       </button>

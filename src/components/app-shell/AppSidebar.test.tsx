@@ -618,3 +618,27 @@ describe('child sessions under their mother (#40)', () => {
     expect(screen.getByText('Docs').closest('li')?.querySelector('[data-testid="session-child-icon"]')).toBeTruthy()
   })
 })
+
+it('each project row acts on its own project and offers what its environment can', async () => {
+  const user = userEvent.setup()
+  const far = { ...project('far', 'Server copy'), root: '/repo/project', engine: 'srv' }
+  const props = renderSidebar({
+    projects: [project('project', 'Rinari CLI'), far],
+    sessions: [
+      { ...session('here', 'Fix governor', 'project'), project_id: null, project_root: '/repo/project' },
+      { ...session('there', 'Server work', 'far'), project_id: null, project_root: '/repo/project', engine: 'srv' },
+    ],
+    onPinSession: vi.fn(),
+    supports: (capability, engine) => !(engine === 'srv' && capability === 'session_pins_v1'),
+    activeId: 'here',
+  })
+  // Without a project id, a conversation goes to the folder of its own environment.
+  await user.click(screen.getByRole('button', { name: /^Server copy/ }))
+  const section = screen.getByRole('button', { name: /^Server copy/ }).closest('li') as HTMLElement
+  expect(within(section).getByText('Server work')).toBeTruthy()
+  expect(within(section).queryByText('Fix governor')).toBeNull()
+
+  await user.click(screen.getAllByRole('button', { name: 'Opciones del proyecto' })[1])
+  await user.click(await screen.findByRole('menuitem', { name: /Editar/ }))
+  expect(props.onOpenProject).toHaveBeenCalledWith('/repo/project', 'far')
+})

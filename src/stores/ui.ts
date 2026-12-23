@@ -249,6 +249,8 @@ interface UIState {
   shortcutBindings: ShortcutBindings
   /** Home del proyecto abierto (root). Solo con view 'project'. */
   projectRoot: string | null
+  /** Which project that page is: two environments can have the same folder. */
+  projectId: string | null
   /** Skill cuya ficha abre la biblioteca al entrar (aviso «Revisar»); en memoria. */
   skillFocus: string | null
   /** Ajustes > Skills con la ficha de `name` abierta, en el entorno `engine` (el que esté en uso, si no se dice). */
@@ -286,7 +288,7 @@ interface UIState {
   bellRequest: number
   openBell: () => void
   goWorkspace: () => void
-  goProject: (root: string) => void
+  goProject: (root: string, projectId?: string | null) => void
   /** `engine`: el entorno cuyos ajustes se abren; sin él, el que esté en uso. */
   goSettings: (section?: SettingsSection, engine?: string | null) => void
   setSettingsSection: (section: SettingsSection) => void
@@ -326,6 +328,7 @@ export const useUIStore = create<UIState>((set) => ({
   view: 'chat',
   lastWorkspaceView: 'chat',
   projectRoot: null,
+  projectId: null,
   settingsSection: 'general',
   lang: typeof window === 'undefined' ? 'es' : readLang(),
   sidebarOpen: false,
@@ -393,7 +396,7 @@ export const useUIStore = create<UIState>((set) => ({
   bellRequest: 0,
   openBell: () => set((s) => ({ bellRequest: s.bellRequest + 1 })),
   goWorkspace: () => set({ view: 'workspace', sidebarOpen: false, projectRoot: null }),
-  goProject: (root) => set({ view: 'project', sidebarOpen: false, projectRoot: root }),
+  goProject: (root, projectId = null) => set({ view: 'project', sidebarOpen: false, projectRoot: root, projectId }),
   goSettings: (section = 'general', engine) => {
     set({ view: 'settings', sidebarOpen: false, settingsSection: section, projectRoot: null })
     editIn(engine)

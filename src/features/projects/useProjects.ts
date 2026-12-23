@@ -166,22 +166,22 @@ export function useProjects(options: { engineReady: boolean }) {
     return request
   }, [])
 
-  const loadIntelligence = useCallback(async (root: string): Promise<void> => {
+  const loadIntelligence = useCallback(async (root: string, engine?: string): Promise<void> => {
     if (!root) return
     try {
-      const intel = await engineApi.projectIntelligence(root, folderEngine(root))
-      setIntelByRoot((prev) => ({ ...prev, [folderKey(root)]: intel }))
+      const intel = await engineApi.projectIntelligence(root, folderEngine(root, engine))
+      setIntelByRoot((prev) => ({ ...prev, [folderKey(root, engine)]: intel }))
     } catch (err) {
       toast.error(commandMessage(err))
     }
   }, [])
 
-  const trustProject = useCallback(async (root: string): Promise<boolean> => {
+  const trustProject = useCallback(async (root: string, where?: string): Promise<boolean> => {
     try {
-      const engine = folderEngine(root)
+      const engine = folderEngine(root, where)
       await engineApi.projectTrust(root, engine)
       const intel = await engineApi.projectIntelligence(root, engine)
-      setIntelByRoot((prev) => ({ ...prev, [folderKey(root)]: intel }))
+      setIntelByRoot((prev) => ({ ...prev, [folderKey(root, where)]: intel }))
       toast.success(translate(useUIStore.getState().lang, 'project.trusted'))
       // Confiar puede destapar servidores del .mcp.json: se pregunta ya.
       useProjectOffersCheck.getState().check(root, engine)

@@ -5,7 +5,7 @@ import { useI18n } from '../../i18n'
 import { cn } from '../../lib/utils'
 import { commandMessage, engineApi, type ArtifactSummary, type ScheduledTask, type SessionSummary } from '../../services/engine'
 import type { ContextStatus } from '../../types/protocol.generated'
-import { engineOfSession } from '../../platform/environments'
+import { LOCAL_ENGINE, engineOfSession, homeOfSession } from '../../platform/environments'
 import { useSessionDockStore } from '../../stores/sessionDock'
 import { useBranchNoticeStore } from '../../stores/branchNotice'
 import { useUIStore } from '../../stores/ui'
@@ -157,7 +157,7 @@ function Panel({ sessionId, record, timelines, onClose }: { sessionId: string; r
   const cards: Partial<Record<SummaryCardId, ReactNode>> = {}
   cards.env = (
     <SummaryCard id="env" icon={<FolderOpen size={14} />} title={t('summary.env.title')} meta={project?.name ?? (record?.kind === 'PROJECT' ? null : t('summary.env.noProject'))}
-      onOpen={root ? () => goProject(root) : undefined} openLabel={t('summary.env.openProject')} prefs={prefs} onPrefs={update}>
+      onOpen={root ? () => goProject(root, record?.project_id ?? data?.projects.find((item) => item.root === root && (item.engine ?? LOCAL_ENGINE) === homeOfSession(sessionId))?.id ?? null) : undefined} openLabel={t('summary.env.openProject')} prefs={prefs} onPrefs={update}>
       <dl className="summary-facts">
         {folder && <div><dt>{t('summary.env.folder')}</dt><dd className="is-mono" title={folder}>{folder}</dd></div>}
         <div><dt>{t('summary.env.branch')}</dt><dd>{(repo?.branch ?? git?.branch) ? <><GitBranch size={11} aria-hidden="true" /> <span className="is-mono">{repo?.branch ?? git?.branch}</span>{repo && (repo.ahead || repo.behind) ? <span className="summary-sync"> ↑{repo.ahead ?? 0} ↓{repo.behind ?? 0}</span> : null}{(repo?.dirty ?? git?.dirty) ? ` · ${t('summary.env.dirty', { n: repo?.changed ?? git?.files.length ?? 0 })}` : ''}</> : (repo && !repo.available) || (gitStatus?.status && !gitStatus.status.available) ? t('summary.env.noGit') : '—'}</dd></div>

@@ -59,6 +59,19 @@ it('the page of a project asks and trusts where the project is, whatever is open
   expect(useProjectOffersCheck.getState()).toMatchObject({ root: '/srv/app', engine: 'srv_1' })
 })
 
+it('the page of a project of this computer is not sent to who listed the folder last', async () => {
+  rememberSessionEngine('/srv/app', 'srv_1')
+  bridge.mockCommand('project_intelligence', () => ({ instructions: { trusted: true } }))
+  bridge.mockCommand('project_trust', () => ({}))
+  const { result } = mount()
+  await act(async () => {
+    await result.current.loadIntelligence('/srv/app', 'local')
+    await result.current.trustProject('/srv/app', 'local')
+  })
+  expect(new Set(bridge.calls.map((call) => call.engine))).toEqual(new Set(['local']))
+  expect(result.current.intelByRoot[folderKey('/srv/app', 'local')]).toBeTruthy()
+})
+
 it('a folder given to the command of this computer is opened in this computer', async () => {
   setContextEngine('srv_1')
   bridge.mockCommand('project_add', () => ({ project: projectFixture('proj_a', 'Aqui'), created: false }))

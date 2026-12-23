@@ -23,7 +23,7 @@ const deferKey = (root: string, engine: string | undefined) => `${engine ?? ''}\
  * tarde» no responde nada. Una carpeta sin confianza no ofrece nada. Se
  * pregunta y se responde en el entorno donde está la carpeta.
  */
-export function ProjectOffersPrompt({ root, enabled }: { root: string | null; enabled: boolean }) {
+export function ProjectOffersPrompt({ root, engine: where, enabled }: { root: string | null; engine?: string; enabled: boolean }) {
   const { t } = useI18n()
   const [offers, setOffers] = useState<(McpProjectOffers & { engine?: string }) | null>(null)
   const [answers, setAnswers] = useState<Record<string, Answer>>({})
@@ -35,12 +35,13 @@ export function ProjectOffersPrompt({ root, enabled }: { root: string | null; en
   const requestEngine = useProjectOffersCheck((state) => state.engine)
   const nonce = useProjectOffersCheck((state) => state.nonce)
   const [target, setTarget] = useState<string | null>(root)
-  const [engine, setEngine] = useState(() => (root ? folderEngine(root) : undefined))
+  // The path alone does not say which environment's folder it is.
+  const [engine, setEngine] = useState(() => (root ? folderEngine(root, where) : undefined))
 
   useEffect(() => {
     setTarget(root)
-    setEngine(root ? folderEngine(root) : undefined)
-  }, [root])
+    setEngine(root ? folderEngine(root, where) : undefined)
+  }, [root, where])
   useEffect(() => {
     if (nonce === 0 || !requestRoot) return
     const home = folderEngine(requestRoot, requestEngine)

@@ -4416,6 +4416,8 @@ export const en: Record<I18nKey, string> = {
   'rinari.state.offline': 'Rinari is offline',
   'activity.inCourse': 'In progress',
   'activity.agentInPanel': 'Show in panel',
+  'activity.agentValidationFailed': 'Reports its check failed',
+  'activity.agentValidationPassed': 'Reports its check passed',
   'approval.heading': 'Your approval before continuing',
   'approval.waiting': 'Waiting',
   'approval.expiresIn': 'Waiting · expires in {m} min',

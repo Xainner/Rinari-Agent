@@ -4433,6 +4433,8 @@ export const es = {
   'rinari.state.offline': 'Rinari no está conectada',
   'activity.inCourse': 'En curso',
   'activity.agentInPanel': 'Ver en el panel',
+  'activity.agentValidationFailed': 'Reporta que su validación falló',
+  'activity.agentValidationPassed': 'Reporta validación aprobada',
   'approval.heading': 'Tu autorización, antes de continuar',
   'approval.waiting': 'En espera',
   'approval.expiresIn': 'En espera · caduca en {m} min',

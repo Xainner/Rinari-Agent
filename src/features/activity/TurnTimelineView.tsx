@@ -789,6 +789,11 @@ function AgentCard({ item, onResolveApproval }: { item: AgentItem; onResolveAppr
         <span className="font-semibold" data-testid="agent-name">{agentLabel(item)}</span>
         {item.objective && <span className="min-w-0 flex-1 truncate text-[12.5px] text-[var(--text-muted)]" title={item.objective}>{item.objective}</span>}
         <ActivityText active={active && item.status === 'running'} className="act-meta text-[12px]">{!active && item.status === 'running' ? t('activity.interrupted') : item.status === 'running' ? (lang === 'es' ? 'Trabajando' : 'Working') : item.status === 'completed' ? (lang === 'es' ? 'Completado' : 'Completed') : (lang === 'es' ? 'Interrumpido o fallido' : 'Stopped or failed')}</ActivityText>
+        {item.validation && (
+          <span data-testid="agent-validation" className={`text-[12px] ${item.validation === 'failed' ? 'text-[var(--warning)]' : 'text-[var(--text-subtle)]'}`}>
+            {t(item.validation === 'failed' ? 'activity.agentValidationFailed' : 'activity.agentValidationPassed')}
+          </span>
+        )}
         {item.agentId && agentSession && <button type="button" className="btn btn-ghost btn-xs" onClick={event => {
           event.preventDefault(); event.stopPropagation()
           useAgentFocusStore.getState().focus(agentSession, item.agentId)

@@ -164,6 +164,8 @@ export interface AgentTimelineItem extends TimelineItemBase {
   agentId: string
   phase: 'started' | 'terminal'
   status: 'running' | 'completed' | 'failed'
+  /** What the subagent reported of its own check (`validation_result`); `not_reported` is left unsaid. */
+  validation?: 'passed' | 'failed'
   agent: string
   /** Apodo para mostrar (#73): «Vega». El id sigue siendo la clave. */
   nickname?: string

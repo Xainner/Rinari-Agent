@@ -686,6 +686,7 @@ function mergeEventItem(
     return {
       id, type: 'agent', activitySeq: prior?.activitySeq ?? activitySeq, occurredAt: prior?.occurredAt ?? occurredAt,
       agentId: text(payload.agent_id),
+      ...(prior?.validation ? { validation: prior.validation } : {}),
       phase: event === 'agent.completed' || event === 'agent.failed' ? 'terminal' : prior?.phase ?? 'started',
       status: event === 'agent.completed' ? 'completed' : event === 'agent.failed' ? 'failed' : prior?.status ?? 'running',
       agent: text(payload.agent) || prior?.agent || 'Agent',
@@ -796,7 +797,33 @@ function mergeIntoTimeline(
     items = items.filter((value) => value.id === id || value.type !== 'model' || !absorbed.has(value.modelCallId))
   }
   items.sort((a, b) => a.activitySeq - b.activitySeq || a.occurredAt - b.occurredAt)
-  return { ...timeline, items }
+  return { ...timeline, items: item.type === 'tool' && item.tool.startsWith('agent.') ? withValidations(items, item.presentation?.data) : items }
+}
+
+/**
+ * A subagent's card learns how its check went from the result its parent read
+ * (`agent.wait`, `agent.result`, `agent.run`): its own events do not say it.
+ */
+function withValidations(items: TimelineItem[], data: unknown): TimelineItem[] {
+  const found: Array<{ agentId: string; objective: string; validation: 'passed' | 'failed' }> = []
+  const look = (value: unknown, agentId: string) => {
+    if (Array.isArray(value)) return value.forEach((entry) => look(entry, ''))
+    if (!value || typeof value !== 'object') return
+    const row = value as Record<string, unknown>
+    const id = text(row.agent_id) || agentId
+    const validation = row.validation_result
+    if (validation === 'passed' || validation === 'failed') found.push({ agentId: id, objective: text(row.objective), validation })
+    look(row.agents, '')
+    look(row.result, id)
+  }
+  look(data, '')
+  if (found.length === 0) return items
+  return items.map((item) => {
+    if (item.type !== 'agent') return item
+    // `agent.run` names no id: its objective is what ties it to the card.
+    const said = found.find((one) => (one.agentId ? one.agentId === item.agentId : one.objective !== '' && one.objective === item.objective))
+    return said ? { ...item, validation: said.validation } : item
+  })
 }
 
 function terminalStatus(event: string): TimelineStatus | null {

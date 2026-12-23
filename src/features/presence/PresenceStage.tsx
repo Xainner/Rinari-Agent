@@ -1,3 +1,5 @@
+import { useEnvironments } from '../../stores/environments'
+import { useUIStore } from '../../stores/ui'
 import { useMemo, type ReactNode } from 'react'
 import { hasTranslation, useI18n } from '../../i18n'
 import { useBoardAttentionStore } from '../../stores/boardAttention'
@@ -20,17 +22,17 @@ import { usePresenceAway } from './usePresenceAway'
  * escena (el orbe y lo que dice), «Mientras no estabas» al volver y, al
  * entrar del todo, «Su día».
  */
-export default function PresenceStage({ presenceId, full, onToggleFull, waiting, working, labelFor, schedules, onOpen, onOpenTarget, onOpenSchedules, children }: {
+export default function PresenceStage({ presenceId, full, onToggleFull, waiting, working, labelFor, schedules, onOpen, onOpenTarget, children }: {
   presenceId: string
   full: boolean
   onToggleFull: () => void
   waiting: PresenceChat[]
   working: PresenceChat[]
   labelFor: (sessionId: string) => string
+  /** Whether the environment in use has scheduled tasks: what counts until Presence's says. */
   schedules: boolean
   onOpen: (sessionId: string, turnId?: string) => void
   onOpenTarget: (target: NotificationTarget) => void
-  onOpenSchedules: () => void
   /** La conversación de Presencia (con su escena). */
   children: ReactNode
 }) {
@@ -44,6 +46,11 @@ export default function PresenceStage({ presenceId, full, onToggleFull, waiting,
   const actions = usePresenceStore((state) => state.actions)
   const kept = usePresenceStore((state) => state.kept)
   const orders = usePresenceStore((state) => state.orders)
+  // Presence may live on a server while Normal uses another environment: its
+  // scheduled tasks are that one's, and so is the screen they open.
+  const home = usePresenceStore((state) => state.engine)
+  const there = useEnvironments((state) => state.environments.find((item) => item.engine === home)?.capabilities)
+  const watches = there && Object.keys(there).length > 0 ? there.scheduled_tasks_v1 === true : schedules
 
   const brief = useMemo(
     () => since === null ? [] : buildBriefing({
@@ -79,10 +86,10 @@ export default function PresenceStage({ presenceId, full, onToggleFull, waiting,
           working={working}
           labelFor={labelFor}
           noticeTitle={noticeTitle}
-          schedules={schedules}
+          schedules={watches}
           onOpen={onOpen}
           onOpenTarget={onOpenTarget}
-          onOpenSchedules={onOpenSchedules}
+          onOpenSchedules={() => useUIStore.getState().openSchedule(null, home)}
         />
       )}
     </div>

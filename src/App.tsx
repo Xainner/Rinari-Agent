@@ -1258,7 +1258,6 @@ function App() {
             schedules={schedulesEnabled}
             onOpen={(sessionId, turnId) => openNotificationTarget({ kind: 'session', sessionId, turnId })}
             onOpenTarget={openNotificationTarget}
-            onOpenSchedules={goSchedules}
           >
             <SingleSessionView onOpenProviders={() => goSettings('providers')} processesOpenSignal={processesSignal} presence />
           </PresenceStage>

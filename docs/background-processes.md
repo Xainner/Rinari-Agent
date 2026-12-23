@@ -62,7 +62,9 @@ durabilidad garantizada tras reinicios. Con identidad fuerte, un
 `engine_instance_id` distinto invalida el ámbito sin reproducir
 acciones pendientes; sin ella, ante continuidad incierta se exige
 nueva observación y confirmación; nunca se reutiliza un ID para
-actuar sobre un recurso nuevo.
+actuar sobre un recurso nuevo. El ámbito es de cada entorno: la
+identidad, la conexión y las capabilities de un servidor son las suyas,
+y que conteste no invalida lo de este equipo.
 
 Protocolo: `workspace.process.list`, `workspace.process.read`,
 `workspace.process.stop`; capability `desktop_processes_v1`. Los IDs

@@ -1,5 +1,8 @@
 import { createContext, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { LOCAL_ENGINE, engineOfSession } from '../../platform/environments'
 import { processesApi } from '../../services/processes'
+import { environmentOf, useEnvironments } from '../../stores/environments'
+import { knownCapabilities } from '../engine/capabilities'
 import {
   isFailureStatus,
   orderPresentations,
@@ -69,12 +72,20 @@ interface ObserverCounts {
   outputCount: number
 }
 
-interface ProcessesRuntimeContextValue {
-  version: number
+/** What decides whether the processes of a conversation can be asked. */
+interface ProcessScope {
+  /** Another one each time its Rinari starts: what was seen before is not of this one. */
   epoch: number
   engineReady: boolean
   hasCapability: boolean
   hasIdentity: boolean
+}
+
+const homeOf = (sessionId: string) => engineOfSession(sessionId) ?? LOCAL_ENGINE
+
+interface ProcessesRuntimeContextValue {
+  version: number
+  scopeOf: (sessionId: string) => ProcessScope
   subscribe: (sessionId: string, wantsOutput: boolean) => () => void
   getSnapshot: (sessionId: string) => SessionSnapshot
   select: (sessionId: string, id: string | null) => void
@@ -134,6 +145,10 @@ function sameOutput(a: ProcessOutput | undefined, b: ProcessOutput): boolean {
   )
 }
 
+/**
+ * The processes of every conversation being looked at. The props are the ones of
+ * this computer's Rinari; each server answers for its own, by its connection.
+ */
 export function ProcessRuntimeProvider({
   epoch,
   engineReady,
@@ -155,47 +170,64 @@ export function ProcessRuntimeProvider({
   // Identidad fuerte del engine (process_identity_v1): se aprende de las
   // respuestas. Si cambia sin que la época local lo haya visto, el engine
   // se reinició de forma invisible: se invalida todo el ámbito anterior.
-  const instanceRef = useRef<string | null>(null)
+  // One for each environment: two that answer in turns are not a restart.
+  const instancesRef = useRef(new Map<string, string>())
+  const serverEpochsRef = useRef(new Map<string, number>())
   const pollRef = useRef<(sessionId: string) => Promise<void>>(async () => {})
   const ensureRef = useRef<(sessionId: string) => void>(() => {})
 
   const bump = useCallback(() => setVersion((v) => v + 1), [])
 
-  const resetForRestart = useCallback(() => {
-    for (const rt of sessionsRef.current.values()) {
-      if (rt.timer) clearTimeout(rt.timer)
+  const scopeOf = useCallback((sessionId: string): ProcessScope => {
+    const here = propsRef.current
+    const engine = homeOf(sessionId)
+    if (engine === LOCAL_ENGINE) return here
+    const can = knownCapabilities(engine, { desktop_processes_v1: here.hasCapability, process_identity_v1: here.hasIdentity })
+    return {
+      epoch: serverEpochsRef.current.get(engine) ?? 0,
+      engineReady: environmentOf(engine)?.state === 'ready',
+      hasCapability: can.desktop_processes_v1 === true,
+      hasIdentity: can.process_identity_v1 === true,
     }
-    sessionsRef.current.clear()
+  }, [])
+
+  /** Another process of Rinari answers there: nothing seen of the one before is of this one. */
+  const startOver = useCallback((engine: string) => {
+    // La identidad aprendida pertenece al ámbito anterior.
+    instancesRef.current.delete(engine)
+    for (const [sessionId, rt] of [...sessionsRef.current]) {
+      if (homeOf(sessionId) !== engine) continue
+      if (rt.timer) clearTimeout(rt.timer)
+      sessionsRef.current.delete(sessionId)
+    }
     bump()
     for (const sessionId of observersRef.current.keys()) {
-      ensureRef.current(sessionId)
+      if (homeOf(sessionId) === engine) ensureRef.current(sessionId)
     }
   }, [bump])
 
   const noteInstanceId = useCallback(
-    (instanceId: string | undefined) => {
+    (sessionId: string, instanceId: string | undefined) => {
       if (typeof instanceId !== 'string' || instanceId === '') return
-      if (instanceRef.current === null) {
-        instanceRef.current = instanceId
-        return
-      }
-      if (instanceRef.current !== instanceId) {
-        // Reinicio invisible para la época local: nueva observación y
-        // nueva confirmación; nada pendiente se reproduce.
-        instanceRef.current = instanceId
-        resetForRestart()
-      }
+      const engine = homeOf(sessionId)
+      const known = instancesRef.current.get(engine)
+      if (known === instanceId) return
+      // Reinicio invisible para la época local: nueva observación y
+      // nueva confirmación; nada pendiente se reproduce.
+      if (known !== undefined) startOver(engine)
+      instancesRef.current.set(engine, instanceId)
     },
-    [resetForRestart],
+    [startOver],
   )
 
   const getRuntime = useCallback((sessionId: string): SessionRuntime => {
     let rt = sessionsRef.current.get(sessionId)
-    if (!rt || rt.epoch !== propsRef.current.epoch) {
+    const at = scopeOf(sessionId).epoch
+    if (!rt || rt.epoch !== at) {
       if (rt?.timer) clearTimeout(rt.timer)
       rt = {
         sessionId,
-        epoch: propsRef.current.epoch,
+        epoch: at,
         initialized: false,
         freshness: 'loading',
         resources: new Map(),
@@ -222,7 +254,7 @@ export function ProcessRuntimeProvider({
       sessionsRef.current.set(sessionId, rt)
     }
     return rt
-  }, [])
+  }, [scopeOf])
 
   const clearTimer = useCallback((rt: SessionRuntime) => {
     if (rt.timer) {
@@ -289,18 +321,18 @@ export function ProcessRuntimeProvider({
 
   const readSelected = useCallback(
     async (sessionId: string, expectedSeq: number) => {
-      const props = propsRef.current
-      if (!props.engineReady || !props.hasCapability) return
+      const scope = scopeOf(sessionId)
+      if (!scope.engineReady || !scope.hasCapability) return
       const rt = sessionsRef.current.get(sessionId)
-      if (!rt || rt.epoch !== props.epoch) return
+      if (!rt || rt.epoch !== scope.epoch) return
       const selectedId = rt.selectedId
       if (!selectedId) return
       if (expectedSeq < rt.invalidBeforeSeq || expectedSeq < rt.appliedSeq) return
       try {
         const output = await processesApi.read(sessionId, selectedId)
-        noteInstanceId(output.engine_instance_id)
+        noteInstanceId(sessionId, output.engine_instance_id)
         const current = sessionsRef.current.get(sessionId)
-        if (!current || current.epoch !== propsRef.current.epoch) return
+        if (!current || current.epoch !== scopeOf(sessionId).epoch) return
         if (current.selectedId !== selectedId) return
         if (expectedSeq < current.invalidBeforeSeq || expectedSeq < current.appliedSeq) return
         const changed = storeOutput(current, output)
@@ -318,7 +350,7 @@ export function ProcessRuntimeProvider({
         if (changed || prev?.resource.running !== output.process.running) bump()
       } catch (err) {
         const current = sessionsRef.current.get(sessionId)
-        if (!current || current.epoch !== propsRef.current.epoch) return
+        if (!current || current.epoch !== scopeOf(sessionId).epoch) return
         if (current.selectedId !== selectedId) return
         const message = err instanceof Error ? err.message : String(err)
         if (/NOT_FOUND/.test(message)) {
@@ -331,25 +363,25 @@ export function ProcessRuntimeProvider({
         bump()
       }
     },
-    [bump, noteInstanceId, storeOutput],
+    [bump, noteInstanceId, scopeOf, storeOutput],
   )
 
   const pollSession = useCallback(
     async (sessionId: string) => {
-      const props = propsRef.current
+      const scope = scopeOf(sessionId)
       const observers = observersRef.current.get(sessionId)
       if (!observers || observers.count === 0) return
-      if (!props.engineReady) {
+      if (!scope.engineReady) {
         const rt = sessionsRef.current.get(sessionId)
-        if (rt && rt.epoch === props.epoch && rt.freshness !== 'offline') {
+        if (rt && rt.epoch === scope.epoch && rt.freshness !== 'offline') {
           rt.freshness = 'offline'
           bump()
         }
         return
       }
-      if (!props.hasCapability) {
+      if (!scope.hasCapability) {
         const rt = sessionsRef.current.get(sessionId)
-        if (rt && rt.epoch === props.epoch && rt.freshness !== 'unsupported') {
+        if (rt && rt.epoch === scope.epoch && rt.freshness !== 'unsupported') {
           rt.freshness = 'unsupported'
           bump()
         }
@@ -362,16 +394,16 @@ export function ProcessRuntimeProvider({
       }
       rt.activeList = true
       const seq = ++rt.seq
-      const scopeEpoch = props.epoch
+      const scopeEpoch = scope.epoch
       const scopeRt = rt
       try {
         const result = await processesApi.list(sessionId)
-        if (propsRef.current.epoch !== scopeEpoch) return
+        if (scopeOf(sessionId).epoch !== scopeEpoch) return
         const current = sessionsRef.current.get(sessionId)
         if (!current || current !== scopeRt || current.epoch !== scopeEpoch) return
         if (seq < current.invalidBeforeSeq || seq < current.appliedSeq) return
         current.appliedSeq = seq
-        noteInstanceId(result.engine_instance_id)
+        noteInstanceId(sessionId, result.engine_instance_id)
         // Un reinicio invisible limpia el mapa: este vuelo es huérfano y
         // no debe tocar al ámbito nuevo (ni su secuencia).
         if (sessionsRef.current.get(sessionId) !== scopeRt) return
@@ -460,7 +492,7 @@ export function ProcessRuntimeProvider({
           await readSelected(sessionId, seq)
         }
       } catch (err) {
-        if (propsRef.current.epoch !== scopeEpoch) return
+        if (scopeOf(sessionId).epoch !== scopeEpoch) return
         const current = sessionsRef.current.get(sessionId)
         if (!current || current !== scopeRt || current.epoch !== scopeEpoch) return
         if (seq < current.invalidBeforeSeq || seq < current.appliedSeq) return
@@ -472,7 +504,8 @@ export function ProcessRuntimeProvider({
         bump()
       } finally {
         const current = sessionsRef.current.get(sessionId)
-        if (current && current === scopeRt && current.epoch === propsRef.current.epoch) {
+        const now = scopeOf(sessionId)
+        if (current && current === scopeRt && current.epoch === now.epoch) {
           current.activeList = false
           if (current.pendingList) {
             // Encadena el listado pedido mientras éste volaba; será ese poll
@@ -485,8 +518,8 @@ export function ProcessRuntimeProvider({
             if (
               obs &&
               obs.count > 0 &&
-              propsRef.current.engineReady &&
-              propsRef.current.hasCapability
+              now.engineReady &&
+              now.hasCapability
             ) {
               const hasRunning = [...current.resources.values()].some(
                 (item) => item.resource.running,
@@ -499,17 +532,17 @@ export function ProcessRuntimeProvider({
         }
       }
     },
-    [bump, getRuntime, noteInstanceId, pruneExpiredDetached, readSelected, scheduleNext],
+    [bump, getRuntime, noteInstanceId, pruneExpiredDetached, readSelected, scheduleNext, scopeOf],
   )
 
   pollRef.current = pollSession
 
   const ensurePolling = useCallback(
     (sessionId: string) => {
-      const props = propsRef.current
+      const scope = scopeOf(sessionId)
       const rt = getRuntime(sessionId)
-      if (!props.engineReady || !props.hasCapability) {
-        const next: ConnectionFreshness = !props.engineReady ? 'offline' : 'unsupported'
+      if (!scope.engineReady || !scope.hasCapability) {
+        const next: ConnectionFreshness = !scope.engineReady ? 'offline' : 'unsupported'
         if (rt.freshness !== next) {
           rt.freshness = next
           bump()
@@ -519,7 +552,7 @@ export function ProcessRuntimeProvider({
       if (rt.timer || rt.activeList) return
       void pollRef.current(sessionId)
     },
-    [bump, getRuntime],
+    [bump, getRuntime, scopeOf],
   )
 
   ensureRef.current = ensurePolling
@@ -561,16 +594,11 @@ export function ProcessRuntimeProvider({
   )
 
   const getSnapshot = useCallback((sessionId: string): SessionSnapshot => {
-    const props = propsRef.current
+    const scope = scopeOf(sessionId)
     const rt = sessionsRef.current.get(sessionId)
-    if (!sessionId) {
-      if (!props.engineReady) return emptySnapshot('offline')
-      if (!props.hasCapability) return emptySnapshot('unsupported')
-      return emptySnapshot('loading')
-    }
-    if (!rt || rt.epoch !== props.epoch) {
-      if (!props.engineReady) return emptySnapshot('offline')
-      if (!props.hasCapability) return emptySnapshot('unsupported')
+    if (!rt || rt.epoch !== scope.epoch) {
+      if (!scope.engineReady) return emptySnapshot('offline')
+      if (!scope.hasCapability) return emptySnapshot('unsupported')
       return emptySnapshot('loading')
     }
     const liveDetached = [...rt.confirmedDetached.entries()].filter(
@@ -610,7 +638,7 @@ export function ProcessRuntimeProvider({
       listTruncated: rt.listTruncated,
       listInvalid: rt.listInvalid,
     }
-  }, [])
+  }, [scopeOf])
 
   const select = useCallback(
     (sessionId: string, id: string | null) => {
@@ -648,7 +676,7 @@ export function ProcessRuntimeProvider({
     async (sessionId: string, id: string) => {
       if (!sessionId || !id) return
       const rt = getRuntime(sessionId)
-      const scopeEpoch = propsRef.current.epoch
+      const { epoch: scopeEpoch, hasIdentity: canName } = scopeOf(sessionId)
       const existing = rt.stopById.get(id)
       if (existing && (existing.state === 'requesting' || existing.state === 'reconciling')) return
       const snapshot = rt.resources.get(id)
@@ -661,11 +689,10 @@ export function ProcessRuntimeProvider({
       // soporta y la observación las trae; el engine las valida antes
       // de actuar y responde STALE_RESOURCE si cambiaron.
       const generation = snapshot.resource.generation
+      const instance = instancesRef.current.get(homeOf(sessionId))
       const preconditions =
-        propsRef.current.hasIdentity &&
-        instanceRef.current !== null &&
-        typeof generation === 'number'
-          ? { engine_instance_id: instanceRef.current, generation }
+        canName && instance !== undefined && typeof generation === 'number'
+          ? { engine_instance_id: instance, generation }
           : undefined
       try {
         const result = await processesApi.stop(sessionId, id, preconditions)
@@ -726,7 +753,7 @@ export function ProcessRuntimeProvider({
         refresh(sessionId)
       }
     },
-    [bump, getRuntime, readSelected, refresh],
+    [bump, getRuntime, readSelected, refresh, scopeOf],
   )
 
   const acknowledge = useCallback(
@@ -773,37 +800,46 @@ export function ProcessRuntimeProvider({
   useEffect(() => {
     if (prevEpochRef.current === epoch) return
     prevEpochRef.current = epoch
-    // La identidad aprendida pertenece al ámbito anterior.
-    instanceRef.current = null
-    for (const rt of sessionsRef.current.values()) {
-      if (rt.timer) clearTimeout(rt.timer)
+    startOver(LOCAL_ENGINE)
+  }, [epoch, startOver])
+
+  /** Whether an environment can be asked changed: what is looked at of it says so, or is asked again. */
+  const followConnection = useCallback((engine: string) => {
+    let stopped = false
+    for (const [sessionId, rt] of sessionsRef.current) {
+      const scope = scopeOf(sessionId)
+      if (homeOf(sessionId) !== engine || rt.epoch !== scope.epoch) continue
+      rt.backoffStep = 0
+      if (scope.engineReady && scope.hasCapability) continue
+      clearTimer(rt)
+      rt.freshness = !scope.engineReady ? 'offline' : 'unsupported'
+      stopped = true
     }
-    sessionsRef.current.clear()
-    bump()
+    if (stopped) bump()
     for (const sessionId of observersRef.current.keys()) {
-      ensurePolling(sessionId)
+      if (homeOf(sessionId) === engine) ensurePolling(sessionId)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [epoch])
+  }, [bump, clearTimer, ensurePolling, scopeOf])
 
   // Conexión/capability: reconciliación inmediata al recuperar ready.
   useEffect(() => {
-    if (!engineReady || !hasCapability) {
-      for (const rt of sessionsRef.current.values()) {
-        if (rt.epoch !== epoch) continue
-        clearTimer(rt)
-        rt.freshness = !engineReady ? 'offline' : 'unsupported'
+    followConnection(LOCAL_ENGINE)
+  }, [engineReady, hasCapability, epoch, followConnection])
+
+  // The same for each server: one that is back may be another process of Rinari.
+  useEffect(() => useEnvironments.subscribe((state, before) => {
+    if (state.environments === before.environments) return
+    for (const { engine, state: now } of state.environments) {
+      const wasReady = before.environments.some((item) => item.engine === engine && item.state === 'ready')
+      if (engine === LOCAL_ENGINE || (now === 'ready') === wasReady) continue
+      if (now === 'ready') {
+        serverEpochsRef.current.set(engine, (serverEpochsRef.current.get(engine) ?? 0) + 1)
+        startOver(engine)
+      } else {
+        followConnection(engine)
       }
-      bump()
-      return
     }
-    for (const sessionId of observersRef.current.keys()) {
-      const rt = sessionsRef.current.get(sessionId)
-      if (rt && rt.epoch === epoch) rt.backoffStep = 0
-      ensurePolling(sessionId)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [engineReady, hasCapability, epoch])
+  }), [followConnection, startOver])
 
   // Ventana oculta: suspender polls; visible: reconciliar.
   useEffect(() => {
@@ -838,10 +874,7 @@ export function ProcessRuntimeProvider({
   const value = useMemo<ProcessesRuntimeContextValue>(
     () => ({
       version,
-      epoch,
-      engineReady,
-      hasCapability,
-      hasIdentity,
+      scopeOf,
       subscribe,
       getSnapshot,
       select,
@@ -851,7 +884,9 @@ export function ProcessRuntimeProvider({
       dismiss,
       pin,
     }),
-    [version, epoch, engineReady, hasCapability, hasIdentity, subscribe, getSnapshot, select, refresh, stop, acknowledge, dismiss, pin],
+    // This computer's connection comes by the props; a server's, by `version`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [version, epoch, engineReady, hasCapability, hasIdentity, scopeOf, subscribe, getSnapshot, select, refresh, stop, acknowledge, dismiss, pin],
   )
 
   return <ProcessesRuntimeContext.Provider value={value}>{children}</ProcessesRuntimeContext.Provider>

@@ -57,6 +57,8 @@ export function useAgency(enabled: boolean, teamsEnabled = false, haltEnabled = 
   // was shown. If the newest fails, the last good one of the same profile stays.
   const seq = useRef(0)
   const applied = useRef(0)
+  // The reload an event asked for, still waiting.
+  const pending = useRef<number | undefined>(undefined)
 
   const load = useCallback(async (from: string) => {
     if (!enabled) return
@@ -76,7 +78,8 @@ export function useAgency(enabled: boolean, teamsEnabled = false, haltEnabled = 
       if (mine < applied.current || (asked !== null && now !== null && now !== asked)) return
       const profile = now ?? asked ?? 'default'
       applied.current = mine
-      listedRef.current = from
+      // An answer from the environment just left does not make its events count again.
+      if (from === contextEngine()) listedRef.current = from
       setListed(from)
       // `agency_audit_v1` says it in the status too; either one is enough.
       setHalted(Boolean(settings?.stopped_profiles?.includes(profile)) || current?.stopped === true)
@@ -112,7 +115,12 @@ export function useAgency(enabled: boolean, teamsEnabled = false, haltEnabled = 
   // Agency listed is that one's, also after opening a chat of another.
   useEffect(() => {
     if (!enabled) return
-    return onContextEngineChange(() => void reload())
+    return onContextEngineChange(() => {
+      // What was asked for the one left would arrive last, and win.
+      window.clearTimeout(pending.current)
+      listedRef.current = contextEngine()
+      void reload()
+    })
   }, [enabled, reload])
 
   useEffect(() => {
@@ -120,10 +128,9 @@ export function useAgency(enabled: boolean, teamsEnabled = false, haltEnabled = 
     void reload()
     let stop: (() => void) | undefined
     let disposed = false
-    let timer: number | undefined
     const later = (from: string) => {
-      window.clearTimeout(timer)
-      timer = window.setTimeout(() => void load(from), RELOAD_DEBOUNCE_MS)
+      window.clearTimeout(pending.current)
+      pending.current = window.setTimeout(() => void load(from), RELOAD_DEBOUNCE_MS)
     }
     void onEngineEvent((event) => {
       const from = event.engine ?? LOCAL_ENGINE
@@ -141,7 +148,7 @@ export function useAgency(enabled: boolean, teamsEnabled = false, haltEnabled = 
     })
     return () => {
       disposed = true
-      window.clearTimeout(timer)
+      window.clearTimeout(pending.current)
       stop?.()
     }
   }, [enabled, load, reload])

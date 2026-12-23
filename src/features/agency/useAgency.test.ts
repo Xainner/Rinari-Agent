@@ -74,3 +74,25 @@ it('the agents listed belong to one environment: what happens there reads them a
   expect(read()).toBe(before + 1)
   resetEnvironmentsForTests()
 })
+
+it('what happened on the environment just left does not bring its Agency back', async () => {
+  const listOf = (engine: string) => ({ agents: [{ ...writer, id: `w-${engine}`, session_id: `ses_${engine}` }] })
+  let answer: () => void = () => {}
+  api.agencyAgents.mockReset()
+  api.agencyAgents.mockImplementation((_options: unknown, engine: string) => new Promise((resolve) => {
+    if (engine === 'srv') answer = () => resolve(listOf(engine))
+    else resolve(listOf(engine))
+  }))
+  const { result } = renderHook(() => useAgency(true))
+  await waitFor(() => expect(result.current).toMatchObject({ engine: 'local' }))
+
+  // Just before opening a chat of a server, and while that server answers.
+  act(() => events.emit({ event: 'agency.agent.changed', engine: 'local', payload: {} }))
+  act(() => setContextEngine('srv'))
+  act(() => events.emit({ event: 'agency.agent.changed', engine: 'local', payload: {} }))
+  await new Promise((resolve) => setTimeout(resolve, 500))
+  await act(async () => { answer() })
+  await waitFor(() => expect(result.current).toMatchObject({ engine: 'srv', agents: [{ id: 'w-srv' }] }))
+  expect(api.agencyAgents.mock.calls.map((call) => call[1])).toEqual(['local', 'srv'])
+  resetEnvironmentsForTests()
+})

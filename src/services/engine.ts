@@ -2220,8 +2220,8 @@ export const engineApi = {
   // Rinari Agency A2 (agency_teams_v1): equipos, oficina, pizarra y ajustes.
   agencyTeams: (engine?: string) =>
     platform().command<{ teams: AgencyTeam[] }>('agency_team_list', { rinari_profile_id: 'active' }, engine ? { engine } : undefined),
-  agencyTeam: (teamId: string) =>
-    platform().command<{ team: AgencyTeam; errands: Errand[]; messages: OfficeMessage[] }>('agency_team_get', { team_id: teamId }),
+  agencyTeam: (teamId: string, engine?: string) =>
+    platform().command<{ team: AgencyTeam; errands: Errand[]; messages: OfficeMessage[] }>('agency_team_get', { team_id: teamId }, engine ? { engine } : undefined),
   agencyCreateTeam: (team: AgencyTeamInput) =>
     platform().command<{ team: AgencyTeam }>('agency_team_create', {
       team: team as unknown as Record<string, unknown>,

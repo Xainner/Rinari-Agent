@@ -27,7 +27,7 @@ import { requestComposerFocus } from './components/composer/focusComposer'
 import BoardActivityController from './features/board/BoardActivityController'
 import SkillLearnedNotifier from './features/skills/SkillLearnedNotifier'
 import ScheduleForm from './features/schedules/ScheduleForm'
-import ScheduleNotifier, { AGENCY_REVIEW_RULES_EVENT } from './features/schedules/ScheduleNotifier'
+import ScheduleNotifier, { AGENCY_REVIEW_RULES_EVENT, type AgencyReviewRulesDetail } from './features/schedules/ScheduleNotifier'
 import SoundCoordinator from './features/sounds/SoundCoordinator'
 import UpdateNotifier from './features/updates/UpdateNotifier'
 import NotificationCenter from './features/notifications/NotificationCenter'
@@ -96,7 +96,7 @@ import { AgencyDataContext, officeDockKey } from './features/agency/AgencyData'
 import { APP_VERSION } from './lib/channel'
 import TemplatePicker from './features/agency/TemplatePicker'
 import { AGENCY_OPEN_RUN_EVENT, type AgencyOpenRunDetail } from './features/agency/RulesView'
-import { chainStopText } from './features/agency/chainStop'
+import { useChainStopNotices } from './features/agency/useChainStopNotices'
 import agencyHero from './assets/agency/agency-hero.webp'
 import { useProfileStore } from './features/profiles/profileStore'
 import ReconnectNotifier from './features/connectors/ReconnectNotifier'
@@ -580,8 +580,6 @@ function App() {
   const teamsEnabled = agencyEnabled && session.status?.capabilities.agency_teams_v1 === true
   const agency = useAgency(agencyEnabled, teamsEnabled, agencyEnabled && session.status?.capabilities.agency_board_v2 === true)
   // The teams as they are now, for listeners that subscribe once (a cut chain names its team).
-  const agencyTeamsRef = useRef(agency.teams)
-  agencyTeamsRef.current = agency.teams
   const activeProfileId = useProfileStore((s) => s.activeId)
   const [agencyTutorialOpen, setAgencyTutorialOpen] = useState(false)
   // agency_audit_v1: templates, Souls for agents, archived agents, rule destinations.
@@ -665,6 +663,10 @@ function App() {
     listed: session.sessionsById,
     select: (id) => void session.selectSession(id),
     choose: chooseSession,
+    use: (engine) => {
+      session.openDraft()
+      useEnvironments.getState().setDraftEngine(engine)
+    },
   })
   // -- Presencia: la conversación continua con Rinari -------------------------------
   const presenceSupported = session.status?.capabilities.presence_v1 === true
@@ -786,45 +788,7 @@ function App() {
       toast.error(commandMessage(error))
     }
   }
-  // D-2: una cadena de la oficina que el Engine paró se dice, con el porqué.
-  useEffect(() => {
-    let stop: (() => void) | undefined
-    let disposed = false
-    void onEngineEvent((event) => {
-      if (event.event !== 'agency.chain.stopped') return
-      const payload = event.payload as { reason?: string; detail?: string; team_id?: string; chain_id?: string } | undefined
-      const why = chainStopText(payload, (key, vars) => translate(lang, key, vars))
-      const teamId = typeof payload?.team_id === 'string' ? payload.team_id : null
-      const team = teamId ? agencyTeamsRef.current.find((item) => item.id === teamId) ?? null : null
-      const open = teamId ? () => { useAgencyStore.getState().openOffice(teamId); goChat() } : undefined
-      const title = team ? translate(lang, 'agency.chain.stoppedIn', { team: team.name }) : translate(lang, 'agency.chain.stopped')
-      toast.warning(title, {
-        description: why,
-        duration: 15_000,
-        action: open ? { label: translate(lang, 'agency.chain.see'), onClick: open } : undefined,
-      })
-      // The bell keeps it (the toast goes away): in the profile of that team.
-      void (team
-        ? Promise.resolve(team.rinari_profile_id)
-        : teamId ? engineApi.agencyTeam(teamId).then((result) => result.team.rinari_profile_id).catch(() => null) : Promise.resolve(null)
-      ).then((profileId) => useNotificationCenter.getState().push({
-        id: payload?.chain_id ? `chain:${payload.chain_id}` : undefined,
-        module: 'agency',
-        title,
-        body: why,
-        tone: 'warning',
-        target: teamId ? { kind: 'agency-office', teamId } : undefined,
-        profileId,
-      }))
-    }).then((unlisten) => {
-      if (disposed) unlisten()
-      else stop = unlisten
-    })
-    return () => {
-      disposed = true
-      stop?.()
-    }
-  }, [lang])
+  useChainStopNotices(lang, openNotificationTarget)
   // D-11: una clave pegada en el chat de un agente ya salió; se dice y se recomienda cambiarla.
   useEffect(() => {
     let stop: (() => void) | undefined
@@ -860,12 +824,18 @@ function App() {
   // «Revisar» en el aviso de una regla propuesta: el chat del agente con «Reglas» abierta.
   useEffect(() => {
     const review = (event: Event) => {
-      const agentId = (event as CustomEvent<{ agentId: string }>).detail?.agentId
-      const agent = agency.agents.find((item) => item.id === agentId)
-      if (!agent?.session_id) return
-      if (useAgencyStore.getState().space !== 'agency') useAgencyStore.getState().rememberRinari(session.activeSession || null)
-      openAgentChat(agent)
-      useSessionDockStore.getState().openView(agent.session_id, 'rules')
+      const { agentId, engine } = (event as CustomEvent<AgencyReviewRulesDetail>).detail
+      const open = (agent: AgencyAgent | undefined) => {
+        if (!agent?.session_id) return
+        if (engine) rememberSessionEngine(agent.session_id, engine)
+        if (useAgencyStore.getState().space !== 'agency') useAgencyStore.getState().rememberRinari(session.activeSession || null)
+        openAgentChat(agent)
+        useSessionDockStore.getState().openView(agent.session_id, 'rules')
+      }
+      const listed = agency.agents.find((item) => item.id === agentId)
+      // An agent of another environment is asked there: the Agency listed is the one in use.
+      if (listed) open(listed)
+      else void engineApi.agencyAgent(agentId, engine).then(({ agent }) => open(agent)).catch((error) => toast.error(commandMessage(error)))
     }
     window.addEventListener(AGENCY_REVIEW_RULES_EVENT, review)
     return () => window.removeEventListener(AGENCY_REVIEW_RULES_EVENT, review)

@@ -7,7 +7,9 @@ import { dockNamespaceKey, useSessionDockStore } from '../../stores/sessionDock'
 import { useUIStore, type FlowScope } from '../../stores/ui'
 import { engineOfSession } from '../../platform/environments'
 import { useEngineCommands, useEngineData } from '../engine/EngineContext'
+import { useCapabilities } from '../engine/capabilities'
 import { useEnvironmentCatalog } from '../engine/environmentCatalog'
+import { sessionConnection } from '../engine/findSession'
 import { requestTurnReveal, revealBoardAttention } from '../board/boardCommands'
 import { useProfilePanes } from '../board/profilePanes'
 import { projectDisplayName } from '../projects/workspaceModel'
@@ -62,12 +64,14 @@ export default function FlowView({ sessionId, embedded = false }: {
   // Tres estados, no dos: mientras el Engine no está `ready` no se sabe si
   // ofrece flujos. Darlo por soportado era adivinar, y adivinar bien la mayoría
   // de las veces sigue siendo adivinar; se dice «comprobando».
+  const capabilities = useCapabilities(engineOfSession(activeSession))
+  const connection = sessionConnection(activeSession, data.status?.state === 'ready')
   const support: 'checking' | 'supported' | 'unsupported' =
-    data.status?.state !== 'ready'
+    connection === 'starting'
       ? 'checking'
-      : data.status.capabilities?.project_flow_v1 === true
+      : capabilities.project_flow_v1 === true
         ? 'supported'
-        : 'unsupported'
+        : connection === 'online' ? 'unsupported' : 'checking'
   const flow = useFlow(scope, { enabled: support === 'supported' })
   const stages = flow.data?.stages ?? []
   const selected = stages.find((stage) => stage.id === selectedStageId) ?? null

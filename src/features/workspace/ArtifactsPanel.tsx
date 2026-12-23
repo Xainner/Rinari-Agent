@@ -5,6 +5,8 @@ import { useI18n } from '../../i18n'
 import { artifactImageUrl, isArtifactImage } from '../files/artifactImage'
 import { MediaPlayer } from '../files/MediaPlayer'
 import { platform, type WorkspaceMedia } from '../../platform'
+import { engineOfSession } from '../../platform/environments'
+import { capabilitiesOf } from '../engine/capabilities'
 import { useFileWorkspace } from '../files/FileWorkspace'
 import { DocumentView } from '../documents/DocumentView'
 import { documentKind } from '../documents/documentsApi'
@@ -19,9 +21,9 @@ export function producedArtifacts(event: string, payload: Record<string, unknown
 }
 
 /** Si el Engine sabe decir qué es un artefacto sin leerlo (`artifact.resolve`). */
-async function canResolveArtifacts(): Promise<boolean> {
+async function canResolveArtifacts(sessionId: string): Promise<boolean> {
   try {
-    return (await platform().engine.status()).capabilities?.artifact_resolve_v1 === true
+    return (await capabilitiesOf(engineOfSession(sessionId))).artifact_resolve_v1 === true
   } catch {
     return false
   }
@@ -83,7 +85,7 @@ export default function ArtifactsPanel({ sessionId }: { sessionId: string }) {
     try {
       // Office y PDF: su render, no sus bytes como texto. En el visor de
       // archivos si existe; si no, aquí mismo.
-      if (documentKind(artifact.name) && (await platform().engine.status()).capabilities?.document_preview_v1) {
+      if (documentKind(artifact.name) && (await capabilitiesOf(engineOfSession(sessionId))).document_preview_v1) {
         if (files) {
           files.open(uri)
           return
@@ -108,7 +110,7 @@ export default function ArtifactsPanel({ sessionId }: { sessionId: string }) {
       }
       // Audio y video se reproducen (el Engine dice qué es por sus bytes);
       // leerlos como texto mostraba caracteres ilegibles.
-      if (await canResolveArtifacts()) {
+      if (await canResolveArtifacts(sessionId)) {
         const described = await platform().files.media({ session_id: sessionId, path: uri })
         if (described.kind === 'audio' || described.kind === 'video') {
           setSelected(uri)

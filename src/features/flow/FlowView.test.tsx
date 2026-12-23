@@ -296,6 +296,27 @@ it('F11-13: the capability has three states and "checking" is not "supported"', 
   expect(flowGet).not.toHaveBeenCalled()
 })
 
+it('a conversation of a server has its flow by what that one can do, with this computer still starting', async () => {
+  const before = useEnvironments.getState().environments
+  const [here] = before
+  rememberSessionEngine('ses_a', 'srv_1')
+  const server = (capabilities: Record<string, boolean>) => useEnvironments.setState({ environments: [here, { ...here, engine: 'srv_1', name: 'Taller', kind: 'remote', state: 'ready', capabilities }] })
+  server({ project_flow_v1: true })
+  const starting = engineFixture({ sessions, projects, activeSession: 'ses_a', status: { ...status, state: 'starting', capabilities: {} } })
+  const view = mount(starting)
+  expect(await screen.findAllByTestId('flow-stage')).toHaveLength(4)
+  view.unmount()
+  // An earlier version there says so, though this computer's has them.
+  server({ browser_view_v1: true })
+  flowGet.mockClear()
+  mount()
+  expect(await screen.findByTestId('flow-unsupported')).toBeTruthy()
+  expect(flowGet).not.toHaveBeenCalled()
+  cleanup()
+  resetEnvironmentsForTests()
+  useEnvironments.setState({ environments: before })
+})
+
 it('F11-08: a closed session offers restore instead of leaving an orphan reveal', async () => {
   // El Engine incluye a propósito sesiones cerradas y archivadas, así que la
   // que se ve en una tarjeta puede no ser abrible. Antes se cambiaba a Normal

@@ -11,6 +11,7 @@ import { useBranchNoticeStore } from '../../stores/branchNotice'
 import { useUIStore } from '../../stores/ui'
 import { useChecklistStore } from '../checklist/checklistStore'
 import { useOptionalEngineData, useOptionalRuntimeStore } from '../engine/EngineContext'
+import { useCapabilities } from '../engine/capabilities'
 import { useEnvironmentCatalog } from '../engine/environmentCatalog'
 import type { RuntimeStore } from '../engine/runtimeStore'
 import { useSessionTimelines } from '../engine/sessionSelectors'
@@ -126,15 +127,16 @@ function Panel({ sessionId, record, timelines, onClose }: { sessionId: string; r
   const plans = turns.filter((turn) => turn.mode === 'plan' && turn.status === 'completed')
   const lastChanges = turns.map((turn) => ({ turn, set: presentedChangeSets(turn).latest })).find((entry) => entry.set)
   const agents = sessionAgents(timelines)
-  const running = useAgentRunningCount(data?.status?.capabilities?.desktop_terminal_v1 ? sessionId : '')
+  const capabilities = useCapabilities(engineOfSession(sessionId))
+  const running = useAgentRunningCount(capabilities.desktop_terminal_v1 ? sessionId : '')
   const busy = data?.busySessionIds?.has?.(sessionId) ?? false
   const [context, setContext] = useState<ContextStatus | null>(null)
   const [artifacts, setArtifacts] = useState<ArtifactSummary[]>([])
   const [schedules, setSchedules] = useState<ScheduledTask[]>([])
-  const schedulesEnabled = data?.status?.capabilities?.scheduled_tasks_v1 === true
+  const schedulesEnabled = capabilities.scheduled_tasks_v1 === true
   // Lo que junta el Engine (#82): fuentes, resultados, conectores, trabajo de fondo y el repo con sus PR.
-  const summary = useConversationSummary(sessionId, data?.status?.capabilities?.session_summary_v1 === true)
-  const { status: repo } = useRepoStatus(sessionId, data?.status?.capabilities?.repo_status_v1 === true && Boolean(root))
+  const summary = useConversationSummary(sessionId, capabilities.session_summary_v1 === true)
+  const { status: repo } = useRepoStatus(sessionId, capabilities.repo_status_v1 === true && Boolean(root))
   const [prOpen, setPrOpen] = useState(false)
   const [allSources, setAllSources] = useState(false)
   const openInPanel = leaving((url: string) => openInConversationBrowser(sessionId, url, () => platform().opener.openUrl(url)))
@@ -166,7 +168,7 @@ function Panel({ sessionId, record, timelines, onClose }: { sessionId: string; r
       {folder && files && (
         <div className="summary-actions">
           <button type="button" className="btn btn-quiet btn-xs" onClick={() => files.reveal(folder)}><FolderOpen size={12} aria-hidden="true" /> {t('summary.env.openFolder')}</button>
-          {data?.status?.capabilities?.desktop_terminal_v1 && (
+          {capabilities.desktop_terminal_v1 && (
             <button type="button" className="btn btn-quiet btn-xs" onClick={() => openView(sessionId, 'terminal')}><SquareTerminal size={12} aria-hidden="true" /> {t('summary.env.openTerminal')}</button>
           )}
         </div>

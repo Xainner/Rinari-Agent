@@ -69,7 +69,8 @@ import WelcomeDialog from './features/welcome/WelcomeDialog'
 import ReviewExportDialog from './features/review/ReviewExportDialog'
 import ContinueElsewhereDialog from './features/environments/ContinueElsewhereDialog'
 import { engineOfLink, linkName } from './features/environments/continueElsewhere'
-import { LOCAL_ENGINE, rememberSessionEngine } from './platform/environments'
+import { LOCAL_ENGINE, engineOfSession, rememberSessionEngine } from './platform/environments'
+import { knownCapabilities } from './features/engine/capabilities'
 import { useEnvironments } from './stores/environments'
 import type { ContinuedView } from './components/app-shell/ChatHeader'
 import type { ContinuedLink } from './types/protocol.generated'
@@ -511,6 +512,7 @@ function App() {
   // paleta. En Boards es el panel enfocado y **nunca** todos los docks
   // montados; en Normal, la sesión activa.
   const dockTargetSessionId = (view === 'board' ? focusedBoardPane?.sessionId : session.activeSession) || null
+  const dockHasTerminal = knownCapabilities(engineOfSession(dockTargetSessionId), session.status?.capabilities).desktop_terminal_v1 === true
   // «Oye Rinari»: llama a Presencia, o al chat que se está mirando si no la hay.
   useWakeWord(dockTargetSessionId)
   // Los botones de las vistas solo aparecen con una conversación de verdad:
@@ -947,15 +949,18 @@ function App() {
         case 'terminal': toggleDockSurface('terminal'); break
         case 'commands': setPaletteOpen(true); break
         case 'processes':
-          if (session.activeSession) {
+          // Los de la conversación que se tiene delante, como el resto del panel lateral.
+          if (!dockTargetSessionId) break
+          if (dockHasTerminal) {
+            if (view === 'board' && focusedBoardPane) useBoardStore.getState().expandPane(focusedBoardPane.paneId)
+            else goChat()
+            // Los procesos viven en la pestaña «Rinari» del panel Terminal.
+            useTerminalStore.getState().select(dockTargetSessionId, AGENT_TAB)
+            useSessionDockStore.getState().openView(dockTargetSessionId, 'terminal')
+          } else {
+            if (view === 'board') void session.selectSession(dockTargetSessionId)
             goChat()
-            if (session.status?.capabilities.desktop_terminal_v1 === true) {
-              // Los procesos viven en la pestaña «Rinari» del panel Terminal.
-              useTerminalStore.getState().select(session.activeSession, AGENT_TAB)
-              requestDockToggle({ sessionId: session.activeSession, surface: 'terminal' })
-            } else {
-              setProcessesSignal((value) => value + 1)
-            }
+            setProcessesSignal((value) => value + 1)
           }
           break
         case 'undo': case 'redo': document.execCommand(action); break
@@ -1255,7 +1260,7 @@ function App() {
               <DockViewButtons
                 key={dockButtonsSessionId}
                 sessionId={dockButtonsSessionId}
-                terminalEnabled={session.status?.capabilities.desktop_terminal_v1 === true}
+                terminalEnabled={dockHasTerminal}
                 extraViews={[
                   ...(agentSessions[dockButtonsSessionId] ? ['rules' as const] : postSessions[dockButtonsSessionId] ? ['board' as const] : []),
                   // «Rinari» al lado de cualquier chat, con Presencia encendida (plan 0.4.6 §11.1).
@@ -1523,7 +1528,7 @@ function App() {
         onOpenEngine={goEngine}
         onOpenWorkspace={goWorkspace}
         onOpenProcesses={() => dispatchAction('processes')}
-        processesAvailable={session.activeSession !== ''}
+        processesAvailable={dockTargetSessionId !== null}
         onEngineRestart={() => void session.restartEngine()}
         theme={theme}
         onThemeChange={setTheme}

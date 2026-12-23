@@ -27,6 +27,7 @@ let capabilities: Record<string, boolean> = { turn_context_v1: true, turn_steeri
 vi.mock('../engine/EngineContext', () => ({
   useEngineCommands: () => commands,
   useEngineData: () => ({ status: { capabilities }, ready: true, models: [], providers: [], historyInfo: {}, historyPhases: {} }),
+  useOptionalEngineData: () => ({ status: { capabilities } }),
   useRuntimeStore: () => ({ getState: () => ({ busySessions: busy }) }),
 }))
 const paneSend = vi.fn(async () => true)
@@ -35,7 +36,7 @@ const catalog = { models: [{ id: 'mdl_1', alias: 'qwen' }], providers: [{ alias:
 let connected = true
 vi.mock('../board/usePaneSession', () => ({
   usePaneSession: (sessionId: string) => ({
-    sessionId, record: null, messages: [], timelines: {}, busy: false, connected, activeModel: null, catalog,
+    sessionId, record: null, messages: [], timelines: {}, busy: false, connected, activeModel: null, catalog, capabilities,
     send: paneSend, stop: vi.fn(), setMode: vi.fn(), setPermission: vi.fn(), useModel: vi.fn(),
     searchFiles: vi.fn(), prepareAttachments: vi.fn(), cancelAttachmentPreparation: vi.fn(), implementPlan: vi.fn(),
     resolveApproval: vi.fn(), reasoningEffort: 'off', setReasoningEffort: vi.fn(),
@@ -124,6 +125,15 @@ describe('@Rinari from a chat (RC-11)', () => {
     await act(async () => { await result.current?.('¿y eso?', []) })
     expect(commands.steerTo).toHaveBeenCalledWith('p', '¿y eso?', [], false, { session_id: 'ses_chat' })
     expect(commands.sendTo).not.toHaveBeenCalled()
+  })
+
+  it('is offered by what the Rinari that answers can do, whatever this computer has', () => {
+    capabilities = {}
+    rememberSessionEngine('p', 'srv_1')
+    const environments = useEnvironments.getState().environments
+    useEnvironments.setState({ environments: [...environments, { engine: 'srv_1', name: 'Taller', machineName: null, kind: 'remote', state: 'ready', environmentId: null, capabilities: { turn_context_v1: true } }] })
+    expect(renderHook(() => useRinariMention('ses_chat')).result.current).toBeTruthy()
+    useEnvironments.setState({ environments })
   })
 
   it('is not offered in her own conversation, with Presencia off, or without the context', () => {

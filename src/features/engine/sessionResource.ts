@@ -1,7 +1,7 @@
 import { useCallback, useSyncExternalStore } from 'react'
 import { onEngineEvent, type EngineEventMsg } from '../../services/engine'
 import { LOCAL_ENGINE, engineOfSession } from '../../platform/environments'
-import { environmentOf, useEnvironments } from '../../stores/environments'
+import { environmentOf, onEnvironmentReady } from '../../stores/environments'
 
 /**
  * Something a conversation's Rinari keeps and only says when asked: its
@@ -71,10 +71,8 @@ export function sessionResource<T>({ ask, touchedBy, onFailure, home: homeOf = h
       if (stopped) off()
       else unlisten = off
     })
-    const unwatch = useEnvironments.subscribe((state, before) => {
-      const wasReady = new Set(before.environments.filter((item) => item.state === 'ready').map((item) => item.engine))
-      const back = new Set(state.environments.filter((item) => item.state === 'ready' && !wasReady.has(item.engine)).map((item) => item.engine))
-      if (back.size > 0) for (const sessionId of [...entries.keys()]) if (back.has(homeOf(sessionId))) refresh(sessionId)
+    const unwatch = onEnvironmentReady((engine) => {
+      for (const sessionId of [...entries.keys()]) if (homeOf(sessionId) === engine) refresh(sessionId)
     })
     return () => {
       stopped = true

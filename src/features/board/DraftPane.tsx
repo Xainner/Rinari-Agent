@@ -3,6 +3,7 @@ import { useCallback, useMemo } from 'react'
 import { ChevronsLeft, MessageSquarePlus, X } from 'lucide-react'
 import { useI18n } from '../../i18n'
 import ChatView from '../../components/ChatView'
+import { useCapabilities } from '../engine/capabilities'
 import { useEngineCommands, useEngineData } from '../engine/EngineContext'
 import { shownAlias, useEnvironmentCatalog } from '../engine/environmentCatalog'
 import { selectSessionModel } from '../engine/sessionSelectors'
@@ -61,6 +62,7 @@ export default function DraftPane({
   const engine = useEnvironments(() => paneEngine(pane)) ?? LOCAL_ENGINE
   const connected = useEnvironments(() => (engine === LOCAL_ENGINE ? data.ready : environmentOf(engine)?.state === 'ready'))
   const catalog = useEnvironmentCatalog(engine)
+  const capabilities = useCapabilities(engine)
   // Con la sesión ya creada (un primer envío que no salió), el suyo; si no, el
   // que tendrá al nacer.
   const activeModel = pane.draft.model
@@ -175,7 +177,7 @@ export default function DraftPane({
             onResolveApproval={() => {}}
             permissionProfile={pane.draft.permissionProfile}
             effectivePermissionProfile={pane.draft.permissionProfile}
-            permissionProfilesV2={data.status?.capabilities.permission_profiles_v2 === true}
+            permissionProfilesV2={capabilities.permission_profiles_v2 === true}
             onPermissionChange={(profile) => updatePaneDraft(pane.paneId, { permissionProfile: profile as DraftPermission })}
             onSearchFiles={() => EMPTY_SEARCH}
             historyNote={null}

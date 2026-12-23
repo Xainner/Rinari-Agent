@@ -25,6 +25,8 @@ import { resetEnvironmentCatalogsForTests } from '../engine/environmentCatalog'
 import { useCreateProjectStore } from '../projects/createProjectStore'
 import { folderKey } from '../projects/workRoot'
 import { resetPendingQuestionsForTests } from '../questions/usePendingQuestions'
+import { resetTerminalPanelForTests } from '../terminal/TerminalPanel'
+import { resetTerminalStoreForTests } from '../terminal/terminalStore'
 import { chooseOption } from '../../test/select'
 import BoardView from './BoardView'
 import { resetPanePreparationForTests } from './panePreparation'
@@ -66,6 +68,8 @@ beforeEach(() => {
   }) as typeof bridge.command
   bridge.engines.use = vi.fn(async (engine) => ({ active: engine, remotes: [{ id: 'srv_1', name: 'Taller', server: 'https://taller.example' }], statuses: [{ engine: 'local', state: 'ready' }, { engine: 'srv_1', state: 'ready' }] })) as unknown as typeof bridge.engines.use
   resetSessionDockForTests()
+  resetTerminalStoreForTests()
+  resetTerminalPanelForTests()
   resetPendingQuestionsForTests()
   resetEnvironmentsForTests()
   resetPanePreparationForTests()
@@ -238,6 +242,30 @@ it('the same path in this computer and in a server is not a shared folder, and e
   expect(screen.queryByText('Proyecto compartido')).toBeNull()
   expect(pane('far').getByText('Revisar cambios')).toBeTruthy()
   expect(pane('near').queryByText('Revisar cambios')).toBeNull()
+})
+
+it.each<{ who: string; here: Record<string, boolean> | null; there: Record<string, boolean>; steered: string[]; terminals: string[] }>([
+  { who: 'a server that can, with this computer still starting', here: null, there: { turn_steering_v1: true, desktop_terminal_v1: true }, steered: ['ses_far'], terminals: ['srv_1'] },
+  { who: 'a server with an earlier version', here: { turn_steering_v1: true, desktop_terminal_v1: true }, there: { activity_timeline_v1: true }, steered: ['ses_a'], terminals: [] },
+])('a pane offers what the Rinari of its conversation can do: $who', async ({ here: local, there: far, steered, terminals }) => {
+  rememberSessionEngine('ses_far', 'srv_1')
+  useEnvironments.setState({ environments: [environment('local', local ? 'ready' : 'starting'), { ...environment('srv_1', 'ready', 'Taller'), capabilities: far }] })
+  useBoardStore.getState().hydrate({ ...defaultBoard(), panes: [{ paneId: 'near', sessionId: 'ses_a' }, { paneId: 'far', sessionId: 'ses_far', engine: 'srv_1' }] })
+  const steerTo = vi.fn(async () => true)
+  const engine = fixture({
+    sessions: [sessionFixture('ses_a', 'Cerca'), sessionFixture('ses_far', 'Lejos')],
+    ready: Boolean(local),
+    status: { state: local ? 'ready' : 'starting', engine_version: '0.1.0', protocol_version: 1, detail: null, capabilities: local ?? {} },
+    steerTo,
+  })
+  for (const id of ['ses_a', 'ses_far']) engine.runtime.getState().dispatch({ type: 'busy/set', sessionId: id, busy: true })
+  render(<BoardHarness engine={engine}><BoardView /></BoardHarness>)
+  writeAndSend('near', 'y el logo')
+  writeAndSend('far', 'y el logo')
+  await waitFor(() => expect(steerTo.mock.calls.map(([id]: unknown[]) => id)).toEqual(steered))
+  act(() => useSessionDockStore.getState().openView('ses_far', 'terminal'))
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+  expect(asked('pty_start')).toEqual(terminals)
 })
 
 it('nothing that the side panel or the summary of a pane shows is asked anywhere else', async () => {

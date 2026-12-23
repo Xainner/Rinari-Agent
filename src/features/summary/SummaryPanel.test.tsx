@@ -92,10 +92,11 @@ it('the model and the scheduled tasks are the ones of where the conversation liv
   const { resetEnvironmentCatalogsForTests } = await import('../engine/environmentCatalog')
   const before = useEnvironments.getState().environments
   const [here] = before
-  withEngine({ scheduled_tasks_v1: true })
+  // This computer's Rinari is still starting: what the one there can do is what counts.
+  withEngine({})
   Object.assign(engineData.current as object, { models: [{ id: 'm9', alias: 'opus' }], catalogLoaded: true })
   rememberSessionEngine('ses_a', 'srv')
-  useEnvironments.setState({ environments: [here, { ...here, engine: 'srv', name: 'Taller', kind: 'remote', state: 'ready' }] })
+  useEnvironments.setState({ environments: [here, { ...here, engine: 'srv', name: 'Taller', kind: 'remote', state: 'ready', capabilities: { scheduled_tasks_v1: true } }] })
   let answer: (value: unknown) => void = () => {}
   modelList.mockReturnValue(new Promise((resolve) => { answer = resolve }))
   scheduleList.mockClear()

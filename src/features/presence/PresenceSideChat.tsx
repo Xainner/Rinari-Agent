@@ -50,9 +50,9 @@ function PresenceSideConversation({ presenceId, hostSessionId }: { presenceId: s
   const { ask: confirm, dialog: confirmDialog } = useConfirm()
   const session = usePaneSession(presenceId)
   const revealDock = useSessionDockStore((state) => state.reveal)
-  const steering = data.status?.capabilities.turn_steering_v1 === true
+  const steering = session.capabilities.turn_steering_v1 === true
   // Un Engine anterior no conoce `context`: sin él, el mensaje va solo.
-  const withContext = data.status?.capabilities.turn_context_v1 === true
+  const withContext = session.capabilities.turn_context_v1 === true
   const context = useMemo(() => (withContext ? { session_id: hostSessionId } : undefined), [hostSessionId, withContext])
   const send = useCallback(
     (text: string, attachments: AttachmentRef[] = [], options: SendOptions = {}) =>
@@ -66,7 +66,7 @@ function PresenceSideConversation({ presenceId, hostSessionId }: { presenceId: s
         <PresenceAwayNotice />
         <ZoneBoundary zone="presence-side">
           <ChatView
-            processesInPanel={data.status?.capabilities.desktop_terminal_v1 === true}
+            processesInPanel={session.capabilities.desktop_terminal_v1 === true}
             homeContext={{ projectName: null, changedFiles: null }}
             homeVariant="pane"
             messages={session.messages}
@@ -104,7 +104,7 @@ function PresenceSideConversation({ presenceId, hostSessionId }: { presenceId: s
             onResolveApproval={session.resolveApproval}
             permissionProfile={session.record?.permission_profile ?? 'workspace'}
             effectivePermissionProfile={session.record?.effective_permission_profile ?? 'workspace'}
-            permissionProfilesV2={data.status?.capabilities.permission_profiles_v2 === true}
+            permissionProfilesV2={session.capabilities.permission_profiles_v2 === true}
             onPermissionChange={session.setPermission}
             onSearchFiles={session.searchFiles}
             historyNote={data.historyInfo[presenceId] ?? null}

@@ -14,6 +14,8 @@ import type { ReactNode } from 'react'
 import { desktopApi } from '../../services/desktop'
 import { setPlatformForTests } from '../../platform'
 import { createTestBridge, type TestBridge } from '../../platform/testBridge'
+import { rememberSessionEngine, resetEnvironmentsForTests } from '../../platform/environments'
+import { useEnvironments, type EnvironmentView } from '../../stores/environments'
 
 vi.mock('../../services/desktop', () => ({
   desktopApi: {
@@ -241,6 +243,41 @@ it('re-registers open watches when the Engine restarts', async () => {
   // La misma generación no vuelve a inscribir nada.
   view.rerender(content(2))
   expect(desktopApi.watchFile).toHaveBeenCalledTimes(2)
+})
+
+it('the files of a conversation of a server follow what that one can do, and are watched again when it is back', async () => {
+  // This computer's Rinari does not watch files: the one of the server does.
+  bridge.engineStatus.capabilities.workspace_file_watch_v1 = false
+  const before = useEnvironments.getState().environments
+  const server = (state: EnvironmentView['state']) => useEnvironments.setState({ environments: [...before,
+    { engine: 'srv_1', name: 'Taller', machineName: null, kind: 'remote', state, environmentId: null, capabilities: state === 'ready' ? { workspace_file_watch_v1: true } : {} }] })
+  rememberSessionEngine('session', 'srv_1')
+  server('ready')
+  const user = userEvent.setup()
+  const content = (generation: number) => (
+    <FileWorkspaceProvider sessionId="session" engineGeneration={generation}>
+      <FileLink href="plan.md">Open plan</FileLink>
+      <FileViewer />
+    </FileWorkspaceProvider>
+  )
+  const view = render(content(1))
+  await user.click(screen.getByText('Open plan'))
+  await screen.findByRole('heading', { name: 'Planning document' })
+  expect(desktopApi.watchFile).toHaveBeenCalledTimes(1)
+
+  vi.mocked(desktopApi.watchFile).mockResolvedValueOnce({ watch_id: 'watch-2', preview: preview('Changed meanwhile') })
+  act(() => server('degraded'))
+  expect(desktopApi.watchFile).toHaveBeenCalledTimes(1)
+  act(() => server('ready'))
+  await screen.findByRole('heading', { name: 'Changed meanwhile' })
+  // If only the connection was lost, the earlier one was still there.
+  await waitFor(() => expect(desktopApi.unwatchFile).toHaveBeenCalledWith('session', 'watch-1'))
+
+  // This computer's Rinari starting again has nothing to do with them.
+  view.rerender(content(2))
+  expect(desktopApi.watchFile).toHaveBeenCalledTimes(2)
+  useEnvironments.setState({ environments: before })
+  resetEnvironmentsForTests()
 })
 
 it('falls back to manual reads when the restarted Engine has no watches', async () => {

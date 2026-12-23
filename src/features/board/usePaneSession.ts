@@ -26,6 +26,7 @@ import { useI18n } from '../../i18n'
 import { engineOfSession } from '../../platform/environments'
 import { useEnvironments } from '../../stores/environments'
 import { offlineNote, sessionConnection } from '../engine/findSession'
+import { useCapabilities, type Capabilities } from '../engine/capabilities'
 import { useEnvironmentCatalog, type EnvironmentCatalog } from '../engine/environmentCatalog'
 import { useSessionQueue } from '../engine/sessionQueue'
 import { prepareAgain, usePanePreparation, wantPrepared, type PaneAvailability } from './panePreparation'
@@ -47,6 +48,8 @@ export interface PaneSession {
   activeModel: ModelSummary | null
   /** The models and accounts of where it lives. */
   catalog: EnvironmentCatalog
+  /** What the Rinari of where it lives can do. */
+  capabilities: Capabilities
   gitStatus: ProjectStatus | null
   gitError: string | null
   availability: PaneAvailability
@@ -131,6 +134,7 @@ export function usePaneSession(sessionId: string): PaneSession {
   const gitStatus = folder ? (data.projectStatusByRoot[folder] ?? null) : null
   const gitError = folder ? (data.projectStatusErrorByRoot[folder] ?? null) : null
   const catalog = useEnvironmentCatalog(engineOfSession(sessionId))
+  const capabilities = useCapabilities(engineOfSession(sessionId))
   const activeModel = useMemo(() => selectSessionModel(catalog.models, record), [catalog.models, record])
 
   const send = useCallback(
@@ -199,6 +203,7 @@ export function usePaneSession(sessionId: string): PaneSession {
     approvals,
     activeModel,
     catalog,
+    capabilities,
     gitStatus,
     gitError,
     availability,
@@ -221,7 +226,7 @@ export function usePaneSession(sessionId: string): PaneSession {
     retryPreparation,
   }), [
     sessionId, record, project, projectRoot, messages, timelines, busy, connected, approvals,
-    activeModel, catalog, gitStatus, gitError, availability, status, unread, markSeen, markAllSeen, reasoningEffort, setReasoningEffort,
+    activeModel, catalog, capabilities, gitStatus, gitError, availability, status, unread, markSeen, markAllSeen, reasoningEffort, setReasoningEffort,
     send, stop, setMode, setPermission, useModel, searchFiles, prepareAttachments,
     cancelAttachmentPreparation, implementPlan, resolveApproval, retryPreparation,
   ])

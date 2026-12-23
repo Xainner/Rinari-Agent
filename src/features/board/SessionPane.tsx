@@ -68,8 +68,8 @@ function LiveSessionPane({
   const commands = useEngineCommands()
   const data = useEngineData()
   const { ask: confirm, dialog: confirmDialog } = useConfirm()
-  const steering = data.status?.capabilities.turn_steering_v1 === true
   const session = usePaneSession(pane.sessionId)
+  const steering = session.capabilities.turn_steering_v1 === true
   const onRinari = useRinariMention(pane.sessionId)
   const dockVisible = useSessionDockStore((state) => state.layoutFor(pane.sessionId).visible)
   const setDockVisible = useSessionDockStore((state) => state.setVisible)
@@ -203,8 +203,8 @@ function LiveSessionPane({
           density="pane"
           focused={focused}
           sharedRoot={sharedRoot}
-          browserEnabled={data.status?.capabilities.browser_view_v1 === true}
-          terminalEnabled={data.status?.capabilities.desktop_terminal_v1 === true}
+          browserEnabled={session.capabilities.browser_view_v1 === true}
+          terminalEnabled={session.capabilities.desktop_terminal_v1 === true}
           engineGeneration={data.engineGeneration}
           busy={session.busy}
         >
@@ -215,7 +215,7 @@ function LiveSessionPane({
                 medición del tablero. */}
             <ZoneBoundary zone="board-pane">
             <ChatView
-              processesInPanel={data.status?.capabilities.desktop_terminal_v1 === true}
+              processesInPanel={session.capabilities.desktop_terminal_v1 === true}
               homeContext={{
                 projectName: session.project?.name ?? session.projectRoot,
                 changedFiles: session.gitStatus?.status.available ? session.gitStatus.status.files.length : null,
@@ -256,7 +256,7 @@ function LiveSessionPane({
               onResolveApproval={session.resolveApproval}
               permissionProfile={session.record?.permission_profile ?? 'workspace'}
               effectivePermissionProfile={session.record?.effective_permission_profile ?? 'workspace'}
-              permissionProfilesV2={data.status?.capabilities.permission_profiles_v2 === true}
+              permissionProfilesV2={session.capabilities.permission_profiles_v2 === true}
               onPermissionChange={session.setPermission}
               onSearchFiles={session.searchFiles}
               historyNote={data.historyInfo[pane.sessionId] ?? null}

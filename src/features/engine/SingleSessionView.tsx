@@ -4,6 +4,7 @@ import QueueBar from '../../components/chat/QueueBar'
 import { ReadTrackingContext } from '../board/useResultVisibility'
 import SessionWorkspace from '../session/SessionWorkspace'
 import { engineOfSession } from '../../platform/environments'
+import { useCapabilities } from './capabilities'
 import { useEngineCommands, useEngineData, useRuntimeStore } from './EngineContext'
 import { selectSessionModel, useSessionBusy, useSessionThread, useSessionTimelines } from './sessionSelectors'
 import { selectReasoning, useSessionUiStore } from '../../stores/sessionUi'
@@ -68,7 +69,8 @@ export default function SingleSessionView({
   const messages = useSessionThread(store, sessionId)
   const timelines = useSessionTimelines(store, sessionId)
   const busy = useSessionBusy(store, sessionId)
-  const steering = data.status?.capabilities.turn_steering_v1 === true
+  const capabilities = useCapabilities(engineOfSession(sessionId))
+  const steering = capabilities.turn_steering_v1 === true
   const reasoningEffort = useSessionUiStore(selectReasoning(preferenceKey))
   const setReasoningFor = useSessionUiStore((state) => state.setReasoningFor)
   const onReasoningChange = useCallback(
@@ -109,8 +111,8 @@ export default function SingleSessionView({
       record={record}
       density="normal"
       focused
-      browserEnabled={data.status?.capabilities.browser_view_v1 === true}
-      terminalEnabled={data.status?.capabilities.desktop_terminal_v1 === true}
+      browserEnabled={capabilities.browser_view_v1 === true}
+      terminalEnabled={capabilities.desktop_terminal_v1 === true}
       engineGeneration={data.engineGeneration}
       busy={busy}
     >
@@ -118,7 +120,7 @@ export default function SingleSessionView({
       <ChatView
         queue={haltedNote || queueBar ? <>{haltedNote}{queueBar}</> : undefined}
         assistantName={agent?.agentName}
-        processesInPanel={data.status?.capabilities.desktop_terminal_v1 === true}
+        processesInPanel={capabilities.desktop_terminal_v1 === true}
         homePersona={agent}
         presence={presence}
         onRinari={presence ? undefined : onRinari}
@@ -166,7 +168,7 @@ export default function SingleSessionView({
         onResolveApproval={(id, decision) => void commands.resolveApproval(id, decision)}
         permissionProfile={record?.permission_profile ?? draft?.permissionProfile ?? 'workspace'}
         effectivePermissionProfile={record?.effective_permission_profile ?? draft?.permissionProfile ?? 'workspace'}
-        permissionProfilesV2={data.status?.capabilities.permission_profiles_v2 === true}
+        permissionProfilesV2={capabilities.permission_profiles_v2 === true}
         onPermissionChange={(profile) => void commands.setPermission(profile)}
         onSearchFiles={commands.searchFiles}
         processesOpenSignal={processesOpenSignal}

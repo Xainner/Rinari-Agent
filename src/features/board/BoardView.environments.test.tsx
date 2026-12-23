@@ -4,6 +4,7 @@
 import { installMockPlatform } from '../../test/mockPlatform'
 installMockPlatform()
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 vi.mock('../../services/desktop', () => ({
@@ -21,6 +22,7 @@ import { engineOfSession, rememberSessionEngine, resetEnvironmentsForTests } fro
 import { useEnvironments, type EnvironmentView } from '../../stores/environments'
 import { BOARD_STORAGE_KEY, defaultBoard, flushBoardPersistence, useBoardStore } from '../../stores/board'
 import { resetSessionDockForTests } from '../../stores/sessionDock'
+import { useUIStore } from '../../stores/ui'
 import { resetPendingQuestionsForTests } from '../questions/usePendingQuestions'
 import { useProfileStore } from '../profiles/profileStore'
 import BoardView from './BoardView'
@@ -122,6 +124,26 @@ it('a general draft stays on the board it was opened in', () => {
   // Asking for one there opens another: the empty one of «work» cannot be seen.
   expect(useBoardStore.getState().addDraftPane(null).paneId).not.toBe(paneId)
   expect(visiblePanes()).toHaveLength(1)
+})
+
+it('managing the models from a pane opens the settings of where that pane works', async () => {
+  withServer('ready')
+  layout({ paneId: 'p1', sessionId: 'ses_a', engine: 'local' }, { paneId: 'p2', sessionId: 'ses_far', engine: 'srv_1' })
+  rememberSessionEngine('prj_far', 'srv_1')
+  useBoardStore.getState().addDraftPane('prj_far')
+  // The conversation open in Normal is of this computer: without saying another, its settings are the ones that open.
+  render(board([sessionFixture('ses_a', 'Informe'), sessionFixture('ses_far', 'Lejos')]))
+  const user = userEvent.setup()
+  const opened = async (pane: string) => {
+    act(() => { useUIStore.getState().goBoard(); useEnvironments.getState().setSettingsEngine(null) })
+    await user.click(within(screen.getByRole('region', { name: pane })).getByTitle('Elegir modelo'))
+    await user.click(await screen.findByRole('button', { name: 'Sin modelos: configúralos en Proveedores' }))
+    const { view, settingsSection } = useUIStore.getState()
+    return [view, settingsSection, useEnvironments.getState().settingsEngine]
+  }
+  expect(await opened('Lejos')).toEqual(['settings', 'providers', 'srv_1'])
+  expect(await opened('Informe')).toEqual(['settings', 'providers', 'local'])
+  expect(await opened('Nueva conversación')).toEqual(['settings', 'providers', 'srv_1'])
 })
 
 it('an environment that takes long does not hold the answer about the others', async () => {

@@ -130,7 +130,7 @@ describe('the words', () => {
 
   it('tells what waits for the owner from what it only reports', () => {
     const waits = (event: string) => attentionNeedsYou({ kind: 'event', item: kept({ event }) })
-    expect(['approval.requested', 'question.requested', 'channel.requested'].map(waits)).toEqual([true, true, true])
+    expect(['approval.requested', 'question.requested', 'channel.requested'].map(waits)).toEqual([true, true, false])
     expect(['repo.pr.failed', 'presence.note', 'turn.completed'].map(waits)).toEqual([false, false, false])
     expect(attentionNeedsYou({ kind: 'action', action: action() })).toBe(false)
     expect(attentionNeedsYou({ kind: 'nope' })).toBe(false)

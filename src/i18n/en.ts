@@ -1196,7 +1196,7 @@ export const en: Record<I18nKey, string> = {
   'presence.auto.run.cancelled': 'A scheduled task was cancelled',
   'presence.auto.run.skipped': 'A scheduled task did not run',
   'presence.auto.run.undelivered': 'A scheduled task did not deliver its result',
-  'presence.auto.event.channel.requested': 'A message came in on a channel',
+  'presence.auto.event.channel.requested': 'A chat asked your app for something',
   'presence.auto.event.repo.pr.created': 'A pull request was opened',
   'presence.auto.event.repo.pr.failed': 'A pull request could not be opened',
   'presence.auto.event.repo.status.updated': 'The repository changed',

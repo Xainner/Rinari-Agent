@@ -1213,7 +1213,7 @@ export const es = {
   'presence.auto.run.cancelled': 'Se canceló una tarea programada',
   'presence.auto.run.skipped': 'Una tarea programada no corrió',
   'presence.auto.run.undelivered': 'Una tarea programada no entregó su resultado',
-  'presence.auto.event.channel.requested': 'Te escribieron por un canal',
+  'presence.auto.event.channel.requested': 'Un chat le pidió algo a tu app',
   'presence.auto.event.repo.pr.created': 'Se abrió un PR',
   'presence.auto.event.repo.pr.failed': 'No se pudo abrir un PR',
   'presence.auto.event.repo.status.updated': 'Cambió el repositorio',

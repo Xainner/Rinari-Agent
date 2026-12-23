@@ -138,8 +138,8 @@ export const toldRow = (id: string) => `presence:${id}`
 /** The bell's row of a reply she proposed. */
 export const replyRow = (id: string) => toldRow(`proposal:${id}`)
 
-/** Lo que pasó y espera la respuesta del dueño: un permiso, una pregunta o alguien que pide entrar. */
-const WAITS_FOR_OWNER = new Set(['approval.requested', 'question.requested', 'channel.requested'])
+/** Lo que pasó y espera la respuesta del dueño: un permiso o una pregunta. `channel.requested` no: es Rinari pidiéndole a una app suya que corra algo. */
+const WAITS_FOR_OWNER = new Set(['approval.requested', 'question.requested'])
 
 /** Si lo que avisa `presence.attention` espera al dueño (una respuesta por aprobar o revisar, un permiso, una pregunta) o solo lo cuenta. */
 export function attentionNeedsYou(payload: Record<string, unknown>): boolean {

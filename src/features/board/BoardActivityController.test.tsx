@@ -16,7 +16,11 @@ import { useComposerStore } from '../../stores/composer'
 import { useEnvironments } from '../../stores/environments'
 import { engineApi } from '../../services/engine'
 import { notificationSupport } from '../../services/notifications'
+import { useSessionPendingStore } from '../notifications/attentionIndicators'
+import { resetSessionDirectoryForTests } from '../notifications/sessionDirectory'
+import { useProfileStore } from '../profiles/profileStore'
 import BoardActivityController from './BoardActivityController'
+import { pendingReveal, settleReveal } from './boardCommands'
 import { BoardHarness, engineFixture, sessionFixture } from './testUtils'
 
 const NOW = 1_700_000_000_000
@@ -279,6 +283,54 @@ it('the app says that an answer was not sent when the system did not', async () 
   await waitFor(() => expect(selectSession).toHaveBeenCalledWith('ses_a'))
   mockPlatform.bridge.notificationSupport = { canSend: true, canActivateTarget: true }
   warning.mockRestore()
+})
+
+it('a conversation that does not say its profile is pending in none, not in the default one', () => {
+  const rows = [sessionFixture('ses_a', 'Backend API'), sessionFixture('ses_b', 'Docs', null, { rinari_profile_id: 'work' })]
+  const engine = engineFixture({ sessions: rows, historyInfo: { ses_a: { total: 0, hasMore: false }, ses_b: { total: 0, hasMore: false } } })
+  const { dispatch } = engine.runtime.getState()
+  render(<BoardHarness engine={engine}><BoardActivityController /></BoardHarness>)
+  act(() => {
+    for (const { id } of rows) {
+      dispatch({ type: 'timeline/loaded', sessionId: id, turns: [] })
+      dispatch(event('turn.started', { turn_id: `t_${id}`, session_id: id }))
+      dispatch(event('turn.completed', { turn_id: `t_${id}`, session_id: id, content: 'ok' }))
+    }
+  })
+  const { bySession } = useSessionPendingStore.getState()
+  expect(Object.fromEntries(Object.values(bySession).map((item) => [item.sessionId, item.profileId]))).toEqual({ ses_a: null, ses_b: 'work' })
+})
+
+it('the notice of a conversation that no list has opens it in its own profile, or says that it is gone', async () => {
+  const before = useProfileStore.getState()
+  const info = vi.spyOn(toast, 'info').mockReturnValue('gone')
+  const activate = vi.fn(async () => true)
+  useProfileStore.setState({ activeId: 'home', activate })
+  const selectSession = vi.fn(async () => {})
+  const engine = engineFixture({ sessions, historyInfo: { ses_a: { total: 0, hasMore: false } }, selectSession } as never)
+  render(<BoardHarness engine={engine}><BoardActivityController /></BoardHarness>)
+  await act(async () => { await Promise.resolve() })
+  mockPlatform.invoke.mockImplementation(async (name: string, args: { reference?: string; session_id?: string }) => {
+    if (name !== 'session_get') return {}
+    if (JSON.stringify(args).includes('ses_gone')) throw { code: 'SESSION_NOT_FOUND', message: 'no such session' }
+    return { session: sessionFixture('ses_run', 'Informe', null, { rinari_profile_id: 'work' }) }
+  })
+  try {
+    act(() => { mockPlatform.bridge.activateNotification({ sessionId: 'ses_run', turnId: 't1' }) })
+    await waitFor(() => expect(selectSession).toHaveBeenCalledWith('ses_run'))
+    expect(activate.mock.calls).toEqual([['work']])
+    expect(pendingReveal('ses_run')).toMatchObject({ turnId: 't1' })
+
+    act(() => { mockPlatform.bridge.activateNotification({ sessionId: 'ses_gone', turnId: 't1' }) })
+    await waitFor(() => expect(info).toHaveBeenCalledWith('Ya no existe: puede que se haya borrado o cerrado.'))
+    expect(selectSession).toHaveBeenCalledTimes(1)
+  } finally {
+    mockPlatform.invoke.mockImplementation(async () => ({}))
+    settleReveal('ses_run')
+    resetSessionDirectoryForTests()
+    useProfileStore.setState({ activeId: before.activeId, activate: before.activate })
+    info.mockRestore()
+  }
 })
 
 it('plan 0.4.6 RC-17: what Rinari on a server used here is not an unread result', () => {

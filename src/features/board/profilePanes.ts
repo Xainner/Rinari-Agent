@@ -17,14 +17,14 @@ let owners: PaneOwners | null = null
 
 /**
  * The profile a pane belongs to: its conversation's, or for a draft its
- * project's. While neither is loaded, and for a general draft, the one it was
- * opened in. `null` while nobody knows.
+ * project's. While neither is loaded or says it, and for a general draft, the
+ * one it was opened in. `null` while nobody knows.
  */
 export function paneProfile(pane: BoardPane, data: PaneOwners | null = owners): string | null {
   const owner = pane.sessionId
     ? data?.sessionsById[pane.sessionId]
     : data?.projects.find((item) => item.id === pane.draft?.projectId)
-  return owner ? owner.rinari_profile_id ?? 'default' : pane.profileId ?? null
+  return owner?.rinari_profile_id ?? pane.profileId ?? null
 }
 
 /** Whether a pane is on screen. One without a known owner is, so nothing vanishes by mistake. */

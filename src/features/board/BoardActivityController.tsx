@@ -6,8 +6,6 @@ import { queuedMessages, subscribeSessionQueue } from '../engine/sessionQueue'
 import { onNotificationActivated, onNotificationReplied, sendSystemNotification } from '../../services/notifications'
 import { useComposerStore } from '../../stores/composer'
 import { useAgencyStore } from '../../stores/agency'
-import { enterAgencySession } from '../agency/openAgencySession'
-import { requestTurnReveal } from './boardCommands'
 import {
   derivePaneStatus,
   samePaneFacts,
@@ -29,11 +27,11 @@ import { useEnvironments } from '../../stores/environments'
 import { readMarksOf, useSessionReads } from '../../stores/sessionReads'
 import { knownPendingQuestions, subscribePendingQuestions } from '../questions/usePendingQuestions'
 import { useAttentionIndicators } from '../notifications/attentionIndicators'
+import { openTarget } from '../notifications/openTarget'
 import { useUIStore } from '../../stores/ui'
 import { getWindowAttention } from '../../hooks/useWindowAttention'
 import { hasResultBlock } from '../activity/resultBlock'
 import { isDirectUse } from '../environments/directUse'
-import { switchToProfileOf } from '../profiles/useProfileWorkspace'
 import { useWindowTitle } from '../../hooks/useWindowTitle'
 import { projectDisplayName } from '../projects/workspaceModel'
 import { useI18n } from '../../i18n'
@@ -269,15 +267,12 @@ export default function BoardActivityController() {
   const commands = useOptionalEngineCommands()
   const openConversation = useCallback((target: ConversationTarget) => {
     if (!commands) return
-    // Un aviso de otro perfil cambia antes a ese perfil (#34).
-    const profile = data.sessionsById[target.sessionId]?.rinari_profile_id
-    void switchToProfileOf(profile).then(() => {
-      // Una conversación de la Agency se abre dentro de la Agency, con su página.
-      enterAgencySession(target.sessionId, data.activeSession || null)
-      return commands.selectSession(target.sessionId)
-    }).then(() => {
-      useUIStore.getState().goChat()
-      if (target.turnId || target.requestId) requestTurnReveal(target)
+    const select = (sessionId: string) => void commands.selectSession(sessionId)
+    openTarget({ kind: 'session', ...target }, {
+      active: data.activeSession || null,
+      listed: data.sessionsById,
+      select,
+      choose: (sessionId) => { select(sessionId); useUIStore.getState().goChat() },
     })
   }, [commands, data.sessionsById, data.activeSession])
   useBoardNotifications({
@@ -309,9 +304,9 @@ export default function BoardActivityController() {
     // Conversaciones con un «Responder» que no salió y cuyo aviso aún no se pulsó.
     const returned = new Set<string>()
     const keep = (unsubscribe: () => void) => { if (disposed) unsubscribe(); else stops.push(unsubscribe) }
-    void onNotificationActivated((target) => {
-      if (target.sessionId && target.turnId) openRef.current({ sessionId: target.sessionId, turnId: target.turnId })
-      else if (target.sessionId && !target.proposalId && returned.delete(target.sessionId)) openRef.current({ sessionId: target.sessionId })
+    void onNotificationActivated(({ sessionId, turnId, proposalId, engine }) => {
+      if (sessionId && turnId) openRef.current({ sessionId, turnId, engine })
+      else if (sessionId && !proposalId && returned.delete(sessionId)) openRef.current({ sessionId, engine })
     }).then(keep).catch(() => undefined)
     void onNotificationReplied(({ target, text }) => {
       const engine = commandsRef.current
@@ -357,10 +352,9 @@ export default function BoardActivityController() {
     ])],
     [members, data.activeSession, waitingKey],
   )
-  const profileFor = useCallback((sessionId: string): string | null => {
-    const record = data.sessionsById[sessionId]
-    return record ? record.rinari_profile_id ?? 'default' : null
-  }, [data.sessionsById])
+  // One whose Rinari does not say it (a server without profiles) belongs to no
+  // profile: counted in one, it would wait in a list that does not have it.
+  const profileFor = useCallback((sessionId: string) => data.sessionsById[sessionId]?.rinari_profile_id ?? null, [data.sessionsById])
   // What counts outside the window is what works and what waits: a word of an
   // answer moves neither, so nothing is counted again for it.
   const signals = useMemo(() => {

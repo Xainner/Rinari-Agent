@@ -8,14 +8,16 @@ import { inProfile, useProfileStore } from './profileStore'
  */
 let arriving = false
 
-/** Cambia al perfil de la conversación si hace falta; resuelve cuando ya está activo. */
+/**
+ * Cambia al perfil de la conversación si hace falta; resuelve cuando ya está
+ * activo. One of no profile is shown in all of them: there is none to go to.
+ */
 export async function switchToProfileOf(profileId: string | null | undefined): Promise<void> {
   const store = useProfileStore.getState()
-  const target = profileId || 'default'
-  if (!store.activeId || store.activeId === target) return
+  if (!profileId || !store.activeId || store.activeId === profileId) return
   arriving = true
   try {
-    await store.activate(target)
+    await store.activate(profileId)
   } catch (error) {
     arriving = false
     throw error

@@ -53,7 +53,7 @@ export function openTarget(target: NotificationTarget, { active, listed, select,
     return
   }
   if (target.kind === 'session') {
-    const { sessionId, turnId } = target
+    const { sessionId, turnId, requestId } = target
     if (engine && engineOfSession(sessionId) === null) rememberSessionEngine(sessionId, engine)
     void reach(sessionId, listed).then((there) => {
       if (!there) {
@@ -66,7 +66,7 @@ export function openTarget(target: NotificationTarget, { active, listed, select,
         select(sessionId)
         ui.goChat()
       } else choose(sessionId)
-      if (turnId) requestTurnReveal({ sessionId, turnId })
+      if (turnId || requestId) requestTurnReveal({ sessionId, turnId, requestId })
     }).catch((error) => toast.error(commandMessage(error)))
   }
   else if (target.kind === 'agency-rules') {

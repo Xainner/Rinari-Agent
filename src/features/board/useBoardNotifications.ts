@@ -32,6 +32,8 @@ export interface ConversationTarget {
   turnId?: string
   /** The permission or the question the notice is about. */
   requestId?: string
+  /** The environment it lives in, when the notice says it. */
+  engine?: string
 }
 
 export interface UseBoardNotificationsOptions {

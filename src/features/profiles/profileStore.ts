@@ -67,8 +67,7 @@ export function useActiveProfile(): ProfileBundle | null {
  * so nothing disappears by mistake.
  */
 export function inProfile(item: { rinari_profile_id?: string | null }, activeId: string | null): boolean {
-  if (!activeId) return true
-  return (item.rinari_profile_id ?? 'default') === activeId
+  return !activeId || !item.rinari_profile_id || item.rinari_profile_id === activeId
 }
 
 /** Reacts to an Engine event that can change profiles or their contents. */

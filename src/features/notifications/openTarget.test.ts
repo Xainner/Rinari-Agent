@@ -13,6 +13,7 @@ import type { SessionSummary } from '../../services/engine'
 import { useAgencyStore } from '../../stores/agency'
 import { useEnvironments, type EnvironmentView } from '../../stores/environments'
 import { useUIStore } from '../../stores/ui'
+import { pendingReveal, settleReveal } from '../board/boardCommands'
 import { useProfileStore } from '../profiles/profileStore'
 import { openTarget } from './openTarget'
 import { resetSessionDirectoryForTests } from './sessionDirectory'
@@ -59,6 +60,12 @@ it('a conversation opens in its environment and its profile, listed or not', asy
   expect(activate).toHaveBeenLastCalledWith('studio')
   expect(choose).toHaveBeenLastCalledWith('ses_run')
   expect(told()).toEqual([])
+})
+
+it('the notice of a request goes to that request', async () => {
+  await open({ kind: 'session', sessionId: 'ses_here', turnId: 't1', requestId: 'apr_1' })
+  expect(pendingReveal('ses_here')).toEqual({ sessionId: 'ses_here', turnId: 't1', requestId: 'apr_1' })
+  settleReveal('ses_here')
 })
 
 it('a conversation that is gone says so where the others are, and opens nothing', async () => {

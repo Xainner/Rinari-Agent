@@ -28,4 +28,11 @@ describe('one board per profile', () => {
     // What the Engine says of the conversation wins over what was kept.
     expect(paneInProfile(pane({ sessionId: 's_home', profileId: 'cafe' }), data, 'default')).toBe(true)
   })
+
+  it('a conversation or a project that does not say its profile is not taken for one of the default', () => {
+    const silent = { sessionsById: { s_old: {} }, projects: [{ id: 'prj_old' }] }
+    expect(paneInProfile(pane({ sessionId: 's_old' }), silent, 'cafe')).toBe(true)
+    expect(paneInProfile(pane({ sessionId: 's_old', profileId: 'cafe' }), silent, 'cafe')).toBe(true)
+    expect(paneInProfile(pane({ draft: { projectId: 'prj_old' } as BoardPane['draft'], profileId: 'cafe' }), silent, 'cafe')).toBe(true)
+  })
 })

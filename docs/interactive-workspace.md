@@ -118,7 +118,15 @@ Project headers collapse their sessions. Composer selectors close upon selection
   ningún entorno espera a otro. Primero el enfocado, después los que te
   necesitan, los abiertos y los plegados. Uno que tarda más de cuatro segundos
   sigue cargando, pero cede su lugar al siguiente; uno que se quita no empieza
-  lo que tenía pendiente.
+  lo que tenía pendiente. Que un entorno arranque o se reinicie vuelve a
+  preparar lo suyo y nada de los demás.
+- **Cada panel trabaja en su entorno**, no en el que Normal tiene abierto: el de
+  su conversación o, si aún es un borrador, el de su proyecto o el último
+  elegido. De ahí salen sus modelos y los ajustes que abre
+  (`useEnvironmentCatalog`), su terminal, archivos y procesos, el estado y la
+  confianza de su carpeta (`folderKey`: dos entornos pueden tener la misma ruta)
+  y lo que se ofrece hacer (`useCapabilities`: un servidor puede tener otra
+  versión, y trabajar mientras el Engine de este equipo arranca).
 - **Un solo lugar editable por sesión.** Modelo, modo (PLAN/BUILD/REVIEW),
   razonamiento y permisos de la siguiente petición se editan únicamente en el
   `Composer` de esa sesión, en Normal y en Boards. El header del panel muestra

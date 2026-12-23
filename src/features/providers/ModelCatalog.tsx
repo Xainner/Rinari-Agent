@@ -11,6 +11,7 @@ import {
 import { useI18n } from '../../i18n'
 import { useConfirm } from '../../components/ui/useConfirm'
 import { inputClass } from '../../components/settings/parts'
+import { modelTestText } from './modelTestText'
 import { registerProviderModels } from './registerModels'
 import { ModelOutputCap } from './ProviderConnectionSettings'
 
@@ -130,8 +131,8 @@ export default function ModelCatalog({
     setBusy(`test:${ref}`)
     try {
       const result = await engineApi.modelTest(ref, providerAlias)
-      if (result.ok) toast.success(result.detail)
-      else toast.error(result.detail)
+      const said = modelTestText(result, t)
+      toast[said.tone](said.text)
       // Probado y funcionando: en el asistente, es el que queda elegido.
       if (result.ok && onChoose) onChoose(ref)
     } catch (err) {

@@ -219,6 +219,8 @@ function itemId(event: string, payload: Record<string, unknown>): string {
   if (event.startsWith('agent.') && payload.agent_id) return `agent:${payload.agent_id}`
   if (payload.tool_call_id) return `tool:${payload.tool_call_id}`
   if (event === 'model.changed') return `model:${payload.after_model_call_id}`
+  // Su aviso va aparte: la llamada sigue siendo la misma y escribe otra vez.
+  if (event === 'model.fallback') return `fallback:${payload.model_call_id ?? payload.activity_seq}`
   if (event.startsWith('model.')) return `model:${payload.model_call_id || 'legacy'}`
   if (payload.approval_id) return `approval:${payload.approval_id}`
   if (payload.agent_id) return `agent:${payload.agent_id}`
@@ -451,6 +453,14 @@ function mergeEventItem(
     // Se ancla al bloque de texto que lo confirma; sin él no hay nada que anunciar.
     const change = modelChange(payload)
     return current?.type === 'model' && change ? { ...current, modelChange: change } : null
+  }
+  if (event === 'model.fallback') {
+    // The turn went on with the fallback model (plan 0.4.0 #80), or it could not
+    // take this request and the turn stays with the one it had.
+    if (payload.skipped === true) {
+      return { id, type: 'system', activitySeq, occurredAt, kind: 'fallback_skipped', label: text(payload.skipped_model), status: text(payload.skip_reason), detail: text(payload.skip_message) || undefined }
+    }
+    return { id, type: 'system', activitySeq, occurredAt, kind: 'model_fallback', label: text(payload.to_model), status: text(payload.reason) }
   }
   if (event.startsWith('model.')) {
     const prior = current?.type === 'model' ? current : undefined
@@ -736,10 +746,6 @@ function mergeEventItem(
     // The endpoint refused the protocol; Rinari found the right one (#94).
     return { id, type: 'system', activitySeq, occurredAt, kind: 'protocol_learned', label: text(payload.model), status: text(payload.transport) }
   }
-  if (event === 'model.fallback') {
-    // The turn went on with the fallback model (plan 0.4.0 #80).
-    return { id, type: 'system', activitySeq, occurredAt, kind: 'model_fallback', label: text(payload.to_model), status: text(payload.reason) }
-  }
   if (event === 'provider.reasoning.dropped') {
     // El modelo no admite el esfuerzo elegido: el turno siguió sin él.
     return { id, type: 'system', activitySeq, occurredAt, kind: 'reasoning_dropped', label: text(payload.effort) }
@@ -781,6 +787,16 @@ function mergeIntoTimeline(
   timeline = mergeTokenUsage(timeline, event, payload)
   if (event === 'usage.updated') return timeline
   if ((event.startsWith('tool.') || event === 'model.tool_input') && isFinishTool(payload.tool ?? payload.name)) return timeline
+  // Una llamada reconstruida al reconectar trae juntos los datos de todos sus
+  // eventos, también los del cambio de modelo: su aviso sale de ahí.
+  if (event.startsWith('model.') && event !== 'model.fallback' && payload.from_model && payload.to_model) {
+    timeline = mergeIntoTimeline(timeline, 'model.fallback', payload, now)
+  }
+  // El de respaldo escribe la respuesta desde el principio, como un reintento.
+  if (event === 'model.fallback' && payload.skipped !== true) {
+    const call = `model:${payload.model_call_id}`
+    timeline = { ...timeline, items: timeline.items.map((item) => (item.id === call && item.type === 'model' ? { ...item, content: '', status: 'thinking', retry: undefined } : item)) }
+  }
   const id = itemId(event, payload)
   const index = timeline.items.findIndex((item) => item.id === id)
   const item = mergeEventItem(index >= 0 ? timeline.items[index] : undefined, event, payload, now)

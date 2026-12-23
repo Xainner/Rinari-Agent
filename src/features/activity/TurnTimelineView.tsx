@@ -137,6 +137,16 @@ const FALLBACK_REASONS: Record<string, I18nKey> = {
   empty_response: 'activity.fallback.empty',
 }
 
+/** Why the fallback could not take the request (`skip_reason` of `model.fallback`). */
+const SKIP_REASONS: Record<string, I18nKey> = {
+  tools: 'activity.fallback.skip.tools',
+  images: 'activity.fallback.skip.images',
+  window: 'activity.fallback.skip.window',
+  unlisted: 'activity.fallback.skip.unlisted',
+  provider_off: 'activity.fallback.skip.providerOff',
+  not_for_text: 'activity.fallback.skip.notForText',
+}
+
 /** A question's answer as read back: one text, or the picks of a multi-select one line each. */
 const answerText = (answer: string | string[] | undefined) => Array.isArray(answer) ? answer.join('\n') : answer
 
@@ -145,6 +155,13 @@ function FallbackNotice({ item }: { item: Extract<TimelineItem, { type: 'system'
   const { t } = useI18n()
   const models = useOptionalEngineData()?.models
   const name = (item.label && models?.find((model) => model.id === item.label)?.alias) || item.label || ''
+  if (item.kind === 'fallback_skipped') {
+    const reason = t(SKIP_REASONS[item.status ?? ''] ?? 'activity.fallback.skip.failed')
+    return <ActivityNotice testId="fallback-skipped" tone="warning" icon={<LifeBuoy size={12} />}>
+      {t('activity.fallback.skipped', { model: name, reason })}
+      {item.detail && <span className="block break-words text-[var(--text-subtle)]">{item.detail}</span>}
+    </ActivityNotice>
+  }
   const why = t(FALLBACK_REASONS[item.status ?? ''] ?? 'activity.fallback.provider')
   return <ActivityNotice testId="model-fallback" tone="warning" icon={<LifeBuoy size={12} />}>{t('activity.fallback', { model: name, reason: why })}</ActivityNotice>
 }
@@ -419,7 +436,7 @@ function ActivityRow({ item, onResolveApproval }: { item: Exclude<TimelineItem, 
   if (item.type === 'agent') return <AgentCard item={item} onResolveApproval={onResolveApproval} />
   if (item.type === 'changeset') return null
   if (item.type === 'question') return <InspectionDetails inspectionId="question" className="rounded-xl border border-[var(--border)] p-3 text-xs" open={item.request.status === 'pending'}><summary className="cursor-pointer">{t(item.request.status === 'pending' ? 'questions.waiting' : item.request.status === 'answered' ? 'questions.answered' : item.request.status === 'skipped' ? 'questions.skipped' : 'questions.expired')}</summary><div className="mt-2 space-y-2">{item.request.questions?.map(q => <div key={q.id}><strong>{q.title}</strong>{answerText(item.request.answers?.[q.id]) && <p className="mt-1 whitespace-pre-wrap">{answerText(item.request.answers?.[q.id])}</p>}</div>)}</div></InspectionDetails>
-  if (item.type === 'system' && item.kind === 'model_fallback') return <FallbackNotice item={item} />
+  if (item.type === 'system' && (item.kind === 'model_fallback' || item.kind === 'fallback_skipped')) return <FallbackNotice item={item} />
   if (item.type === 'system' && item.kind === 'protocol_learned') {
     const protocol = t(`activity.protocol.${item.status ?? 'chat'}` as I18nKey)
     return <ActivityNotice testId="protocol-learned" tone="info" icon={<Languages size={12} />}>{t('activity.protocolLearned', { model: item.label ?? '', protocol })}</ActivityNotice>

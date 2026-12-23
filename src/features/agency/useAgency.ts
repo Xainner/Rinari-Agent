@@ -86,14 +86,14 @@ export function useAgency(enabled: boolean, teamsEnabled = false, haltEnabled = 
       setAgents(list.agents)
       setStatus(current)
       setTeams(teamList.teams)
-      useAgencyStore.getState().setAgentSessions(list.agents)
-      useAgencyStore.getState().setPostSessions(teamList.teams)
+      useAgencyStore.getState().setAgentSessions(list.agents, from)
+      useAgencyStore.getState().setPostSessions(teamList.teams, from)
       const names = new Map(list.agents.map((agent) => [agent.id, agent.name]))
       useAgencyStore.getState().setSessionLabels(Object.fromEntries([
         ...list.agents.filter((agent) => agent.session_id).map((agent) => [agent.session_id as string, agent.name]),
         // Never a raw id: a post whose agent is unknown is named by its team.
         ...teamList.teams.flatMap((team) => team.posts.map((post) => [post.session_id, names.has(post.agent_id) ? `${names.get(post.agent_id)} · ${team.name}` : team.name])),
-      ]))
+      ]), from)
     } catch {
       // El Engine puede estar reiniciando: se conserva lo último que se supo.
     } finally {

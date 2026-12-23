@@ -17,6 +17,7 @@ vi.mock('../../services/engine', () => ({
 
 import { useAgency } from './useAgency'
 import { useProfileStore } from '../profiles/profileStore'
+import { useAgencyStore } from '../../stores/agency'
 import { resetEnvironmentsForTests, setContextEngine } from '../../platform/environments'
 
 const writer = { id: 'w', name: 'Writer', session_id: 'ses_w' }
@@ -94,5 +95,19 @@ it('what happened on the environment just left does not bring its Agency back', 
   await act(async () => { answer() })
   await waitFor(() => expect(result.current).toMatchObject({ engine: 'srv', agents: [{ id: 'w-srv' }] }))
   expect(api.agencyAgents.mock.calls.map((call) => call[1])).toEqual(['local', 'srv'])
+  resetEnvironmentsForTests()
+})
+
+it('a chat of this computer keeps its agent and its name while a server is listed', async () => {
+  api.agencyAgents.mockReset()
+  api.agencyAgents.mockImplementation(async (_options: unknown, engine: string) => ({ agents: [{ id: `w-${engine}`, name: engine, session_id: `ses_${engine}` }] }))
+  const { result } = renderHook(() => useAgency(true))
+  await waitFor(() => expect(result.current).toMatchObject({ engine: 'local' }))
+  act(() => setContextEngine('srv'))
+  await waitFor(() => expect(result.current).toMatchObject({ engine: 'srv' }))
+  expect(useAgencyStore.getState()).toMatchObject({
+    agentSessions: { ses_local: 'w-local', ses_srv: 'w-srv' },
+    sessionLabels: { ses_local: 'local', ses_srv: 'srv' },
+  })
   resetEnvironmentsForTests()
 })

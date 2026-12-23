@@ -10,6 +10,7 @@ import EffortPicker from '../../components/composer/EffortPicker'
 import type { ReasoningEffort } from '../../lib/reasoning'
 import { useUIStore } from '../../stores/ui'
 import { describeDeletedFiles } from '../engine/deletedFiles'
+import { useCapabilities } from '../engine/capabilities'
 import { memoryApi } from '../../services/memory'
 import type { MemoryRecord } from '../memory/types'
 import { CatalogDialog } from '../connectors/CatalogDialog'
@@ -281,7 +282,7 @@ function MemoryAndAccounts({ owner, memoryEnabled = true }: { owner: Owner; memo
   const [catalogOpen, setCatalogOpen] = useState(false)
   // «Agregar servidor MCP» del catálogo: una cuenta propia que no está en él (MetaTrader…).
   const [manualOpen, setManualOpen] = useState(false)
-  const [caps, setCaps] = useState<Record<string, boolean> | undefined>(undefined)
+  const caps = useCapabilities(where[0])
   const openSignIn = useSignIn((state) => state.open)
   const { byName } = useConnectorDirectory()
   const tag = `${owner.kind}:${owner.id}`
@@ -382,27 +383,28 @@ function MemoryAndAccounts({ owner, memoryEnabled = true }: { owner: Owner; memo
       <CatalogDialog
         open={catalogOpen}
         owner={tag}
+        engine={where[0]}
         onClose={() => setCatalogOpen(false)}
         onManual={() => {
           setCatalogOpen(false)
-          void Promise.resolve().then(() => engineApi.status()).then((status) => setCaps(status.capabilities ?? {})).catch(() => setCaps({}))
           setManualOpen(true)
         }}
         onAdded={(server, next, label) => {
           setCatalogOpen(false)
           void reload()
-          if (next === 'sign_in') openSignIn(server.name, label)
+          if (next === 'sign_in') openSignIn(server.name, label, ...where)
         }}
       />
       <McpServerDialog
         target={manualOpen ? 'new' : null}
         caps={connectorCapabilities(caps)}
         owner={tag}
+        engine={where[0]}
         onClose={() => setManualOpen(false)}
         onSaved={(server, { signIn }) => {
           setManualOpen(false)
           void reload()
-          if (signIn) openSignIn(server.name, server.name)
+          if (signIn) openSignIn(server.name, server.name, ...where)
         }}
       />
     </>

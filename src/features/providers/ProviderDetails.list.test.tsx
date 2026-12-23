@@ -15,7 +15,7 @@ const listed = (error: string, answeredAt: string | null = '2026-12-20T10:00:00Z
     id: 'prv_1', alias: 'main', type: 'openai', endpoint: null, auth_method: 'api-key', active: true, enabled: true, model_count: 1, has_credential: true,
     catalog: { coverage: 'complete', answered_at: answeredAt, complete_at: answeredAt, checked_at: '2026-12-21T10:00:00Z', error },
   } as never as ProviderSummary
-  render(<I18nProvider lang="es"><ProviderDetails provider={provider} /></I18nProvider>)
+  render(<I18nProvider lang="es"><ProviderDetails provider={provider} onChanged={() => {}} /></I18nProvider>)
 }
 
 it.each([

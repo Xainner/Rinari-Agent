@@ -187,6 +187,7 @@ export default function TeamSetup({ teamId, items, onChanged }: {
         open={connecting !== null}
         entryId={connecting?.catalog_id}
         owner={`team:${teamId}`}
+        engine={where[0]}
         onClose={() => setConnecting(null)}
         onAdded={(server, next, label) => {
           setConnecting(null)

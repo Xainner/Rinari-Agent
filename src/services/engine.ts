@@ -1963,14 +1963,14 @@ export const engineApi = {
   soulImport: (paths: string[]) => platform().command<{ soul: SoulDetail }>("soul_import", { paths }),
   mcpList: (engine?: string) => platform().command<{ servers: McpServer[] }>("mcp_list", undefined, engine ? { engine } : undefined),
   /** `owner` (Rinari Agency, C8): la cuenta es solo de ese agente o equipo (`agent:ID`). */
-  mcpCreate: (name: string, config: McpConfig, owner?: string) =>
-    platform().command<{ server: McpServer }>("mcp_create", { name, ...config, ...(owner ? { owner } : {}) }),
+  mcpCreate: (name: string, config: McpConfig, owner?: string, engine?: string) =>
+    platform().command<{ server: McpServer }>("mcp_create", { name, ...config, ...(owner ? { owner } : {}) }, engine ? { engine } : undefined),
   /** Edita un servidor guardado; los secretos que no se envían se conservan. */
   mcpUpdate: (name: string, config: McpConfig, where?: McpWhere, engine?: string) =>
     platform().command<{ server: McpServer }>("mcp_update", { name, ...config, ...where }, engine ? { engine } : undefined),
   /** Prueba una configuración sin guardarla; con `name`, sobre la guardada. */
-  mcpProbe: (config: McpConfig & { name?: string }) =>
-    platform().command<{ test: McpTest }>("mcp_probe", { ...config }),
+  mcpProbe: (config: McpConfig & { name?: string }, engine?: string) =>
+    platform().command<{ test: McpTest }>("mcp_probe", { ...config }, engine ? { engine } : undefined),
   mcpRemove: (name: string, where?: McpWhere, engine?: string) =>
     platform().command<{ removed: { name: string } }>("mcp_remove", { name, ...where }, engine ? { engine } : undefined),
   mcpSetEnabled: (name: string, enabled: boolean, where?: McpWhere, engine?: string) =>
@@ -1996,8 +1996,8 @@ export const engineApi = {
     platform().command<{ server: McpToolPermissions }>("mcp_tools_set_default", { request }, engine ? { engine } : undefined),
   mcpCatalogList: (engine?: string) =>
     platform().command<{ version: string | number, verified_at?: string | null, entries: McpCatalogEntry[] }>("mcp_catalog_list", undefined, engine ? { engine } : undefined),
-  mcpCatalogAdd: (input: McpCatalogAddInput) =>
-    platform().command<{ server: McpServer, entry_id: string, next: 'sign_in' | 'connect' }>("mcp_catalog_add", { ...input }),
+  mcpCatalogAdd: (input: McpCatalogAddInput, engine?: string) =>
+    platform().command<{ server: McpServer, entry_id: string, next: 'sign_in' | 'connect' }>("mcp_catalog_add", { ...input }, engine ? { engine } : undefined),
   /** Lo que otras apps de este equipo declaran, o un JSON pegado: solo nombres de secretos, nunca valores. */
   mcpImportScan: (input: { sources?: string[]; json?: unknown } = {}) =>
     platform().command<{ sources: McpImportSource[], candidates: McpImportCandidate[] }>("mcp_import_scan", { ...input }),

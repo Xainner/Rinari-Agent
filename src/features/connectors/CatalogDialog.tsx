@@ -28,13 +28,15 @@ const CATEGORIES: readonly Category[] = ['all', 'google', 'work', 'dev', 'design
  * cliente propio o los datos de un servidor local. Lo que no está en la
  * lista entra por «Agregar servidor MCP».
  */
-export function CatalogDialog({ open, onClose, onManual, onAdded, owner, entryId }: {
+export function CatalogDialog({ open, onClose, onManual, onAdded, owner, engine, entryId }: {
   open: boolean
   onClose: () => void
   /** «Agregar servidor MCP»; sin él no se ofrece (la Agency conecta desde el catálogo). */
   onManual?: () => void
   /** Rinari Agency (C8): la cuenta será solo de este agente (`agent:ID`). */
   owner?: string
+  /** Where the catalog is read and the connector saved; without it, the environment in use. */
+  engine?: string
   onAdded: (server: McpServer, next: 'sign_in' | 'connect', label: string) => void
   /** Abre directo en esta entrada (la pieza que le falta a un equipo); «Atrás» lleva al catálogo. */
   entryId?: string
@@ -53,13 +55,13 @@ export function CatalogDialog({ open, onClose, onManual, onAdded, owner, entryId
     setCategory('all')
     setError(null)
     let alive = true
-    engineApi.mcpCatalogList().then((result) => {
+    engineApi.mcpCatalogList(...(engine ? [engine] as const : [])).then((result) => {
       if (!alive) return
       setEntries(result.entries)
       if (entryId) setChosen(result.entries.find((entry) => entry.id === entryId) ?? null)
     }).catch((err) => { if (alive) setError(commandMessage(err)) })
     return () => { alive = false }
-  }, [open, entryId])
+  }, [open, entryId, engine])
 
   const matching = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -85,7 +87,7 @@ export function CatalogDialog({ open, onClose, onManual, onAdded, owner, entryId
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose() }}>
       <DialogContent className={chosen ? 'max-w-3xl' : 'max-w-3xl grid-rows-[minmax(0,1fr)] overflow-hidden'} data-testid="connector-catalog" data-step={chosen ? 'setup' : 'browse'}>
         {chosen ? (
-          <SetupStep entry={chosen} onBack={() => setChosen(null)} onAdded={onAdded} owner={owner} />
+          <SetupStep entry={chosen} onBack={() => setChosen(null)} onAdded={onAdded} owner={owner} engine={engine} />
         ) : (
           <div className="catalog-browse">
             <DialogHeader>
@@ -152,11 +154,12 @@ const FIELD_LABEL: Record<McpSetupField, I18nKey> = {
 }
 const SECRET_FIELDS: ReadonlySet<McpSetupField> = new Set(['client_secret', 'token', 'connection_string'])
 
-function SetupStep({ entry, onBack, onAdded, owner }: {
+function SetupStep({ entry, onBack, onAdded, owner, engine }: {
   entry: McpCatalogEntry
   onBack: () => void
   onAdded: (server: McpServer, next: 'sign_in' | 'connect', label: string) => void
   owner?: string
+  engine?: string
 }) {
   const { t, lang } = useI18n()
   const alternatives = entry.setup.alternatives ?? []
@@ -198,7 +201,7 @@ function SetupStep({ entry, onBack, onAdded, owner }: {
         const given = Object.fromEntries(Object.entries(secrets).filter(([, value]) => value.trim()))
         if (Object.keys(given).length) input.secrets = given
       }
-      const result = await engineApi.mcpCatalogAdd(input)
+      const result = await (engine ? engineApi.mcpCatalogAdd(input, engine) : engineApi.mcpCatalogAdd(input))
       onAdded(result.server, result.next, entry.name)
     } catch (err) {
       const taken = isCommandError(err) && (err.details as { hint?: string } | undefined)?.hint === 'name_taken'

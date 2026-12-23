@@ -19,7 +19,7 @@ import { SegTabPill } from '../../components/ui/SegTabPill'
 export function McpServerDialog({ target, caps, onClose, onSaved, owner, engine, shadowed = false }: {
   target: McpServer | 'new' | null
   caps: ConnectorCapabilities
-  /** Where the edited server is saved. */
+  /** Where the server is tried and saved; without it, the environment in use. */
   engine?: string
   /** A connector of the same name for every project stands in front of this one. */
   shadowed?: boolean
@@ -50,7 +50,8 @@ export function McpServerDialog({ target, caps, onClose, onSaved, owner, engine,
     setBusy('probe')
     try {
       const config = configFromForm(form, original)
-      const response = await engineApi.mcpProbe(original && !shadowed ? { ...config, name: original.name } : config)
+      const tried = original && !shadowed ? { ...config, name: original.name } : config
+      const response = await (engine ? engineApi.mcpProbe(tried, engine) : engineApi.mcpProbe(tried))
       setResult(response.test)
     } catch (err) {
       toast.error(commandMessage(err))
@@ -65,7 +66,7 @@ export function McpServerDialog({ target, caps, onClose, onSaved, owner, engine,
       const config = configFromForm(form, original)
       const saved = original
         ? await engineApi.mcpUpdate(original.name, config, serverWhere(original, caps.scoped), engine)
-        : await engineApi.mcpCreate(form.name.trim(), remoteSupported ? config : { command: config.command }, owner)
+        : await engineApi.mcpCreate(form.name.trim(), remoteSupported ? config : { command: config.command }, owner, engine)
       const oauthNow = form.transport === 'http' && form.auth === 'oauth'
       const wasOAuth = original?.auth?.kind === 'oauth'
       onSaved(saved.server, { result: result ?? undefined, signIn: caps.oauth && oauthNow && !wasOAuth })

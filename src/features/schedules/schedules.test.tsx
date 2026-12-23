@@ -14,6 +14,11 @@ vi.mock('../../services/engine', () => ({
     scheduleDelete: vi.fn(async () => ({ deleted: true })),
     scheduleRunNow: vi.fn(async () => ({})),
     scheduleSeen: vi.fn(async () => ({})),
+    scheduleRuns: vi.fn(),
+    scheduleRunGet: vi.fn(),
+    scheduleDeliveryRetry: vi.fn(),
+    scheduleDeliveryConfirm: vi.fn(),
+    schedulePreview: vi.fn(),
     scheduleGrant: vi.fn(async () => ({})),
     agencyAgent: vi.fn(async () => { throw new Error('unknown') }),
     sessionGet: vi.fn(async () => { throw new Error('unknown') }),
@@ -24,7 +29,9 @@ vi.mock('../../services/engine', () => ({
   }),
   commandMessage: (error: unknown) => String((error as { message?: string })?.message ?? error),
 }))
+const engineCan = vi.hoisted(() => ({ value: {} as Record<string, boolean> }))
 vi.mock('../engine/EngineContext', () => ({
+  useOptionalEngineData: () => ({ status: { capabilities: engineCan.value } }),
   useEngineData: () => ({
     projects: [{ id: 'prj_1', name: 'Rinari CLI', permission_profile: 'read-only' }],
     models: [{ id: 'mdl_1', alias: 'main', saved: true }],
@@ -43,6 +50,8 @@ vi.mock('../../services/notifications', () => ({
 
 import { I18nProvider } from '../../i18n'
 import { engineApi } from '../../services/engine'
+import { setPlatformForTests } from '../../platform'
+import { createTestBridge } from '../../platform/testBridge'
 import * as capabilities from '../engine/capabilities'
 import { useAgencyStore } from '../../stores/agency'
 import { useEnvironments, type EnvironmentView } from '../../stores/environments'
@@ -983,5 +992,97 @@ describe('a Rinari that says what is a problem and what was not seen', () => {
     await waitFor(() => expect(emit).toBeTypeOf('function'))
     act(() => emit({ type: 'event', event: 'schedule.changed', payload: { task_id: 'sch_1', change: 'seen' } } as never))
     await waitFor(() => expect(bell().map((item) => item.id)).toEqual(['run:run_b']))
+  })
+})
+
+describe('the task screen with a Rinari that says more', () => {
+  const all = { schedule_delivery_v1: true, schedule_times_v1: true, schedule_history_v1: true, schedule_continuity_v1: true }
+  beforeEach(() => { engineCan.value = all })
+  afterEach(() => { engineCan.value = {} })
+  const at = (id: string, over: Partial<ScheduledRun> = {}) => run({ id, delivery: 'not_needed', ...over })
+
+  it('says why it is off, what runs now and how the last ones went', async () => {
+    const off = task({ enabled: false, next_run_at: null, off_reason: 'time_passed', active_run: at('run_now', { status: 'needs_you' }) })
+    vi.mocked(engineApi.scheduleList).mockResolvedValue({ tasks: [off], now: 0 })
+    vi.mocked(engineApi.scheduleGet).mockResolvedValue({ task: off, runs: [], stats: { completed: 1, failed: 2, blocked: 0, cancelled: 0, missed: 0 } as never })
+    wrap(<SchedulesView onOpenSession={() => {}} />)
+    await waitFor(() => expect(screen.getByTestId('schedule-stats').textContent).toBe('1 completada · 2 con fallo'))
+    expect(screen.getAllByText('Su hora ya pasó')).toHaveLength(2)
+    expect(screen.getByTestId('schedule-now').textContent).toContain('Te necesita')
+  })
+
+  it('says where each result got, sends again or confirms, and tells the Engine it was shown', async () => {
+    const unknown = at('run_u', {
+      status: 'completed', unseen: true, problem: true, delivery: 'unknown', times: 3, missed: 2, summary_cut: true,
+      left: [{ what: 'el índice', why: 'sin permiso' }],
+      deliveries: [
+        { destination: 'office:t1', kind: 'office', status: 'unknown', attempts: 1 },
+        { destination: 'agent:a1', kind: 'agent', status: 'failed', attempts: 1 },
+      ],
+    })
+    vi.mocked(engineApi.scheduleGet).mockResolvedValue({ task: task(), runs: [unknown] })
+    vi.mocked(engineApi.scheduleDeliveryConfirm).mockResolvedValue({ run: { ...unknown, deliveries: [{ destination: 'office:t1', kind: 'office', status: 'delivered', attempts: 1 }] } })
+    vi.mocked(engineApi.scheduleDeliveryRetry).mockResolvedValue({ run: unknown })
+    vi.mocked(engineApi.scheduleRunGet).mockResolvedValue({ run: unknown, result: { text: 'El texto entero', cut: false } })
+    wrap(<SchedulesView onOpenSession={() => {}} />)
+    const details = within(await screen.findByTestId('schedule-run-details'))
+    await waitFor(() => expect(engineApi.scheduleSeen).toHaveBeenCalledWith('run_u', 'local'))
+    expect(details.getByText(/Oficina del equipo: No se sabe si llegó/)).toBeTruthy()
+    expect(details.getByText('3 veces seguidas por lo mismo')).toBeTruthy()
+    expect(details.getByText('Se saltó 2 veces')).toBeTruthy()
+    expect(details.getByText('Quedó por hacer: el índice (sin permiso)')).toBeTruthy()
+    // What may have arrived is only sent again as such; what did not arrive, plainly.
+    const [maybe, lost] = details.getAllByText('Enviar otra vez')
+    fireEvent.click(maybe!)
+    await waitFor(() => expect(engineApi.scheduleDeliveryRetry).toHaveBeenCalledWith('run_u', 'office:t1', true, 'local'))
+    await waitFor(() => expect((lost as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(lost!)
+    await waitFor(() => expect(engineApi.scheduleDeliveryRetry).toHaveBeenCalledWith('run_u', 'agent:a1', false, 'local'))
+    fireEvent.click(details.getByText('Ver el resultado completo'))
+    expect(await details.findByText('El texto entero')).toBeTruthy()
+    await waitFor(() => expect((details.getByText('Sí llegó') as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(details.getByText('Sí llegó'))
+    await waitFor(() => expect(details.getByText('Oficina del equipo: Entregado')).toBeTruthy())
+    // A delivery that moves on its own shows without reading again.
+    act(() => emit({ type: 'event', event: 'schedule.delivery.updated', payload: { task_id: 'sch_1', run_id: 'run_u', status: 'completed', delivery: 'delivered', deliveries: [{ destination: 'agent:a1', kind: 'agent', status: 'pending', attempts: 2 }] } } as never))
+    await waitFor(() => expect(details.getByText('Otro agente: Entregando')).toBeTruthy())
+  })
+
+  it('goes back through the history in parts', async () => {
+    const first = Array.from({ length: 20 }, (_, index) => at(`run_${index}`, { summary: `n${index}` }))
+    vi.mocked(engineApi.scheduleGet).mockResolvedValue({ task: task(), runs: first })
+    vi.mocked(engineApi.scheduleRuns)
+      .mockResolvedValueOnce({ runs: first, next_cursor: 'c1' })
+      .mockResolvedValueOnce({ runs: [at('run_old', { summary: 'la más vieja' })], next_cursor: null })
+    wrap(<SchedulesView onOpenSession={() => {}} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Ver más' }))
+    expect(await screen.findByText('la más vieja')).toBeTruthy()
+    expect(engineApi.scheduleRuns).toHaveBeenLastCalledWith('sch_1', 20, 'local', 'c1')
+    expect(screen.queryByRole('button', { name: 'Ver más' })).toBeNull()
+  })
+
+  it('shows the files of a run, each opening as its place in its folder, and names the deleted ones', async () => {
+    const bridge = createTestBridge()
+    const reveal = vi.fn(async () => undefined)
+    const restore = setPlatformForTests({ ...bridge, files: { ...bridge.files, revealInFolder: reveal } })
+    const made = at('run_f', { files: [{ path: '/work/informe.bin', shown: false, change: 'created' }, { path: '/work/viejo.txt', shown: false, change: 'deleted' }], files_total: 3 })
+    vi.mocked(engineApi.scheduleGet).mockResolvedValue({ task: task(), runs: [made] })
+    wrap(<SchedulesView onOpenSession={() => {}} />)
+    const details = within(await screen.findByTestId('schedule-run-details'))
+    fireEvent.click(details.getByText('informe.bin'))
+    expect(reveal).toHaveBeenCalledWith({ session_id: 'ses_run', path: '/work/informe.bin', turn_id: undefined })
+    expect(details.getByText('Se borró: viejo.txt')).toBeTruthy()
+    expect(details.getByText('Hay 1 archivo más.')).toBeTruthy()
+    restore()
+  })
+
+  it('an older Rinari is asked for nothing new', async () => {
+    engineCan.value = {}
+    vi.mocked(engineApi.scheduleGet).mockResolvedValue({ task: task(), runs: Array.from({ length: 20 }, (_, index) => run({ id: `run_${index}`, summary: 'x'.repeat(300) })) })
+    wrap(<SchedulesView onOpenSession={() => {}} />)
+    await screen.findAllByText('Completada')
+    expect(screen.queryByRole('button', { name: 'Ver más' })).toBeNull()
+    expect(screen.queryByText('Ver el resultado completo')).toBeNull()
+    expect(engineApi.scheduleSeen).not.toHaveBeenCalled()
   })
 })

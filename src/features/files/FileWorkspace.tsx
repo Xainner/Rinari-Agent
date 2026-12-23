@@ -357,7 +357,10 @@ export function FileWorkspaceProvider({
   children,
   onOpen,
   engineGeneration,
+  revealOnly = false,
 }: {
+  /** For a screen with no file viewer: opening a file shows it in its folder. */
+  revealOnly?: boolean
   sessionId: string
   children: ReactNode
   /** Se llama al abrir un archivo; el layout decide cómo mostrar el visor. */
@@ -632,7 +635,12 @@ export function FileWorkspaceProvider({
     select: setActive,
     close,
     refresh: (key) => void readCurrent(key),
-    open: (path, turnId, from) => { if (pointsAtFile(path)) void open(path, turnId, from) },
+    open: (path, turnId, from) => {
+      if (!pointsAtFile(path)) return
+      if (!revealOnly) return void open(path, turnId, from)
+      void platform().files.revealInFolder({ session_id: from ?? artifactOwner(sessionId, path), path, turn_id: turnId })
+        .catch((error) => toast.error(commandMessage(error)))
+    },
     media: (path, turnId, from) => platform().files.media({ session_id: from ?? sessionId, path, turn_id: turnId }),
     reveal: (path, turnId, from) => {
       if (!pointsAtFile(path)) return
@@ -646,7 +654,7 @@ export function FileWorkspaceProvider({
     },
     source,
     setSource,
-  }), [sessionId, currentTabs, selected, close, open, readCurrent, source])
+  }), [sessionId, currentTabs, selected, close, open, readCurrent, source, revealOnly])
 
   return (
     <FileWorkspaceContext.Provider value={controller}>

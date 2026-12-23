@@ -24,13 +24,20 @@ import {
   RUN_STATUS_KEYS,
   SCHEDULES_CHANGED_EVENT,
   describeSchedule,
+  formatTime,
   formatWhen,
+  localOffset,
+  offText,
   runOutcome,
   runTone,
   runsHere,
   useScheduleForm,
 } from './scheduleModel'
 import { reasonText, runText } from './runReason'
+import RunDetails from './RunDetails'
+import { useCapabilities } from '../engine/capabilities'
+import { LOCAL_ENGINE } from '../../platform/environments'
+import type { ScheduleStats, ScheduleTimeZone } from '../../types/protocol.generated'
 
 const TONE_CLASS: Record<ReturnType<typeof runTone>, string> = {
   ok: 'border-emerald-500/40 text-[var(--success)]',
@@ -65,7 +72,22 @@ interface History {
   taskId: string
   runs: ScheduledRun[] | null
   failed: boolean
+  stats?: ScheduleStats
+  timezone?: ScheduleTimeZone
+  /** Where the older runs go on: undefined until asked, null when there are no more. */
+  cursor?: string | null
 }
+
+/** `schedule.get` answers this many; fewer means there are no older ones. */
+const PAGE = 20
+
+/** The newer read first, then what was already on screen and it no longer names. */
+function withOlder(first: ScheduledRun[], shown: ScheduledRun[]): ScheduledRun[] {
+  const ids = new Set(first.map((run) => run.id))
+  return [...first, ...shown.filter((run) => !ids.has(run.id))]
+}
+
+const STATS = [['completed', 'completedOne', 'completed'], ['failed', 'failedOne', 'failed'], ['blocked', 'blockedOne', 'blocked'], ['cancelled', 'cancelledOne', 'cancelled'], ['missed', 'missedOne', 'missed']] as const
 
 function StatusBadge({ run }: { run: ScheduledRun }) {
   const { t } = useI18n()
@@ -105,6 +127,9 @@ function Schedules({ engine, onOpenSession }: SchedulesProps & { engine: string 
   const [error, setError] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [read, setRead] = useState<History | null>(null)
+  const can = useCapabilities(engine)
+  const [zone, setZone] = useState<ScheduleTimeZone>()
+  const foreign = Boolean(zone && zone.utc_offset !== localOffset())
   const [busy, setBusy] = useState(false)
   const [deleting, setDeleting] = useState<ScheduledTask | null>(null)
   const selected = tasks.find((task) => task.id === selectedId) ?? tasks[0] ?? null
@@ -115,6 +140,7 @@ function Schedules({ engine, onOpenSession }: SchedulesProps & { engine: string 
     try {
       const result = await engineApi.scheduleList(engine)
       setTasks(result.tasks)
+      setZone(result.timezone)
       setError('')
     } catch (err) {
       setError(commandMessage(err))
@@ -127,11 +153,52 @@ function Schedules({ engine, onOpenSession }: SchedulesProps & { engine: string 
   const asked = useRef(0)
   const loadRuns = useCallback(async (taskId: string) => {
     const question = (asked.current += 1)
-    const runs = await engineApi.scheduleGet(taskId, engine).then((result) => result.runs, () => null)
+    const result = await engineApi.scheduleGet(taskId, engine).catch(() => null)
     if (asked.current !== question) return
     // What was already read stays while it cannot be read again.
-    setRead((last) => ({ taskId, runs: runs ?? (last?.taskId === taskId ? last.runs : null), failed: runs === null }))
+    setRead((last) => {
+      const same = last?.taskId === taskId ? last : null
+      if (!result) return { ...same, taskId, runs: same?.runs ?? null, failed: true }
+      // Older parts already on screen are not thrown away by a new read.
+      const runs = same?.cursor !== undefined && same.runs ? withOlder(result.runs, same.runs) : result.runs
+      return { taskId, runs, failed: false, stats: result.stats, timezone: result.timezone, cursor: same?.cursor }
+    })
   }, [engine])
+
+  const older = async (taskId: string, from: string | null | undefined) => {
+    try {
+      const page = await engineApi.scheduleRuns(taskId, PAGE, engine, from ?? undefined)
+      const next = page.next_cursor ?? null
+      const known = new Set(history?.runs?.map((run) => run.id))
+      const added = page.runs.filter((run) => !known.has(run.id))
+      // The first part is what is already on screen: go on to the next.
+      if (added.length === 0 && next && from === undefined) return await older(taskId, next)
+      setRead((last) => (last?.taskId === taskId ? { ...last, runs: [...(last.runs ?? []), ...added], cursor: next } : last))
+    } catch (err) {
+      toast.error(commandMessage(err))
+    }
+  }
+
+  const replaceRun = useCallback((runId: string, patch: Partial<ScheduledRun>) => {
+    setRead((last) => (last?.runs ? { ...last, runs: last.runs.map((run) => (run.id === runId ? { ...run, ...patch } : run)) } : last))
+  }, [])
+
+  // Being on screen is being shown: only then is the Engine told (`schedule.seen`).
+  const told = useRef(new Set<string>())
+  useEffect(() => {
+    if (!can.schedule_history_v1 || !history?.runs) return
+    const tell = () => {
+      if (document.hidden) return
+      for (const run of history.runs ?? []) {
+        if (!run.unseen || told.current.has(run.id)) continue
+        told.current.add(run.id)
+        void engineApi.scheduleSeen(run.id, engine).catch(() => told.current.delete(run.id))
+      }
+    }
+    tell()
+    document.addEventListener('visibilitychange', tell)
+    return () => document.removeEventListener('visibilitychange', tell)
+  }, [history, engine, can.schedule_history_v1])
 
   // The task a notice was about. Gone, the list is what is left of it.
   const focus = useUIStore((state) => state.scheduleFocus)
@@ -159,6 +226,10 @@ function Schedules({ engine, onOpenSession }: SchedulesProps & { engine: string 
     let stop: (() => void) | undefined
     let disposed = false
     void onEngineEvent((event) => {
+      if (event.event === 'schedule.delivery.updated' && (event.engine ?? LOCAL_ENGINE) === engine) {
+        const { run_id: runId, status, reason, problem, delivery, deliveries } = event.payload as Partial<ScheduledRun> & { run_id?: string }
+        if (runId) replaceRun(runId, { status, reason: reason ?? null, problem, delivery, deliveries })
+      }
       if (event.event.startsWith('schedule.') && event.event !== 'schedule.proposed') refresh()
     }).then((unlisten) => {
       if (disposed) unlisten()
@@ -169,7 +240,7 @@ function Schedules({ engine, onOpenSession }: SchedulesProps & { engine: string 
       stop?.()
       window.removeEventListener(SCHEDULES_CHANGED_EVENT, refresh)
     }
-  }, [reload, connected])
+  }, [reload, connected, engine, replaceRun])
 
   const selectedKey = selected ? `${selected.id}:${selected.last_run?.id ?? ''}:${selected.last_run?.status ?? ''}` : ''
   useEffect(() => {
@@ -238,7 +309,9 @@ function Schedules({ engine, onOpenSession }: SchedulesProps & { engine: string 
                     </span>
                     <span className="mt-0.5 block truncate text-xs text-[var(--text-subtle)]">{describeSchedule(task.schedule, t, locale)}</span>
                     <span className="mt-1 flex items-center gap-2 text-[11px] text-[var(--text-subtle)]">
-                      {task.enabled && task.next_run_at ? t('schedules.next', { when: formatWhen(task.next_run_at, locale, task.schedule) }) : t('schedules.paused')}
+                      {task.enabled && task.next_run_at
+                        ? t('schedules.next', { when: foreign && task.next_runs?.[0] ? formatTime(task.next_runs[0], locale, true, task.schedule) : formatWhen(task.next_run_at, locale, task.schedule) })
+                        : offText(task, t)}
                       {task.last_run && <StatusBadge run={task.last_run} />}
                     </span>
                   </button>
@@ -279,7 +352,33 @@ function Schedules({ engine, onOpenSession }: SchedulesProps & { engine: string 
                 <dt className="text-[var(--text-subtle)]">{t('schedules.form.when')}</dt>
                 <dd className="text-[var(--text)]">{describeSchedule(selected.schedule, t, locale)}</dd>
                 <dt className="text-[var(--text-subtle)]">{t('schedules.nextLabel')}</dt>
-                <dd className="text-[var(--text)]">{selected.enabled ? formatWhen(selected.next_run_at, locale, selected.schedule) : t('schedules.paused')}</dd>
+                <dd className="text-[var(--text)]" data-testid="schedule-next">
+                  {!selected.enabled
+                    ? offText(selected, t)
+                    : selected.next_runs?.length
+                      ? selected.next_runs.map((time) => <span key={time.at} className="block">{formatTime(time, locale, foreign, selected.schedule)}</span>)
+                      : formatWhen(selected.next_run_at, locale, selected.schedule)}
+                  {foreign && selected.enabled && selected.next_runs?.length ? <span className="block text-xs text-[var(--text-subtle)]">{t('schedules.clock', { offset: zone!.utc_offset })}</span> : null}
+                </dd>
+                {selected.active_run && (
+                  <>
+                    <dt className="text-[var(--text-subtle)]">{t('schedules.now')}</dt>
+                    <dd className="text-[var(--text)]" data-testid="schedule-now">
+                      {t(RUN_STATUS_KEYS[selected.active_run.status])}
+                      {selected.active_run.started_at ? ` · ${formatWhen(selected.active_run.started_at, locale)}` : ''}
+                    </dd>
+                  </>
+                )}
+                {history?.stats && STATS.some(([field]) => history.stats![field] > 0) && (
+                  <>
+                    <dt className="text-[var(--text-subtle)]">{t('schedules.stats')}</dt>
+                    <dd className="text-[var(--text)]" data-testid="schedule-stats">
+                      {STATS.filter(([field]) => history.stats![field] > 0)
+                        .map(([field, one, many]) => t(`schedules.stats.${history.stats![field] === 1 ? one : many}`, { n: history.stats![field] }))
+                        .join(' · ')}
+                    </dd>
+                  </>
+                )}
                 <dt className="text-[var(--text-subtle)]">{t('schedules.form.kind')}</dt>
                 <dd className="text-[var(--text)]">{t(kindOf(selected).label)}</dd>
                 {selected.kind === 'command' && selected.command && (
@@ -354,6 +453,7 @@ function Schedules({ engine, onOpenSession }: SchedulesProps & { engine: string 
                           // Dos líneas pueden dejar fuera lo que pedía el permiso: entero al pasar el ratón.
                           <span className="line-clamp-2" title={runText(run, t)}>{runText(run, t)}</span>
                         )}
+                        <RunDetails run={run} engine={engine} canDeliver={can.schedule_delivery_v1 === true} onRun={(next) => replaceRun(next.id, next)} />
                       </span>
                       {run.session_id && (
                         <button type="button" onClick={() => onOpenSession(run.session_id as string, engine)} className="inline-flex shrink-0 items-center gap-1 text-xs text-[var(--accent)] hover:underline">
@@ -363,6 +463,9 @@ function Schedules({ engine, onOpenSession }: SchedulesProps & { engine: string 
                     </li>
                   ))}
                 </ul>
+              )}
+              {can.schedule_history_v1 && history?.runs && history.runs.length >= PAGE && history.cursor !== null && (
+                <button type="button" className="btn btn-quiet btn-xs mt-2" onClick={() => void older(selected.id, history.cursor)}>{t('schedules.more')}</button>
               )}
             </section>
           )}

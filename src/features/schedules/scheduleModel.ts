@@ -218,3 +218,28 @@ export const useScheduleForm = create<ScheduleFormState>((set) => ({
 
 /** Aviso a la página de que la lista cambió (evento `schedule.*`). */
 export const SCHEDULES_CHANGED_EVENT = 'rinari:schedules-changed'
+
+/** How far this computer's clock is from UTC, as the Engine writes its own (`-06:00`). */
+export function localOffset(now = new Date()): string {
+  const minutes = -now.getTimezoneOffset()
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${minutes < 0 ? '-' : '+'}${pad(Math.floor(Math.abs(minutes) / 60))}:${pad(Math.abs(minutes) % 60)}`
+}
+
+/**
+ * A time the Engine worked out, as this screen writes it: on this computer's
+ * clock, or on the Engine's own when it is another one (`foreign`), which is
+ * the clock the schedule is written in.
+ */
+export function formatTime(time: { at: number; local: string }, locale: string, foreign: boolean, spec?: ScheduleSpec): string {
+  if (!foreign) return formatWhen(time.at, locale, spec)
+  // The wall clock without its offset: read back as if it were here.
+  return formatWhen(new Date(time.local.slice(0, 19)).getTime() / 1000, locale, spec)
+}
+
+/** Why a task that is off does not run. Without the reason, an older Engine: paused. */
+export function offText(task: { off_reason?: string | null }, t: Translate): string {
+  if (task.off_reason === 'time_passed') return t('schedules.off.time_passed')
+  if (task.off_reason === 'never_runs') return t('schedules.off.never_runs')
+  return t('schedules.paused')
+}

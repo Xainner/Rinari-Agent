@@ -19,6 +19,7 @@ const OTHER_FOR_ONE: Record<string, string> = {
   'processes.needsAttentionPlural': 'processes.needsAttention',
   'providers.savedModelCount': 'providers.savedModelOne',
   'providers.windowHours': 'providers.windowHourOne',
+  'schedules.run.moreFiles': 'schedules.run.moreFile',
   'summary.background.schedules': 'summary.background.scheduleOne',
   'summary.plan.plans': 'summary.plan.oneplan',
   'turnResult.left.many': 'turnResult.left.one',
@@ -28,6 +29,7 @@ const OTHER_FOR_ONE: Record<string, string> = {
 const NEVER_ONE = new Set([
   'activity.parallelActions', 'board.softLimit', 'board.toast.grouped', 'connectors.import.sourceMissingIn', 'conversation.minutes', 'conversation.seconds',
   'flow.stage.sessions', 'goal.reason.stalled', 'models.showAll', 'notify.grouped', 'presence.away.full', 'schedules.missedMany',
+  'schedules.run.times', 'schedules.run.timesSince',
 ])
 
 it.each([['es', es], ['en', en]] as const)('no text in %s says «1» with a plural', (lang, texts) => {

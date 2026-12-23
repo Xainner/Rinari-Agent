@@ -2074,6 +2074,8 @@ export const es = {
   'models.removeTitle': '¿Quitar «{alias}»?',
   'models.removeBody': 'Deja de salir en los selectores. Queda en «Ocultos» de este proveedor, desde donde lo puedes volver a mostrar; actualizar no lo trae de vuelta.',
   'models.hidden': 'Ocultos ({n})',
+  'models.unlisted': 'Ya no está en la lista de su proveedor',
+  'models.unlisted.short': 'Ya no está en la lista',
   'models.show': 'Mostrar',
   'models.showAll': 'Ver los {n} modelos',
   'models.showFewer': 'Ver menos',

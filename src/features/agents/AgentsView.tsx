@@ -1,3 +1,4 @@
+import { isUnlisted, offersModel } from '../../lib/modelOffer'
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import {
@@ -125,9 +126,10 @@ export default function AgentsView({
     else running.set(id, str(payload['agent']))
   }
 
-  const modelOptions = [
+  const modelOptions = (chosen: string | null, use: 'subagent' | 'fallback') => [
     { value: '', label: t('agents.inherit') },
-    ...models.filter((m) => m.saved !== false).map((m) => ({ value: m.alias, label: m.alias, detail: m.provider ?? undefined })),
+    ...models.filter((m) => m.saved !== false && (m.alias === chosen || m.id === chosen || offersModel(m, use)))
+      .map((m) => ({ value: m.alias, label: isUnlisted(m) ? `${m.alias} · ${t('models.unlisted.short')}` : m.alias, detail: m.provider ?? undefined })),
   ]
 
   return (
@@ -165,11 +167,11 @@ export default function AgentsView({
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block">
                 <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">{t('agents.model')}</span>
-                <Select value={agent.assignment.model ?? ''} options={modelOptions} disabled={busy !== null} label={t('agents.model')} onChange={(value) => void assign(agent.name, { model: value || undefined })} />
+                <Select value={agent.assignment.model ?? ''} options={modelOptions(agent.assignment.model, 'subagent')} disabled={busy !== null} label={t('agents.model')} onChange={(value) => void assign(agent.name, { model: value || undefined })} />
               </label>
               <label className="block">
                 <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">{t('agents.fallback')}</span>
-                <Select value={agent.assignment.fallback ?? ''} options={modelOptions} disabled={busy !== null} label={t('agents.fallback')} onChange={(value) => void assign(agent.name, { fallback: value || undefined })} />
+                <Select value={agent.assignment.fallback ?? ''} options={modelOptions(agent.assignment.fallback, 'fallback')} disabled={busy !== null} label={t('agents.fallback')} onChange={(value) => void assign(agent.name, { fallback: value || undefined })} />
               </label>
             </div>
             <div className="flex items-center gap-2">

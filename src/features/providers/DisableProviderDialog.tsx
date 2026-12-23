@@ -1,3 +1,4 @@
+import { offersModel } from '../../lib/modelOffer'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { commandMessage, engineApi, type ModelSummary, type ProviderSummary } from '../../services/engine'
@@ -50,7 +51,7 @@ export default function DisableProviderDialog({
       const found = dependenciesOf(provider, own.models, roles.roles, agents.agents)
       // Solo modelos de otros proveedores activos pueden reemplazarlo
       // (`model.list` sin `include_disabled` ya deja fuera los apagados).
-      const others = enabled.models.filter((model) => model.provider_id !== provider.id)
+      const others = enabled.models.filter((model) => model.provider_id !== provider.id && offersModel(model, 'chat'))
       setDeps(found)
       setCandidates(others)
       setReplacement(others[0]?.id ?? '')

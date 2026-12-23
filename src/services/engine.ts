@@ -333,6 +333,14 @@ export interface ProviderSummary extends Partial<ProviderIdentity> {
   enabled?: boolean;
 }
 
+export interface ModelSelection {
+  reason: 'listed' | 'answered' | 'works_unlisted' | 'not_verified' | 'unlisted' | 'provider_off';
+  verified: boolean;
+  actions: Array<'test' | 'refresh' | 'choose_another' | 'enable_provider'>;
+  /** true or false when something says it, else null. */
+  uses: Partial<Record<'chat' | 'subagent' | 'fallback' | 'auxiliary' | 'vision' | 'image', boolean | null>>;
+}
+
 export interface ModelSummary {
   id: string;
   alias: string;
@@ -345,6 +353,12 @@ export interface ModelSummary {
   active: boolean;
   /** False for a live provider-catalog entry not persisted locally yet. */
   saved?: boolean;
+  /** `model_catalog_v1`: whether it can be chosen, and why. */
+  selectable?: boolean;
+  selection?: ModelSelection;
+  origin?: string | null;
+  listed_at?: string | null;
+  unlisted_at?: string | null;
 }
 
 export interface DiscoveredModel {

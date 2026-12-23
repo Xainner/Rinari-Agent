@@ -2057,6 +2057,8 @@ export const en: Record<I18nKey, string> = {
   'models.removeTitle': 'Remove “{alias}”?',
   'models.removeBody': 'It stops showing in the pickers. It stays under this provider’s “Hidden”, where you can show it again; refreshing does not bring it back.',
   'models.hidden': 'Hidden ({n})',
+  'models.unlisted': 'No longer in its provider\'s list',
+  'models.unlisted.short': 'No longer listed',
   'models.show': 'Show',
   'models.showAll': 'See all {n} models',
   'models.showFewer': 'Show fewer',

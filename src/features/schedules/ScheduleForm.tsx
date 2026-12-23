@@ -1,3 +1,4 @@
+import { isUnlisted, offersModel } from '../../lib/modelOffer'
 import { BellOff, BellRing, Bot, X } from 'lucide-react'
 import { Select } from '../../components/ui/select'
 import { useEffect, useState } from 'react'
@@ -295,7 +296,10 @@ export default function ScheduleForm() {
                     value={draft.model ?? ''}
                     onChange={(alias) => update({ model: alias || null })}
                     // La tarea guarda el alias: dos modelos con el mismo alias son una sola opción.
-                    options={[{ value: '', label: t('schedules.form.defaultModel') }, ...[...new Set(data.models.filter((model) => model.saved !== false).map((model) => model.alias))].map((alias) => ({ value: alias, label: alias }))]}
+                    options={[{ value: '', label: t('schedules.form.defaultModel') }, ...[...new Set(data.models.filter((model) => model.saved !== false && (model.alias === draft.model || offersModel(model, 'chat'))).map((model) => model.alias))].map((alias) => ({
+                      value: alias,
+                      label: data.models.filter((model) => model.alias === alias).every(isUnlisted) ? `${alias} · ${t('models.unlisted.short')}` : alias,
+                    }))]}
                   />
                 </label>
               </div>

@@ -1,3 +1,4 @@
+import { isUnlisted, offersModel } from '../../lib/modelOffer'
 import { useEffect, useMemo, useState } from 'react'
 import { X } from 'lucide-react'
 import { engineApi, commandMessage, type ModelSummary, type ProviderSummary } from '../../services/engine'
@@ -66,7 +67,7 @@ export default function ContextSettings({ models, providers }: { models: ModelSu
 
   const summarizers = [
     { value: '', label: t('context.summarizer.conversation') },
-    ...providers.flatMap((provider) => saveable.filter((model) => model.provider_id === provider.id).map((model) => ({ value: model.id, label: model.alias, detail: provider.alias }))),
+    ...providers.flatMap((provider) => saveable.filter((model) => model.provider_id === provider.id && (model.id === draft?.model_id || offersModel(model, 'auxiliary'))).map((model) => ({ value: model.id, label: isUnlisted(model) ? `${model.alias} · ${t('models.unlisted.short')}` : model.alias, detail: provider.alias }))),
   ]
   const percent = validThreshold(draft?.threshold ?? '') ? wholeNumber(draft?.threshold ?? '') : null
   const aliasOf = (id: string) => models.find((model) => model.id === id)?.alias ?? id

@@ -141,3 +141,17 @@ it('lists a model Rinari cannot speak to yet, without letting it be chosen (#94)
   expect(exotic.disabled).toBe(true)
   expect(exotic.textContent).toContain('No compatible todavía')
 })
+
+it('a model that left its list is not offered, and the chosen one stays where it is, marked', async () => {
+  const gone = (id: string) => ({ id, alias: id, provider: 'opencode-go', provider_id: 'p', provider_model_id: id, selectable: false, selection: { reason: 'unlisted', verified: false, actions: ['test'], uses: { chat: null } } })
+  render(
+    <I18nProvider lang="es">
+      <ModelPicker models={[gone('old'), gone('older'), ...(models as never[])] as never} activeAlias="old" onUseModel={vi.fn()} onDiscoverModels={vi.fn()} onOpenProviders={vi.fn()} />
+    </I18nProvider>,
+  )
+  const trigger = screen.getByRole('button', { name: /old/ })
+  expect(screen.getByRole('img', { name: 'Ya no está en la lista de su proveedor' })).toBeTruthy()
+  await userEvent.setup().click(trigger)
+  expect(screen.getByText('Ya no está en la lista')).toBeTruthy()
+  expect(screen.queryByText('older')).toBeNull()
+})

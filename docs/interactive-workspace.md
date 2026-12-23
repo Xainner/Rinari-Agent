@@ -71,7 +71,9 @@ Project headers collapse their sessions. Composer selectors close upon selection
 
 - Un board persistido (`rinari.board.v1`, schema interno 5) con N paneles en
   columnas con scroll horizontal. Cada panel referencia exactamente una sesión;
-  una misma sesión no se añade dos veces (un segundo intento la enfoca). Se
+  una misma sesión no se añade dos veces: un segundo intento, venga del diálogo,
+  de la barra lateral o de arrastrarla, lleva a su panel (lo despliega, lo
+  enfoca y lo trae a la vista) y lo dice (`openOnBoard`). Se
   persisten orden, anchos de panel, foco, límite suave y preferencias deseadas;
   nunca busy, grants, mensajes ni resultados. El dock ya no es un campo del
   panel: es el layout **por sesión** de `sessionDock` (abajo); el schema 2 lo
@@ -108,11 +110,15 @@ Project headers collapse their sessions. Composer selectors close upon selection
   una raíz ya presente pide confirmación y marca ambos paneles como «Proyecto
   compartido»: el aviso no aísla las escrituras.
 - Al entrar en Boards las sesiones se resuelven de forma autoritativa por id
-  (`session.get` solo para las que no están en el listado reciente) y de una en
-  una contra el motor. Se retiran únicamente las confirmadas cerradas,
-  archivadas o eliminadas, con aviso; un error temporal conserva el panel con
-  «Reintentar». Cerrar una sesión desde el sidebar se refleja por el mismo
-  reconcile.
+  (`session.get` solo para las que no están en el listado reciente). Se retiran
+  únicamente las confirmadas cerradas, archivadas o eliminadas, con aviso; un
+  error temporal conserva el panel con «Reintentar». Cerrar una sesión desde el
+  sidebar se refleja por el mismo reconcile.
+- Los paneles se preparan de dos en dos **por entorno** (`panePreparation`):
+  ningún entorno espera a otro. Primero el enfocado, después los que te
+  necesitan, los abiertos y los plegados. Uno que tarda más de cuatro segundos
+  sigue cargando, pero cede su lugar al siguiente; uno que se quita no empieza
+  lo que tenía pendiente.
 - **Un solo lugar editable por sesión.** Modelo, modo (PLAN/BUILD/REVIEW),
   razonamiento y permisos de la siguiente petición se editan únicamente en el
   `Composer` de esa sesión, en Normal y en Boards. El header del panel muestra
@@ -125,6 +131,9 @@ Project headers collapse their sessions. Composer selectors close upon selection
   atribución de un turno ya iniciado.
 - Cada panel monta su propio `Composer` (clave de borrador = sesión, sin tocar
   el espejo de Normal) y el mismo `SessionWorkspace` que la vista Normal.
+- Quitar un panel que aún es un borrador guarda lo escrito (`closedDrafts`): al
+  añadir otra conversación nueva con el mismo destino vuelve con su texto y los
+  adjuntos que sigan existiendo. Nada se envía solo.
 - Quitar un panel conserva sesión, turno, borrador y layout del dock; «Quitar y
   cerrar sesión» espera la confirmación del motor y no retira el panel ante un
   error. No hay overlays globales: navegador y archivos viven en el dock de su
@@ -188,10 +197,22 @@ confirmación de «Acceso completo» sale sobre ese panel (C14).
 # Boards: estado por panel y resultados sin leer
 
 - Cada panel deriva un estado (`selectors: derivePaneStatus`) con precedencia
-  fija: `loading`/`unavailable` › `cancelling` › `needs_you` (aprobaciones o
-  preguntas pendientes) › `working` › `failed` / `stopped` / `done` /
-  `cancelled` › `idle`. El header lo muestra como píldora con texto e icono; el
-  color no afirma calidad del código, solo el estado del turno.
+  fija: sin conexión con su entorno (`unconfirmed` si había un turno en marcha,
+  `offline` si no) › `cancelling` › `needs_you` (aprobaciones o preguntas
+  pendientes) › `working` › `unavailable` (no se pudo abrir) › `failed` /
+  `stopped` / `done` / `cancelled` › `idle`, o `loading` mientras aún se lee. El
+  header lo muestra como píldora con texto e icono; el color no afirma calidad
+  del código, solo el estado del turno.
+- **Una sola lectura.** Panel abierto, columna, tira, vistazo, barra y campana
+  salen de esa proyección (`paneState` pone las palabras y la cara,
+  `paneDigest` lo que la columna cuenta del turno): no pueden decir cosas
+  distintas. Lo que no se sabe se dice como tal: sin conexión, un turno en
+  marcha queda «Sin confirmar», nunca fallido; terminar no es estar verificado,
+  y unas pruebas sin resultado siguen «en curso».
+- **Detener nombra el turno** que estaba en marcha (`turn_cancel {turn_id}`,
+  opcional para el Engine): si termina antes de que llegue la petición, el
+  siguiente mensaje de la cola no se detiene en su lugar. Un permiso que ese
+  turno esperaba queda cerrado mientras se detiene.
 - "No leído" es una dimensión independiente: `working + NEW` coexisten. Vive en
   `src/stores/boardAttention.ts` (`rinari.board.attention.v1`, por perfil local
   y sesión) como recibos por turno (`baseline` / `unread` / `seen`) sin

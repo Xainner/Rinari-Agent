@@ -42,6 +42,7 @@ vi.mock('../../services/notifications', () => ({
 
 import { I18nProvider } from '../../i18n'
 import { engineApi } from '../../services/engine'
+import { useAgencyStore } from '../../stores/agency'
 import { useEnvironments, type EnvironmentView } from '../../stores/environments'
 import { useUIStore } from '../../stores/ui'
 import ScheduleForm from './ScheduleForm'
@@ -922,4 +923,14 @@ it('a «needs you» saved by a previous window does not stay waiting forever', a
   useNotificationCenter.getState().markShownRead(['run:old'])
   expect(useNotificationCenter.getState().items[0].read).toBe(true)
   window.localStorage.removeItem(NOTIFICATION_CENTER_KEY)
+})
+
+it('an agent is named by its own environment, though another has one with the same id', async () => {
+  useAgencyStore.getState().setAgentSessions([{ id: 'agt_1', session_id: null, name: 'Ana' }])
+  useAgencyStore.getState().setAgentSessions([{ id: 'agt_1', session_id: null, name: 'Bruno' }], 'srv')
+  wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+  await waitFor(() => expect(engineApi.scheduleList).toHaveBeenCalled())
+  const created = task({ agent_id: 'agt_1' })
+  act(() => emit({ event: 'schedule.proposed', engine: 'local', payload: { proposal: { name: created.name, agent_id: 'agt_1' }, created: true, task: created } } as never))
+  await waitFor(() => expect(toasts.calls.some((call) => call.title.includes('Ana'))).toBe(true))
 })

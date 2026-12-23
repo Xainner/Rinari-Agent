@@ -18,7 +18,8 @@ import { quietReminder, runNotifies } from './NotifyField'
 
 /** El nombre de un agente para un aviso: el que la app ya sabe, o el que diga el Engine. */
 async function agentName(agentId: string, engine: string): Promise<string | null> {
-  const known = useAgencyStore.getState().agentNames[agentId]
+  // By environment: two of them may have an agent with the same id.
+  const known = useAgencyStore.getState().byEngine[engine]?.agentNames?.[agentId]
   if (known) return known
   return engineApi.agencyAgent(agentId, engine).then((result) => result.agent.name || null).catch(() => null)
 }

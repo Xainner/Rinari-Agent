@@ -1,4 +1,5 @@
 import { BellRing, Building2, CalendarClock, CheckCheck, Library, TriangleAlert, X } from 'lucide-react'
+import { engineApi } from '../../services/engine'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover'
 import { hasTranslation, useI18n, type I18nKey } from '../../i18n'
@@ -113,6 +114,8 @@ export default function NotificationCenter({ labelFor, projectFor, goBoard, onOp
   }
   const go = (item: CenterNotification) => {
     close()
+    // Opening its row is being shown that run.
+    if (item.scheduleRun) void engineApi.scheduleSeen(item.scheduleRun.runId, item.scheduleRun.engine).catch(() => undefined)
     if (item.target) onOpenTarget(item.target)
   }
   // A system notice about several things opens it: each one has its row here.

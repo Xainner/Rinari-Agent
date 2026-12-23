@@ -45,6 +45,11 @@ export interface CenterNotification {
   tone?: 'info' | 'success' | 'warning' | 'error'
   target?: NotificationTarget
   /**
+   * A scheduled run its Engine waits to hear was seen (`schedule.seen`):
+   * opening this row says so, and it leaves once seen anywhere.
+   */
+  scheduleRun?: { engine: string; taskId: string; runId: string }
+  /**
    * El perfil de Rinari al que pertenece (una tarea de un proyecto, la regla
    * de un agente…). Sin él, es de toda la app (una actualización, un
    * conector) y se ve en cualquier perfil.

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { I18nProvider } from '../../i18n'
 import { resetNotificationCenterForTests, useNotificationCenter } from '../../stores/notificationCenter'
+import { engineApi } from '../../services/engine'
 import { useUIStore } from '../../stores/ui'
 import NotificationCenter from './NotificationCenter'
 
@@ -164,4 +165,14 @@ it('closing the bell does not settle what waits for the owner, and it is counted
   useNotificationCenter.getState().resolveNeedsYou('run:r1')
   expect(useNotificationCenter.getState().items.map((item) => item.id)).toEqual(['n1'])
   useSessionPendingStore.setState({ bySession: {} })
+})
+
+it('opening a scheduled run row says to its environment that it was seen; showing the bell does not', async () => {
+  const seen = vi.spyOn(engineApi, 'scheduleSeen').mockResolvedValue({} as never)
+  useNotificationCenter.getState().push({ id: 'run:srv:r1', module: 'schedules', title: 'Copia: Falló', scheduleRun: { engine: 'srv', taskId: 't1', runId: 'r1' } })
+  center()
+  await userEvent.click(screen.getByTestId('notification-center-trigger'))
+  expect(seen).not.toHaveBeenCalled()
+  await userEvent.click(screen.getByText('Copia: Falló'))
+  expect(seen).toHaveBeenCalledWith('r1', 'srv')
 })

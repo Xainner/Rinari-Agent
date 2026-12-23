@@ -13,6 +13,7 @@ vi.mock('../../services/engine', () => ({
     scheduleUpdate: vi.fn(async () => ({})),
     scheduleDelete: vi.fn(async () => ({ deleted: true })),
     scheduleRunNow: vi.fn(async () => ({})),
+    scheduleSeen: vi.fn(async () => ({})),
     scheduleGrant: vi.fn(async () => ({})),
     agencyAgent: vi.fn(async () => { throw new Error('unknown') }),
     sessionGet: vi.fn(async () => { throw new Error('unknown') }),
@@ -42,6 +43,7 @@ vi.mock('../../services/notifications', () => ({
 
 import { I18nProvider } from '../../i18n'
 import { engineApi } from '../../services/engine'
+import * as capabilities from '../engine/capabilities'
 import { useAgencyStore } from '../../stores/agency'
 import { useEnvironments, type EnvironmentView } from '../../stores/environments'
 import { useUIStore } from '../../stores/ui'
@@ -469,7 +471,7 @@ it('a run whose time went by with Rinari closed is told as a problem, with the t
   expect(engineApi.scheduleGet).toHaveBeenCalledWith('sch_1', 'srv')
   const target = { kind: 'schedules', taskId: 'sch_1', engine: 'srv' }
   expect(sent.notifications).toEqual([{ title: 'Resumen diario: Omitida', body: missedAt(1_789_900_000), target }])
-  await waitFor(() => expect(useNotificationCenter.getState().items).toMatchObject([{ id: 'run:run_late', tone: 'warning', body: missedAt(1_789_900_000), target }]))
+  await waitFor(() => expect(useNotificationCenter.getState().items).toMatchObject([{ id: 'run:srv:run_late', tone: 'warning', body: missedAt(1_789_900_000), target }]))
   act(() => toasts.calls.at(-1)?.options?.action?.onClick())
   expect(screenAt()).toEqual({ view: 'schedules', task: 'sch_1', engine: 'srv' })
 })
@@ -882,18 +884,18 @@ it('a «te necesita» whose permissions no longer wait when its Engine is read a
   act(() => emit({ type: 'event', event: 'schedule.run.needs_you', payload: { name: 'Backup', run_id: 'run_1', approval_id: 'apr_1', session_id: 'ses_run', reason: 'shell.exec' } }))
   act(() => emit({ type: 'event', engine: 'srv', event: 'schedule.run.needs_you', payload: { name: 'Remoto', run_id: 'run_2', approval_id: 'apr_2', session_id: 'ses_srv', reason: 'shell.exec' } }))
   await waitFor(() => expect(useNotificationCenter.getState().items).toHaveLength(2))
-  expect(useNotificationCenter.getState().items.find((item) => item.id === 'run:run_2')?.waitingFor).toEqual({ engine: 'srv', approvals: ['apr_2'] })
+  expect(useNotificationCenter.getState().items.find((item) => item.id === 'run:srv:run_2')?.waitingFor).toEqual({ engine: 'srv', approvals: ['apr_2'] })
   const ids = () => useNotificationCenter.getState().items.map((item) => item.id)
   const asked = Date.now() + 1
   // This computer's Engine came back and nothing waits there: its notice goes; the server's is not its own.
   useNotificationCenter.getState().settleWaiting('local', [], asked)
-  expect(ids()).toEqual(['run:run_2'])
+  expect(ids()).toEqual(['run:srv:run_2'])
   // The server still waits for it.
   useNotificationCenter.getState().settleWaiting('srv', ['apr_2'], asked)
-  expect(ids()).toEqual(['run:run_2'])
+  expect(ids()).toEqual(['run:srv:run_2'])
   // An answer asked before the notice arrived settles nothing.
   useNotificationCenter.getState().settleWaiting('srv', [], 0)
-  expect(ids()).toEqual(['run:run_2'])
+  expect(ids()).toEqual(['run:srv:run_2'])
   useNotificationCenter.getState().settleWaiting('srv', [], asked)
   expect(ids()).toEqual([])
 })
@@ -933,4 +935,53 @@ it('an agent is named by its own environment, though another has one with the sa
   const created = task({ agent_id: 'agt_1' })
   act(() => emit({ event: 'schedule.proposed', engine: 'local', payload: { proposal: { name: created.name, agent_id: 'agt_1' }, created: true, task: created } } as never))
   await waitFor(() => expect(toasts.calls.some((call) => call.title.includes('Ana'))).toBe(true))
+})
+
+describe('a Rinari that says what is a problem and what was not seen', () => {
+  const capable = () => vi.spyOn(capabilities, 'capabilitiesOf').mockResolvedValue({ schedule_history_v1: true })
+  const bell = () => useNotificationCenter.getState().items
+  afterEach(() => vi.restoreAllMocks())
+
+  it('tells once what nobody saw, a late reminder as a reminder with its hour, and says nothing was seen', async () => {
+    capable()
+    const reminder = run({ id: 'run_r', task_id: 'sch_r', unseen: true, problem: false, session_id: null, summary: '[2026-12-20 09:00] Riega las plantas' })
+    const failed = run({ id: 'run_f', status: 'failed', unseen: true, problem: true, reason: 'loop' })
+    const tasks = [task({ id: 'sch_r', name: 'Plantas', kind: 'reminder', last_run: reminder }), task({ unseen_problems: 1, last_run: failed })]
+    vi.mocked(engineApi.scheduleList).mockResolvedValue({ tasks, now: 0 })
+    vi.mocked(engineApi.scheduleGet).mockImplementation(async (id) => ({ task: tasks[0], runs: [id === 'sch_r' ? reminder : failed] }))
+    wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+    await waitFor(() => expect(bell()).toHaveLength(2), { timeout: 2000 })
+    const late = bell().find((item) => item.id === 'run:run_r')!
+    expect(late.title).toBe(t('schedules.reminderToast', { name: 'Plantas' }))
+    expect(late.tone).toBe('info')
+    expect(late.body).toContain('Era para ')
+    expect(late.body).toContain('Riega las plantas')
+    expect(late.scheduleRun).toEqual({ engine: 'local', taskId: 'sch_r', runId: 'run_r' })
+    expect(engineApi.scheduleSeen).not.toHaveBeenCalled()
+  })
+
+  it('tells by `problem`: a skipped one that is a problem is said, a completed one too', async () => {
+    capable()
+    wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+    await waitFor(() => expect(emit).toBeTypeOf('function'))
+    const done = (payload: Record<string, unknown>) => act(() => emit({ type: 'event', event: 'schedule.run.completed', payload: { task_id: 'sch_1', name: 'Resumen', kind: 'agent', ...payload } } as never))
+    done({ run_id: 'run_u', status: 'completed', problem: true, delivery: 'unknown' })
+    await waitFor(() => expect(bell()).toHaveLength(1))
+    expect(bell()[0].title).toContain(t('schedules.status.unconfirmed'))
+    expect(bell()[0].tone).toBe('warning')
+    done({ run_id: 'run_s', status: 'skipped', problem: true, reason: 'previous_run_active' })
+    await waitFor(() => expect(bell()).toHaveLength(2), { timeout: 2000 })
+    expect(bell().find((item) => item.id === 'run:run_s')!.body).toBe(t('schedules.reason.previous_run_active'))
+  })
+
+  it('a row leaves the bell once its run was seen anywhere', async () => {
+    capable()
+    useNotificationCenter.getState().push({ id: 'run:run_a', module: 'schedules', title: 'a', scheduleRun: { engine: 'local', taskId: 'sch_1', runId: 'run_a' } })
+    useNotificationCenter.getState().push({ id: 'run:run_b', module: 'schedules', title: 'b', scheduleRun: { engine: 'local', taskId: 'sch_1', runId: 'run_b' } })
+    vi.mocked(engineApi.scheduleGet).mockResolvedValue({ task: task(), runs: [run({ id: 'run_a', unseen: false }), run({ id: 'run_b', unseen: true })] })
+    wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+    await waitFor(() => expect(emit).toBeTypeOf('function'))
+    act(() => emit({ type: 'event', event: 'schedule.changed', payload: { task_id: 'sch_1', change: 'seen' } } as never))
+    await waitFor(() => expect(bell().map((item) => item.id)).toEqual(['run:run_b']))
+  })
 })

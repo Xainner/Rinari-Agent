@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { I18nKey } from '../../i18n'
-import type { ScheduleSpec, ScheduledCommand, ScheduledRunStatus, ScheduledTask, ScheduledTaskInput } from '../../services/engine'
+import type { ScheduleSpec, ScheduledCommand, ScheduledRun, ScheduledRunStatus, ScheduledTask, ScheduledTaskInput } from '../../services/engine'
 import { wasUndelivered } from './runReason'
 
 type Translate = (key: I18nKey, vars?: Record<string, string | number>) => string
@@ -16,11 +16,18 @@ export const WEEKDAY_KEYS: readonly I18nKey[] = [
   'schedules.day.sun',
 ]
 
-export type RunOutcome = ScheduledRunStatus | 'undelivered'
+export type RunOutcome = ScheduledRunStatus | 'undelivered' | 'unconfirmed' | 'delivering'
 
-/** How a run ended for whoever reads it: the Engine calls one completed also when its result never got where it goes. */
-export function runOutcome(run: { status: ScheduledRunStatus; reason?: string | null }): RunOutcome {
-  return run.status === 'completed' && wasUndelivered(run.reason) ? 'undelivered' : run.status
+/**
+ * How a run ended for whoever reads it: the Engine calls one completed also
+ * when its result did not get where it goes, or nobody knows whether it did.
+ */
+export function runOutcome(run: { status: ScheduledRunStatus; reason?: string | null; delivery?: ScheduledRun['delivery'] }): RunOutcome {
+  if (run.status !== 'completed') return run.status
+  if (run.delivery === 'failed') return 'undelivered'
+  if (run.delivery === 'unknown') return 'unconfirmed'
+  if (run.delivery === 'pending') return 'delivering'
+  return run.delivery !== 'delivered' && wasUndelivered(run.reason) ? 'undelivered' : 'completed'
 }
 
 export const RUN_STATUS_KEYS: Record<RunOutcome, I18nKey> = {
@@ -29,6 +36,8 @@ export const RUN_STATUS_KEYS: Record<RunOutcome, I18nKey> = {
   needs_you: 'schedules.status.needs_you',
   completed: 'schedules.status.completed',
   undelivered: 'schedules.status.undelivered',
+  unconfirmed: 'schedules.status.unconfirmed',
+  delivering: 'schedules.status.delivering',
   failed: 'schedules.status.failed',
   cancelled: 'schedules.status.cancelled',
   blocked: 'schedules.status.blocked',
@@ -38,9 +47,9 @@ export const RUN_STATUS_KEYS: Record<RunOutcome, I18nKey> = {
 /** Tono del estado: la verdad del resultado, sin maquillaje. */
 export function runTone(status: RunOutcome): 'ok' | 'warn' | 'bad' | 'muted' | 'live' {
   if (status === 'completed') return 'ok'
-  if (status === 'needs_you' || status === 'blocked' || status === 'undelivered') return 'warn'
+  if (status === 'needs_you' || status === 'blocked' || status === 'undelivered' || status === 'unconfirmed') return 'warn'
   if (status === 'failed') return 'bad'
-  if (status === 'running' || status === 'queued') return 'live'
+  if (status === 'running' || status === 'queued' || status === 'delivering') return 'live'
   return 'muted'
 }
 

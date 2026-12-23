@@ -8,6 +8,7 @@ import { LOCAL_ENGINE, resetEnvironmentsForTests, setContextEngine } from '../..
 import { engineApi, type ProfileBundle } from '../../services/engine'
 import { defaultBoard, useBoardStore } from '../../stores/board'
 import { useProfileStore } from '../profiles/profileStore'
+import { openOnBoard } from './boardCommands'
 import { visiblePanes } from './profilePanes'
 
 const profile = (id: string, builtin = false) => ({ id, name: id, builtin }) as ProfileBundle
@@ -69,6 +70,21 @@ describe('the board and the profiles of other environments', () => {
     })
     await useProfileStore.getState().load()
     expect(shown()).toEqual(['ses_work'])
+  })
+
+  it('going to a pane of a profile only a server has shows the default board of this computer', async () => {
+    useBoardStore.getState().hydrate({
+      ...defaultBoard(),
+      selectionProfile: 'work',
+      panes: [{ paneId: 'c', sessionId: 'ses_far', profileId: 'studio', width: 600, collapsed: false }],
+    })
+    setContextEngine('srv_1')
+    // The server's active one is called like this computer's default.
+    answer('work', 'default')
+    await useProfileStore.getState().load()
+    const activate = vi.spyOn(engineApi, 'bundleActivate').mockResolvedValue({ active_id: 'default', previous_id: 'work', profile: here[0] })
+    openOnBoard('ses_far')
+    await vi.waitFor(() => expect(activate).toHaveBeenCalledWith('default', LOCAL_ENGINE))
   })
 
   it('a general draft of a deleted profile is shown with the default one', () => {

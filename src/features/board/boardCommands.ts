@@ -5,9 +5,8 @@ import { useBoardStore, type CollapsibleStatus } from '../../stores/board'
 import { unreadTurnIds, useBoardAttentionStore } from '../../stores/boardAttention'
 import { useBoardStatusStore } from '../../stores/boardStatus'
 import { useUIStore } from '../../stores/ui'
-import { switchToProfileOf } from '../profiles/useProfileWorkspace'
 import { readAllUnread } from '../notifications/readMarks'
-import { focusedPane, paneProfile, visiblePanes, boardProfile } from './profilePanes'
+import { focusedPane, paneProfile, visiblePanes, boardProfile, switchToBoardOf } from './profilePanes'
 
 /**
  * Comandos del board con destino estable (los stores). Toolbar, menú, paleta y
@@ -34,7 +33,7 @@ export function openOnBoard(sessionId: string, options: { atIndex?: number } = {
   const there = board.paneForSession(sessionId)
   const pane = there ?? board.addPane(sessionId, { focus: true, ...options })
   if (!visiblePanes().some((item) => item.paneId === pane.paneId)) {
-    void switchToProfileOf(paneProfile(pane), false)
+    void switchToBoardOf(paneProfile(pane))
       .then(() => {
         useBoardStore.getState().showPane(pane.paneId)
         if (!there) warnPaneCount()

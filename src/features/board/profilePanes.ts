@@ -1,10 +1,11 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { engineOfSession, LOCAL_ENGINE, rememberSessionEngine } from '../../platform/environments'
+import { contextEngine, engineOfSession, LOCAL_ENGINE, rememberSessionEngine } from '../../platform/environments'
 import { setBoardScope, useBoardStore, type BoardPane } from '../../stores/board'
 import { attentionCounts, useBoardStatusStore, type BoardAttentionCounts } from '../../stores/boardStatus'
 import { environmentOf, useEnvironments } from '../../stores/environments'
 import { useProfileStore } from '../profiles/profileStore'
+import { switchToProfileOf } from '../profiles/useProfileWorkspace'
 import { useOptionalEngineData } from '../engine/EngineContext'
 
 /** What says whose a pane is: the conversations and the projects the app knows. */
@@ -60,10 +61,25 @@ const profilesHere = (state: ProfileView) => here(state)?.profiles ?? NO_PROFILE
  */
 export function onBoardOf(profile: string | null | undefined, activeId: string | null, known = profilesHere(useProfileStore.getState())): boolean {
   if (!activeId || !profile) return true
-  const owner = known.length === 0 || known.some((item) => item.id === profile)
-    ? profile
-    : known.find((item) => item.builtin)?.id
+  const owner = boardOf(profile, known)
   return !owner || owner === activeId
+}
+
+/** The profile of this computer whose board has what is of `profile`. */
+export function boardOf(profile: string, known = profilesHere(useProfileStore.getState())): string | null {
+  return known.length === 0 || known.some((item) => item.id === profile)
+    ? profile
+    : known.find((item) => item.builtin)?.id ?? null
+}
+
+/**
+ * Brings on screen the board that has what is of `profile`: a change of this
+ * computer's profile, also while a server is in use. One this computer does
+ * not have is on the default board.
+ */
+export async function switchToBoardOf(profile: string | null): Promise<void> {
+  const owner = profile ? boardOf(profile) : null
+  await switchToProfileOf(owner, false, contextEngine() === LOCAL_ENGINE ? undefined : LOCAL_ENGINE)
 }
 
 /** Whether a pane is on screen. */

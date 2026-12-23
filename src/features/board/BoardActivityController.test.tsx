@@ -335,7 +335,7 @@ it('the notice of a conversation that no list has opens it in its own profile, o
   try {
     act(() => { mockPlatform.bridge.activateNotification({ sessionId: 'ses_run', turnId: 't1' }) })
     await waitFor(() => expect(selectSession).toHaveBeenCalledWith('ses_run'))
-    expect(activate.mock.calls).toEqual([['work']])
+    expect(activate.mock.calls).toEqual([['work', 'local']])
     expect(pendingReveal('ses_run')).toMatchObject({ turnId: 't1' })
 
     act(() => { mockPlatform.bridge.activateNotification({ sessionId: 'ses_gone', turnId: 't1' }) })

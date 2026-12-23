@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { LOCAL_ENGINE } from '../../platform/environments'
 import { useUIStore } from '../../stores/ui'
 import { inProfile, useProfileStore } from './profileStore'
 
@@ -17,7 +18,9 @@ let arriving = false
  */
 export async function switchToProfileOf(profileId: string | null | undefined, arrives = true, engine?: string): Promise<void> {
   const store = useProfileStore.getState()
-  if (!profileId || !store.activeId || store.activeId === profileId) return
+  // Asked of this computer while a server is in use: what counts is what is active here.
+  const active = engine === LOCAL_ENGINE && store.engine && store.engine !== LOCAL_ENGINE ? store.local?.activeId : store.activeId
+  if (!profileId || !active || active === profileId) return
   arriving = arrives
   try {
     // Activated where the conversation lives: this computer may not have that profile.

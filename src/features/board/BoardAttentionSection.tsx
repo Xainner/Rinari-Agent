@@ -7,10 +7,9 @@ import { useBoardStore } from '../../stores/board'
 import { useBoardStatusStore } from '../../stores/boardStatus'
 import { useBoardAttentionStore, unreadTurnIds } from '../../stores/boardAttention'
 import type { PaneStatus } from '../engine/sessionSelectors'
-import { switchToProfileOf } from '../profiles/useProfileWorkspace'
 import { markAllBoardResultsRead, revealBoardAttention } from './boardCommands'
 import { paneStatusKey, unreadLabel } from './paneState'
-import { paneProfile, useBoardCounts, useProfilePanes } from './profilePanes'
+import { paneProfile, switchToBoardOf, useBoardCounts, useProfilePanes } from './profilePanes'
 
 export interface BoardAttentionSectionProps {
   labelFor: (sessionId: string) => string
@@ -77,7 +76,7 @@ export default function BoardAttentionSection({ labelFor, goBoard, onNavigate }:
     onNavigate()
     const reveal = () => revealBoardAttention({ sessionId: row.sessionId, turnId: row.turnId, waiting: row.waiting !== null }, { goBoard })
     if (row.profileId === null) reveal()
-    else void switchToProfileOf(row.profileId, false).then(reveal).catch((error) => toast.error(commandMessage(error)))
+    else void switchToBoardOf(row.profileId).then(reveal).catch((error) => toast.error(commandMessage(error)))
   }
 
   // Como cualquier otro módulo de la campana: sin pendientes, no ocupa sitio.

@@ -277,6 +277,54 @@ describe('fallback model (#80)', () => {
     view({ ...base, items: [{ id: 'system:f', type: 'system', activitySeq: 1, occurredAt: 1_100, kind: 'model_fallback', label: 'backup-model', status: 'QUOTA_EXHAUSTED' }] }, 1_200)
     expect(screen.getByTestId('model-fallback').textContent).toBe('Seguí con backup-model porque se acabaron los límites del modelo principal.')
   })
+
+  const ev = (name: string, payload: Record<string, unknown>) => engineEventAction({ type: 'event', event: name, payload: { session_id: 's', turn_id: 't', model_call_id: 'm1', ...payload } }, 1_000)!
+  const half = () => [
+    ev('turn.started', { message: 'hola' }),
+    ev('model.started', { activity_seq: 1 }),
+    ev('model.content.delta', { delta: 'a medias ', activity_seq: 1 }),
+  ].reduce((state, action) => turnTimelineReducer(state, action), createInitialTimelineState())
+  const written = (state: ReturnType<typeof half>) => state.timelines.t.items.filter((item) => item.type === 'model').map((item) => item.content)
+
+  // Nunca salía: el evento se tomaba por uno más de la llamada, y lo que había
+  // escrito el primer modelo quedaba pegado a la respuesta del segundo.
+  it('says it when the event comes, and the answer starts again', () => {
+    let state = turnTimelineReducer(half(), ev('model.fallback', { from_model: 'a', to_model: 'backup-model', reason: 'SERVER_ERROR', activity_seq: 1 }))
+    expect(written(state)).toEqual([''])
+    state = turnTimelineReducer(state, ev('model.content.delta', { delta: 'entera', activity_seq: 1 }))
+    expect(written(state)).toEqual(['entera'])
+    view(state.timelines.t, 1_200)
+    expect(screen.getByTestId('model-fallback').textContent).toBe('Seguí con backup-model porque el proveedor del modelo principal falló.')
+  })
+
+  it('says why the fallback was not used, and keeps what was written', () => {
+    const skipped = { from_model: 'a', to_model: 'a', reason: 'SERVER_ERROR', skipped: true, skipped_model: 'backup-model', activity_seq: 1 }
+    const state = turnTimelineReducer(half(), ev('model.fallback', { ...skipped, skip_reason: 'window' }))
+    expect(written(state)).toEqual(['a medias '])
+    const { unmount } = view(state.timelines.t, 1_200)
+    expect(screen.queryByTestId('model-fallback')).toBeNull()
+    expect(screen.getByTestId('fallback-skipped').textContent).toBe('No usé backup-model como respaldo porque esta conversación no le cabe.')
+    unmount()
+    const failed = turnTimelineReducer(half(), ev('model.fallback', { ...skipped, skip_reason: 'failed', skip_message: 'summary refused' }))
+    view(failed.timelines.t, 1_200)
+    expect(screen.getByTestId('fallback-skipped').textContent).toBe('No usé backup-model como respaldo porque no se pudo preparar la conversación para él.summary refused')
+  })
+
+  it('a turn rebuilt after reconnecting says it too', () => {
+    const call = { event: 'model.content.completed', model_call_id: 'm1', from_model: 'a', to_model: 'backup-model', reason: 'TIMEOUT', content: 'entera', output_kind: 'progress', activity_seq: 1 }
+    const state = turnTimelineReducer(createInitialTimelineState(), { type: 'snapshot/restored', snapshot: { active_turns: [{ turn_id: 't', session_id: 's', status: 'running', activities: [call] }] }, now: 1_000 })
+    expect(written(state)).toEqual(['entera'])
+    expect(state.timelines.t.items.find((item) => item.type === 'system')).toMatchObject({ kind: 'model_fallback', label: 'backup-model', status: 'TIMEOUT' })
+  })
+
+  it('told again after reconnecting, it leaves what the second model wrote', () => {
+    const fallback = { from_model: 'a', to_model: 'backup-model', reason: 'TIMEOUT', activity_seq: 1 }
+    const state = [ev('model.fallback', fallback), ev('model.content.delta', { delta: 'entera', activity_seq: 1 })].reduce((all, action) => turnTimelineReducer(all, action), half())
+    const call = { ...fallback, event: 'model.tool_input', model_call_id: 'm1', tool: 'fs.write', chars: 900, content: 'entera' }
+    const back = turnTimelineReducer(state, { type: 'snapshot/restored', snapshot: { active_turns: [{ turn_id: 't', session_id: 's', status: 'running', activities: [call] }] }, now: 1_000 })
+    expect(written(back)).toEqual(['entera'])
+    expect(back.timelines.t.items.filter((item) => item.type === 'system')).toHaveLength(1)
+  })
 })
 
 describe('learned protocol (#94)', () => {

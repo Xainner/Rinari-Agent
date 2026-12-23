@@ -206,9 +206,10 @@ export interface VerificationTimelineItem extends TimelineItemBase {
 
 export interface SystemTimelineItem extends TimelineItemBase {
   type: 'system'
-  kind: 'turn_preparing' | 'governor' | 'terminal' | 'reasoning_dropped' | 'model_fallback' | 'protocol_learned' | 'speech_setup'
+  kind: 'turn_preparing' | 'governor' | 'terminal' | 'reasoning_dropped' | 'model_fallback' | 'fallback_skipped' | 'protocol_learned' | 'speech_setup'
   status?: string
   label?: string
+  detail?: string
 }
 
 export interface QuestionTimelineItem extends TimelineItemBase {

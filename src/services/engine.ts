@@ -1,5 +1,5 @@
 import { readingCoverage } from '../components/AttachmentReading'
-import type { ScheduledDelivery, ScheduledFile, ScheduledTime, ScheduleStats, ScheduleTimeZone } from '../types/protocol.generated'
+import type { ModelTest, ScheduledDelivery, ScheduledFile, ScheduledTime, ScheduleStats, ScheduleTimeZone } from '../types/protocol.generated'
 import type {
   ProviderPreset as ProtocolProviderPreset,
   ProviderUsageSnapshot,
@@ -2935,7 +2935,7 @@ export const engineApi = {
   modelRefresh: (provider?: string, addNew = false, engine?: string) =>
     platform().command<ModelRefreshResult>("model_refresh", { provider: provider ?? null, add_new: addNew }, engine ? { engine } : undefined),
   modelTest: (reference: string, provider?: string) =>
-    platform().command<{ ok: boolean; detail: string; model: ModelSummary }>("model_test", {
+    platform().command<{ ok: boolean; detail: string; model: ModelSummary; test?: ModelTest | null }>("model_test", {
       reference,
       provider: provider ?? null,
     }),

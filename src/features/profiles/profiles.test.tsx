@@ -279,7 +279,7 @@ describe('pending in other profiles (#34)', () => {
     }
     render(<I18nProvider lang="es"><Probe /></I18nProvider>)
     await act(async () => { moves.moveSession({ id: 'far', project_id: null, engine: 'srv' } as never, 'trabajo') })
-    const action = (success.mock.calls.at(-1)![1] as { action: { onClick: () => void } }).action
+    const action = (success.mock.calls.at(-1)![1] as unknown as { action: { onClick: () => void } }).action
     await act(async () => { action.onClick() })
     expect(activate).toHaveBeenCalledWith('trabajo', 'srv')
   })

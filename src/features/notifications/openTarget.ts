@@ -3,7 +3,7 @@ import { translate, type I18nKey } from '../../i18n'
 import { contextEngine, engineOfSession, rememberSessionEngine } from '../../platform/environments'
 import { commandMessage, engineApi, isCommandError, type SessionSummary } from '../../services/engine'
 import { useAgencyStore } from '../../stores/agency'
-import { environmentOf } from '../../stores/environments'
+import { environmentOf, useEnvironments } from '../../stores/environments'
 import type { NotificationTarget } from '../../stores/notificationCenter'
 import { useUIStore } from '../../stores/ui'
 import { enterAgencySession } from '../agency/openAgencySession'
@@ -95,7 +95,11 @@ export function openTarget(target: NotificationTarget, { active, listed, select,
       const agency = useAgencyStore.getState()
       if (agency.space !== 'agency') agency.rememberRinari(active)
       // An office names no conversation: what it asks goes to the environment in use.
-      if (engine && engine !== contextEngine()) use(engine)
+      if (engine && engine !== contextEngine()) {
+        const was = useEnvironments.getState().draftEngine
+        use(engine)
+        useAgencyStore.getState().borrowEnvironment(was, engine)
+      }
       agency.openOffice(teamId)
       ui.goChat()
     })

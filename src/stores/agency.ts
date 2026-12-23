@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { useEnvironments } from './environments'
 
 /**
  * Rinari Agency: en qué espacio está la app y qué página de la Agency se ve.
@@ -36,6 +37,12 @@ interface AgencyState {
    */
   enter: () => void
   leave: () => void
+  /**
+   * An office of another environment took the composer's: `was` is what it had,
+   * given back on leaving, and `now` what it was given.
+   */
+  borrowed: { was: string | null; now: string } | null
+  borrowEnvironment: (was: string | null, now: string) => void
   /** La conversación de Rinari a la que volver al salir de la Agency. */
   returnTo: string | null
   rememberRinari: (sessionId: string | null) => void
@@ -84,7 +91,17 @@ export const useAgencyStore = create<AgencyState>((set) => ({
     space: 'agency',
     page: state.page.kind === 'agent' || state.page.kind === 'post' ? { kind: 'home' } : state.page,
   })),
-  leave: () => set({ space: 'rinari' }),
+  leave: () => set(({ borrowed }) => {
+    // A choice made since is the owner's, and stays.
+    const environments = useEnvironments.getState()
+    if (borrowed && environments.draftEngine === borrowed.now) environments.setDraftEngine(borrowed.was)
+    return { space: 'rinari' as const, borrowed: null }
+  }),
+  borrowed: null,
+  borrowEnvironment: (was, now) => set(({ borrowed }) => (
+    // A second office: what the owner had is still what the first one found.
+    { borrowed: { was: borrowed && borrowed.now === was ? borrowed.was : was, now } }
+  )),
   returnTo: null,
   rememberRinari: (sessionId) => set({ returnTo: sessionId }),
   openAgent: (agentId) => set({ space: 'agency', page: { kind: 'agent', agentId } }),

@@ -132,6 +132,27 @@ it('an office opens in the environment of its team, and Rinari knows which conve
   expect(useAgencyStore.getState().page).toMatchObject({ kind: 'office', teamId: 'team_3' })
 })
 
+it('leaving the Agency gives the composer back the environment an office took', async () => {
+  const chosen = () => useEnvironments.getState().draftEngine
+  use.mockImplementation((engine: string) => {
+    setContextEngine(engine)
+    useEnvironments.getState().setDraftEngine(engine)
+  })
+  useEnvironments.getState().setDraftEngine(null)
+  await open({ kind: 'agency-office', teamId: 'team_1', engine: 'srv' })
+  // A second office, of this computer: what was there first is still the one to give back.
+  await open({ kind: 'agency-office', teamId: 'team_2', engine: 'local' })
+  useAgencyStore.getState().leave()
+  expect(chosen()).toBeNull()
+
+  // What the owner chose afterwards is theirs.
+  await open({ kind: 'agency-office', teamId: 'team_1', engine: 'srv' })
+  useEnvironments.getState().setDraftEngine('local')
+  useAgencyStore.getState().leave()
+  expect(chosen()).toBe('local')
+  use.mockImplementation((engine: string) => setContextEngine(engine))
+})
+
 it('a team that is gone says so, and no empty office opens', async () => {
   platform.invoke.mockRejectedValue({ code: 'NOT_FOUND', message: 'unknown team' })
   await open({ kind: 'agency-office', teamId: 'team_gone', engine: 'srv' })

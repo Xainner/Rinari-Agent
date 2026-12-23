@@ -19,8 +19,13 @@ interface ProfileState {
   local: { activeId: string | null; profiles: ProfileBundle[] } | null
   /** Bumps whenever what each profile holds may have changed (refetch lists). */
   revision: number
-  /** `on` asks one environment; without it, the one in use. */
-  load(on?: string): Promise<void>
+  /**
+   * The active profile that the last reading again answered, when nobody asked
+   * for a switch: it never takes the open conversation off the screen.
+   */
+  reread: string | null
+  /** `on` asks one environment; without it, the one in use. `again`: only reads again what was known. */
+  load(on?: string, again?: boolean): Promise<void>
   /** In the environment in use, or in `on`: where the conversation being opened lives. */
   activate(id: string, on?: string): Promise<boolean>
   touch(): void
@@ -38,7 +43,8 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
   loaded: false,
   revision: 0,
   local: null,
-  load: async (on) => {
+  reread: null,
+  load: async (on, again) => {
     const engine = on ?? contextEngine()
     const answerHere = (result: { profiles: ProfileBundle[]; active_id?: string }) =>
       set({ local: { profiles: result.profiles, activeId: result.active_id ?? null } })
@@ -47,7 +53,15 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
     try {
       const result = await (on ? engineApi.bundleList(on) : engineApi.bundleList())
       if (engine === LOCAL_ENGINE) answerHere(result)
-      set({ profiles: result.profiles, activeId: result.active_id ?? null, engine, loaded: true })
+      const activeId = result.active_id ?? null
+      // Reading again what a switch just set keeps it a switch.
+      set((state) => ({
+        profiles: result.profiles,
+        activeId,
+        engine,
+        loaded: true,
+        reread: again && state.loaded && state.activeId !== activeId ? activeId : state.activeId === activeId ? state.reread : null,
+      }))
     } catch {
       // No answer is not «no profiles»: what was known stays. A server that did
       // not answer must not pass for this computer either.
@@ -62,6 +76,7 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
     const result = await (on ? engineApi.bundleActivate(id, on) : engineApi.bundleActivate(id))
     set((state) => ({
       activeId: result.active_id,
+      reread: null,
       engine,
       profiles: state.profiles.map((profile) => ({ ...profile, active: profile.id === result.active_id })),
       local: engine === LOCAL_ENGINE && state.local ? { ...state.local, activeId: result.active_id } : state.local,

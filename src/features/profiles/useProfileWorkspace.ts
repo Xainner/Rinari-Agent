@@ -58,14 +58,14 @@ export function useProfileWorkspace({ ready, activeRecord, refreshSessions, refr
   const revision = useProfileStore((state) => state.revision)
 
   useEffect(() => {
-    if (ready) void load()
+    if (ready) void load(undefined, true)
   }, [ready, load])
 
   // Al volver a la ventana se relee (la CLI pudo cambiar de perfil), pero
   // nunca antes de que el motor esté listo: era un ENGINE_DOWN por arranque (#91).
   useEffect(() => {
     if (!ready) return
-    const onFocus = () => void load()
+    const onFocus = () => void load(undefined, true)
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
   }, [load, ready])
@@ -83,7 +83,11 @@ export function useProfileWorkspace({ ready, activeRecord, refreshSessions, refr
   }, [revision])
 
   const leftFor = useRef<string | null>(null)
+  const seen = useRef<{ id: string; profile: string | null | undefined } | null>(null)
   useEffect(() => {
+    // Moved to another profile while it was open: that one does leave.
+    const moved = seen.current !== null && seen.current.id === activeRecord?.id && seen.current.profile !== activeRecord?.rinari_profile_id
+    seen.current = activeRecord ? { id: activeRecord.id, profile: activeRecord.rinari_profile_id } : null
     if (!activeId || !activeRecord) return
     // La Presencia es una sola en todos los perfiles (8-dic): abrirla desde otro
     // perfil no la cambia por un borrador nuevo.
@@ -93,6 +97,9 @@ export function useProfileWorkspace({ ready, activeRecord, refreshSessions, refr
       arriving = false
       return
     }
+    // A list read again (the window back, a reconnection) never replaces the
+    // open conversation: each environment has its own active profile.
+    if (!moved && useProfileStore.getState().reread === activeId) return
     const key = `${activeRecord.id}:${activeId}`
     if (leftFor.current === key) return
     leftFor.current = key

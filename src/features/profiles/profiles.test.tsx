@@ -266,6 +266,22 @@ describe('pending in other profiles (#34)', () => {
     expect(openDraft).not.toHaveBeenCalled()
   })
 
+  it('the window coming back never replaces the open conversation with a draft; a move does', async () => {
+    useProfileStore.setState({ activeId: 'default', loaded: true })
+    vi.mocked(engineApi.bundleList).mockResolvedValue({ profiles, active_id: 'trabajo' })
+    const openDraft = vi.fn()
+    function Probe({ record }: { record: { id: string; rinari_profile_id: string } }) {
+      useProfileWorkspace({ ready: true, activeRecord: record, refreshSessions: vi.fn(), refreshProjects: vi.fn(), openDraft })
+      return null
+    }
+    const view = render(<Probe record={{ id: 'chat', rinari_profile_id: 'default' }} />)
+    await act(async () => { window.dispatchEvent(new Event('focus')) })
+    expect(useProfileStore.getState().activeId).toBe('trabajo')
+    expect(openDraft).not.toHaveBeenCalled()
+    view.rerender(<Probe record={{ id: 'chat', rinari_profile_id: 'other' }} />)
+    expect(openDraft).toHaveBeenCalledTimes(1)
+  })
+
   it('the Presence opens from any profile instead of a new draft (8-dic)', () => {
     act(() => useProfileStore.setState({ activeId: 'default' }))
     const openDraft = vi.fn()

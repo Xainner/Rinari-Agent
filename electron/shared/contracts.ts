@@ -441,6 +441,8 @@ export interface NotificationTarget {
   proposalId?: string
   /** The scheduled task (`schedules`). */
   taskId?: string
+  /** The run a conversation's notice tells of: opening it shows its result. */
+  runId?: string
   /** The connector (`connector`): its name in its environment. */
   name?: string
   /** The environment it lives in. */

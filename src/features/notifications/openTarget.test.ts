@@ -9,7 +9,7 @@ vi.mock('sonner', () => ({ toast: { info: vi.fn(), error: vi.fn() } }))
 
 import { toast } from 'sonner'
 import { engineOfSession, resetEnvironmentsForTests, setContextEngine } from '../../platform/environments'
-import type { SessionSummary } from '../../services/engine'
+import { engineApi, type SessionSummary } from '../../services/engine'
 import { useAgencyStore } from '../../stores/agency'
 import { useEnvironments, type EnvironmentView } from '../../stores/environments'
 import { useUIStore } from '../../stores/ui'
@@ -209,4 +209,12 @@ it('a team of a server that is no longer paired says so, and opens no other offi
   expect(useAgencyStore.getState().space).toBe('rinari')
   expect(at().view).toBe('chat')
   expect(use).not.toHaveBeenCalled()
+})
+
+it('opening a run from its system notice counts as seen; a conversation alone says nothing', async () => {
+  const seen = vi.spyOn(engineApi, 'scheduleSeen').mockResolvedValue(undefined as never)
+  await open({ kind: 'session', sessionId: 'ses_here' })
+  expect(seen).not.toHaveBeenCalled()
+  await open({ kind: 'session', sessionId: 'ses_here', engine: 'local', runId: 'r1' })
+  expect(seen).toHaveBeenCalledWith('r1', 'local')
 })

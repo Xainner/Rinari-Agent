@@ -13,7 +13,7 @@ export type NotificationModule = 'schedules' | 'agency' | 'skills' | 'system'
 /** `engine`: el entorno donde vive lo que nombra. Sin él (un aviso de antes), el que esté en uso. */
 export type NotificationTarget =
   /** `requestId`: el permiso o la pregunta de que habla. */
-  | { kind: 'session'; sessionId: string; turnId?: string; requestId?: string; engine?: string }
+  | { kind: 'session'; sessionId: string; turnId?: string; requestId?: string; runId?: string; engine?: string }
   /** Tareas programadas, con esa tarea elegida si la nombra. */
   | { kind: 'schedules'; taskId?: string; engine?: string }
   /** Rinari Agency: la vista «Reglas» del chat de un agente. */

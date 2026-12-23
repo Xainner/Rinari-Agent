@@ -95,6 +95,8 @@ export function openTarget(target: NotificationTarget, { active, listed, select,
         ui.goChat()
       } else choose(sessionId)
       if (turnId || requestId) requestTurnReveal({ sessionId, turnId, requestId })
+      // The run's result is now on screen: seen, like opening its row in the bell.
+      if (target.runId) void engineApi.scheduleSeen(target.runId, engine ?? homeOfSession(sessionId)).catch(() => undefined)
     }).catch((error) => toast.error(commandMessage(error)))
   }
   else if (target.kind === 'agency-rules') {

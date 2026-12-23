@@ -21,7 +21,7 @@ export interface ScheduleOwnerHint {
  */
 export async function scheduleProfileOf(hint: ScheduleOwnerHint): Promise<string | null> {
   if (hint.sessionId) {
-    const entry = await lookupSession(hint.sessionId)
+    const entry = await lookupSession(hint.sessionId, hint.engine)
     if (entry?.exists && entry.profileId) return entry.profileId
   }
   let task = hint.task ?? null

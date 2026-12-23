@@ -2376,8 +2376,8 @@ export const engineApi = {
   scheduleDelete: (taskId: string, engine?: string) =>
     platform().command<{ deleted: boolean }>('schedule_delete', { task_id: taskId }, engine ? { engine } : undefined),
   /** «Probar» una regla propuesta: responde con un job; el resultado llega como `schedule.rehearsed`. */
-  scheduleRehearse: (task: ScheduledTaskInput) =>
-    platform().command<{ status: 'started'; job_id: string }>('schedule_rehearse', { task: task as unknown as Record<string, unknown> }),
+  scheduleRehearse: (task: ScheduledTaskInput, engine?: string) =>
+    platform().command<{ status: 'started'; job_id: string }>('schedule_rehearse', { task: task as unknown as Record<string, unknown> }, engine ? { engine } : undefined),
   /** Las últimas ejecuciones de una tarea (o regla), la más reciente primero. */
   scheduleRuns: (taskId: string, limit = 10, engine?: string, cursor?: string) =>
     platform().command<{ runs: ScheduledRun[]; next_cursor?: string | null }>('schedule_runs', { task_id: taskId, limit, ...(cursor ? { cursor } : {}) }, engine ? { engine } : undefined),

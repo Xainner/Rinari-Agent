@@ -28,17 +28,21 @@ export function entryOf(row: SessionSummary): DirectoryEntry {
   }
 }
 
+/** Ids repeat between environments: what is remembered is of one of them. */
+const keyOf = (sessionId: string, engine: string | undefined) => `${engine ?? ''}\n${sessionId}`
+
 /** `null` si no se pudo saber (Engine caído, error que no es «no existe»): no se borra nada. */
-export function lookupSession(sessionId: string): Promise<DirectoryEntry | null> {
-  const known = cache.get(sessionId)
+export function lookupSession(sessionId: string, engine?: string): Promise<DirectoryEntry | null> {
+  const key = keyOf(sessionId, engine)
+  const known = cache.get(key)
   if (known) return Promise.resolve(known)
-  const pending = inFlight.get(sessionId)
+  const pending = inFlight.get(key)
   if (pending) return pending
-  const job: Promise<DirectoryEntry | null> = engineApi.sessionGet(sessionId)
+  const job: Promise<DirectoryEntry | null> = (engine ? engineApi.sessionGet(sessionId, engine) : engineApi.sessionGet(sessionId))
     .then((result) => {
       const entry = entryOf(result.session)
       // Dropped while it was being asked: what came may be from before.
-      if (inFlight.get(sessionId) === job) cache.set(sessionId, entry)
+      if (inFlight.get(key) === job) cache.set(key, entry)
       return entry
     })
     .catch((error: unknown) => {
@@ -47,8 +51,8 @@ export function lookupSession(sessionId: string): Promise<DirectoryEntry | null>
       }
       return null
     })
-    .finally(() => { if (inFlight.get(sessionId) === job) inFlight.delete(sessionId) })
-  inFlight.set(sessionId, job)
+    .finally(() => { if (inFlight.get(key) === job) inFlight.delete(key) })
+  inFlight.set(key, job)
   return job
 }
 
@@ -64,8 +68,11 @@ export function onDirectoryEvent(name: string, payload: unknown): void {
   const value = (payload ?? {}) as { session_id?: unknown; session?: { id?: unknown } }
   for (const id of [value.session_id, value.session?.id]) {
     if (typeof id !== 'string') continue
-    cache.delete(id)
-    inFlight.delete(id)
+    for (const key of [...cache.keys(), ...inFlight.keys()]) {
+      if (!key.endsWith(`\n${id}`)) continue
+      cache.delete(key)
+      inFlight.delete(key)
+    }
   }
 }
 

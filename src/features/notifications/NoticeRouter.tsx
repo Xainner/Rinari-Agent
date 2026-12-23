@@ -32,12 +32,12 @@ export default function NoticeRouter({ ready, onOpen, onOpenReplies }: {
     const stops: Array<() => void> = []
     const keep = (stop: () => void) => { if (disposed) stop(); else stops.push(stop) }
     const openBell = () => useUIStore.getState().openBell()
-    void onNoticePlace(({ kind, sessionId, taskId, name, engine }) => {
+    void onNoticePlace(({ kind, sessionId, taskId, runId, name, engine }) => {
       const { onOpen: open, onOpenReplies: openReplies } = latest.current
       if (kind === 'replies') openReplies()
       else if (kind === 'schedules') open({ kind, taskId, engine })
       else if (kind === 'connector' && name) open({ kind, name, engine })
-      else if (kind !== 'bell' && sessionId) open({ kind: 'session', sessionId, engine })
+      else if (kind !== 'bell' && sessionId) open({ kind: 'session', sessionId, engine, ...(runId ? { runId } : {}) })
       else openBell()
     }).then(keep).catch(() => undefined)
     void onNotificationReplied(({ target, text }) => {

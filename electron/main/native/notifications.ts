@@ -54,8 +54,8 @@ export interface SystemNotification {
 
 /** Clave de dedupe: mismo título, cuerpo y destino. */
 function keyOf(notification: SystemNotification): string {
-  const { kind = '', sessionId = '', turnId = '', requestId = '', proposalId = '', taskId = '', name = '', engine = '' } = notification.target ?? {}
-  return JSON.stringify([notification.title, notification.body, kind, sessionId, turnId, requestId, proposalId, taskId, name, engine])
+  const { kind = '', sessionId = '', turnId = '', requestId = '', proposalId = '', taskId = '', runId = '', name = '', engine = '' } = notification.target ?? {}
+  return JSON.stringify([notification.title, notification.body, kind, sessionId, turnId, requestId, proposalId, taskId, runId, name, engine])
 }
 
 export interface NotificationsDeps {

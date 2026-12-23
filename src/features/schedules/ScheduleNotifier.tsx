@@ -144,7 +144,7 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
       const inBell = new Set(useNotificationCenter.getState().items.filter((item) => !item.needsYou).map((item) => item.id))
       const notices = runs.filter(({ run, engine }) => !inBell.has(runEntryId(engine, run.id))).map(({ run, task, engine }) => {
         const taskTarget = { kind: 'schedules' as const, taskId: task.id, engine }
-        const target = run.session_id && run.status !== 'skipped' ? { kind: 'session' as const, sessionId: run.session_id, engine } : taskTarget
+        const target = run.session_id && run.status !== 'skipped' ? { kind: 'session' as const, sessionId: run.session_id, engine, runId: run.id } : taskTarget
         const missed = run.status === 'skipped'
         // A reminder told late is still a reminder, not a failure.
         const reminder = !missed && task.kind === 'reminder' && !run.problem
@@ -381,7 +381,8 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
           if (!problem) toast.success(title, { id: runToast, description: detail, action: openAction, cancel: notifyLevel === 'all' ? silence : undefined })
           else toast.error(title, { id: runToast, description: detail, action: openAction })
         }
-        if (windowAway()) notify(title, detail, { discreet: title, target: runTarget })
+        const runId = typeof payload.run_id === 'string' ? payload.run_id : undefined
+        if (windowAway()) notify(title, detail, { discreet: title, target: runTarget.kind === 'session' && runId ? { ...runTarget, runId } : runTarget })
       } else if (!problem) {
         // Callada y bien: solo su historial, sin entrada en la campana.
         return settle(runEntry)

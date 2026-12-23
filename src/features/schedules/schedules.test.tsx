@@ -385,7 +385,7 @@ it('what a notice of a task names opens in its environment: its conversation or,
   finished({ task_id: 'sch_b', run_id: 'run_b' })
   const chat = { kind: 'session', sessionId: 'ses_a', engine: 'srv' }
   const itsTask = { kind: 'schedules', taskId: 'sch_b', engine: 'srv' }
-  expect(sent.notifications.map((notice) => notice.target)).toEqual([chat, itsTask])
+  expect(sent.notifications.map((notice) => notice.target)).toEqual([{ ...chat, runId: 'run_a' }, itsTask])
   await waitFor(() => expect(useNotificationCenter.getState().items.map((item) => item.target)).toEqual([itsTask, chat]))
   act(() => toasts.calls[0].options?.action?.onClick())
   expect(onOpenSession).toHaveBeenCalledWith('ses_a', 'srv')

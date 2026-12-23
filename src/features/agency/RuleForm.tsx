@@ -120,6 +120,8 @@ export function deliverTarget(key: string): ScheduleDeliverTo | null {
 }
 
 interface RuleFormProps {
+  /** Where the rule lives: the environment of the chat it is made from. */
+  engine?: string
   agentId: string
   open: boolean
   /** Con una regla, se edita esa (`schedule.update`); sin ella, «Nueva regla». */
@@ -137,7 +139,7 @@ interface RuleFormProps {
  * según su autonomía: no hay una capa de aprobación encima. La valida el
  * Engine; aquí se avisan antes los límites que comprobaría.
  */
-export default function RuleForm({ agentId, open, rule = null, onClose, onSaved, deliverEnabled = false }: RuleFormProps) {
+export default function RuleForm({ agentId, open, rule = null, onClose, onSaved, deliverEnabled = false, engine }: RuleFormProps) {
   const { t } = useI18n()
   const { agents, teams } = useAgencyData()
   const [name, setName] = useState('')
@@ -269,7 +271,8 @@ export default function RuleForm({ agentId, open, rule = null, onClose, onSaved,
     savingRef.current = true
     setSaving(true)
     try {
-      const result = rule ? await engineApi.scheduleUpdate(rule.id, input) : await engineApi.scheduleCreate(input)
+      const where: [engine: string] | [] = engine ? [engine] : []
+      const result = rule ? await engineApi.scheduleUpdate(rule.id, input, ...where) : await engineApi.scheduleCreate(input, ...where)
       // Saved: it stays busy until the dialog closes, so a second click saves nothing.
       onSaved(result.task, !rule)
       onClose()

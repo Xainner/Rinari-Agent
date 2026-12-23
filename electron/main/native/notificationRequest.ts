@@ -72,6 +72,7 @@ export function assertNotification(value: unknown): SystemNotificationRequest {
       requestId: reference('requestId'),
       proposalId: reference('proposalId'),
       taskId: reference('taskId'),
+      runId: reference('runId'),
       name: reference('name', 256),
       engine: reference('engine'),
     },

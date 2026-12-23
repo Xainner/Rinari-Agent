@@ -1,6 +1,8 @@
 import { ArrowUpRight, ShieldAlert } from 'lucide-react'
 import { useI18n } from '../../i18n'
 import { useAgencyStore } from '../../stores/agency'
+import { ApprovalActions, approvalCard } from '../activity/ApprovalActions'
+import { approvalCovers } from '../activity/approvalCopy'
 import { useOptionalEngineCommands, useOptionalEngineData } from '../engine/EngineContext'
 import AgentAvatar from './AgentAvatar'
 import type { AgencyAgent, AgencyTeam } from './types'
@@ -26,6 +28,8 @@ export function OfficeApprovals({ team, members }: { team: AgencyTeam; members: 
           useAgencyStore.getState().openPost(team.id, agentId)
           void commands.selectSession(approval.session_id ?? '')
         }
+        const card = approvalCard(approval)
+        const covers = approvalCovers(card, t)
         return (
           <div key={approval.approval_id} className="agency-office-approval" data-testid="agency-office-approval">
             <AgentAvatar agent={agent} size={26} />
@@ -34,10 +38,10 @@ export function OfficeApprovals({ team, members }: { team: AgencyTeam; members: 
               <p className="agency-office-approval-what" title={approval.description || approval.target || approval.capability}>
                 {approval.description || approval.target || approval.capability}
               </p>
+              {covers && <p className="text-[11px] text-[var(--text-subtle)]">{covers}</p>}
             </div>
             <div className="agency-office-approval-actions">
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => void commands.resolveApproval(approval.approval_id, 'allow_once')}>{t('approval.choice.once')}</button>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => void commands.resolveApproval(approval.approval_id, 'deny')}>{t('approval.choice.deny')}</button>
+              <ApprovalActions item={card} disabled={false} onResolve={(id, decision) => void commands.resolveApproval(id, decision)} buttonClass={(decision) => decision === 'allow_once' ? 'btn btn-primary btn-sm' : 'btn btn-ghost btn-sm'} />
               <button type="button" className="btn btn-quiet btn-sm" onClick={openPost}>{t('agency.office.openPost')} <ArrowUpRight size={12} aria-hidden="true" /></button>
             </div>
           </div>

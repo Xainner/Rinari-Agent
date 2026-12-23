@@ -365,6 +365,12 @@ function ActivityRow({ item, onResolveApproval }: { item: Exclude<TimelineItem, 
           <pre className="mt-1.5 max-h-44 overflow-auto whitespace-pre-wrap rounded-lg bg-[var(--bg-inset)] p-2 font-mono text-[11px] text-[var(--text-subtle)]">{item.error || item.result || item.arguments}</pre>
         )}
       </InspectionDetails>
+      {item.tool === 'file.present' && notShown(item.presentation?.data).map((file, index) => (
+        <p key={index} className="act-notice mt-1.5" data-tone="warning" data-testid="present-failed">
+          <span className="act-notice-icon" aria-hidden="true"><TriangleAlert size={12} /></span>
+          <span className="min-w-0 break-words">{t('present.notShown', { name: file.name, reason: toolCause(file.code, t) ?? file.reason })}</span>
+        </p>
+      ))}
       {humanCheck && <HumanCheckNotice check={humanCheck} />}
       </>
     )
@@ -489,6 +495,20 @@ function CompactionRow({ item, active, label }: { item: ContextTimelineItem; act
     <ActivityNotice testId="summary-model-missing" tone="warning" icon={<Shrink size={12} />}>{t('context.row.summaryModelMissing')}</ActivityNotice>
   )}
   </>
+}
+
+/** The files `file.present` could not show (`failed[]`): the rest of the delivery went out. */
+function notShown(data: unknown): Array<{ name: string; code: string; reason: string }> {
+  const failed = (data as { failed?: unknown } | undefined)?.failed
+  if (!Array.isArray(failed)) return []
+  return failed.map((entry: { item?: unknown; path?: unknown; url?: unknown; code?: unknown; reason?: unknown } | null) => {
+    const given = typeof entry?.path === 'string' ? entry.path : typeof entry?.url === 'string' ? entry.url : ''
+    return {
+      name: given.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || `#${Number(entry?.item ?? 0) + 1}`,
+      code: typeof entry?.code === 'string' ? entry.code : '',
+      reason: typeof entry?.reason === 'string' ? entry.reason : '',
+    }
+  })
 }
 
 /**

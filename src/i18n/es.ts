@@ -4058,6 +4058,7 @@ export const es = {
   'present.title': "{n} {n|entrega|entregas}",
   'present.entries': "{n} {n|elemento|elementos}",
   'present.kicker': 'Entregado',
+  'present.notShown': 'No pudo mostrar {name}: {reason}',
   'present.open': 'Abrir {name}',
   'present.pageOne': '1 página',
   'present.pages': '{n} páginas',

@@ -4041,6 +4041,7 @@ export const en: Record<I18nKey, string> = {
   'present.title': "{n} {n|deliverable|deliverables}",
   'present.entries': "{n} {n|item|items}",
   'present.kicker': 'Delivered',
+  'present.notShown': 'Could not show {name}: {reason}',
   'present.open': 'Open {name}',
   'present.pageOne': '1 page',
   'present.pages': '{n} pages',

@@ -346,7 +346,7 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
             // Good news is nothing new to look at. A problem is unseen again for
             // its Engine, and its row has to be able to say it was.
             read: problem ? false : entry.read,
-            ...(problem && typeof payload.task_id === 'string' ? { scheduleRun: { engine, taskId: payload.task_id, runId: String(payload.run_id) } } : {}),
+            ...(payload.problem === true && typeof payload.task_id === 'string' ? { scheduleRun: { engine, taskId: payload.task_id, runId: String(payload.run_id) } } : {}),
           })
         })
         return

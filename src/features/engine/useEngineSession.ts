@@ -381,6 +381,8 @@ export function useEngineSession() {
             provider: model.provider,
             provider_model_id: model.provider_model_id,
             alias: model.provider_model_id,
+            // Without them it counts as written by hand.
+            ...(model.capabilities ? { capabilities: model.capabilities } : {}),
           }, engineOfSession(sessionId) ?? undefined)
           selected = added.model
         }

@@ -221,11 +221,12 @@ describe('useEngineSession per-session primitives', () => {
       await vi.waitFor(() => expect(where('attachment_prepare_get')).toContain('srv_1'))
       await hook.result.current.cancelAttachmentPreparationFor('ses_far', files)
       expect(await preparing).toBeInstanceOf(Error)
-      await hook.result.current.useModelFor('ses_far', { ...models[1], saved: false })
+      await hook.result.current.useModelFor('ses_far', { ...models[1], saved: false, capabilities: { source: 'catalog', vision: true } })
     })
     expect(new Set(where('attachment_prepare_get'))).toEqual(new Set(['srv_1']))
     expect(where('attachment_prepare_cancel')).toEqual(['srv_1'])
     expect(where('model_add')).toEqual(['srv_1'])
+    expect(command.mock.calls.find(([name]) => name === 'model_add')?.[1]).toMatchObject({ capabilities: { source: 'catalog', vision: true } })
     command.mockRestore()
   })
 

@@ -131,6 +131,7 @@ const FALLBACK_REASONS: Record<string, I18nKey> = {
   QUOTA_EXHAUSTED: 'activity.fallback.limits',
   MODEL_UNAVAILABLE: 'activity.fallback.model',
   MODEL_NOT_FOUND: 'activity.fallback.model',
+  MODEL_NOT_LISTED: 'activity.fallback.model',
   AUTH: 'activity.fallback.auth',
   NETWORK: 'activity.fallback.network',
   empty_response: 'activity.fallback.empty',

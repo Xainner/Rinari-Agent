@@ -8,7 +8,7 @@ import type { TurnTimeline } from './types'
  * `limit_kind`, `http_status`), nunca del texto del mensaje. Sin una causa
  * acreditada devuelve `null` y la vista muestra solo el mensaje recibido.
  */
-export type FailureKind = 'quota' | 'rate' | 'limit' | 'auth' | 'key' | 'access' | 'model' | 'context' | 'request' | 'upstream' | 'stream' | 'engine' | 'disabled'
+export type FailureKind = 'quota' | 'rate' | 'limit' | 'auth' | 'key' | 'access' | 'model' | 'context' | 'request' | 'upstream' | 'stream' | 'engine' | 'disabled' | 'unlisted'
 
 export interface TurnFailure {
   kind: FailureKind
@@ -35,6 +35,8 @@ export function turnFailure(details: Record<string, unknown> | undefined, errorC
   let kind: FailureKind | null = null
   // The owner turned the provider off (#97): nothing was called.
   if (errorCode === 'PROVIDER_DISABLED') kind = 'disabled'
+  // Chosen before it left its provider's list: nothing was called either.
+  else if (errorCode === 'MODEL_NOT_LISTED') kind = 'unlisted'
   else if (code === 'QUOTA_EXHAUSTED') kind = 'quota'
   else if (code === 'RATE_LIMIT') kind = limit === 'rate' ? 'rate' : limit === 'quota' ? 'quota' : 'limit'
   // Uno que llegó de tu biblioteca sin su clave: no se llamó a nadie (E7c).
@@ -88,6 +90,7 @@ export function failureTab(kind: FailureKind): ProviderTab | null {
   if (kind === 'quota' || kind === 'rate' || kind === 'limit') return 'usage'
   if (kind === 'key') return 'summary'
   if (kind === 'auth' || kind === 'access') return 'connection'
-  if (kind === 'model') return 'models'
+  // «Probar» and the refresh of the list are there.
+  if (kind === 'model' || kind === 'unlisted') return 'models'
   return null
 }

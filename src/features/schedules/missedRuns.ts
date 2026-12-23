@@ -47,6 +47,10 @@ export function collectMissedRuns(tell: (missed: MissedRun[]) => void) {
     }, MISSED_TOGETHER_MS)
   }
   return {
+    /** One told as it happened: reading what is unseen does not tell it again. */
+    mark(engine: string, runId: unknown): void {
+      told.add(`${engine}:${runId}`)
+    },
     /** An event that names it: the time it was for is in its run. */
     async heard(runId: string, task: MissedRun['task'], engine: string, said: Partial<ScheduledRun> = {}): Promise<void> {
       const known = task.id ? await engineApi.scheduleGet(task.id, engine).catch(() => null) : null

@@ -312,7 +312,8 @@ function Schedules({ engine, onOpenSession }: SchedulesProps & { engine: string 
                       {task.enabled && task.next_run_at
                         ? t('schedules.next', { when: foreign && task.next_runs?.[0] ? formatTime(task.next_runs[0], locale, true, task.schedule) : formatWhen(task.next_run_at, locale, task.schedule) })
                         : offText(task, t)}
-                      {task.last_run && <StatusBadge run={task.last_run} />}
+                      {/* One that waits for a permission is what matters, however many were skipped since. */}
+                      {(task.active_run ?? task.last_run) && <StatusBadge run={(task.active_run ?? task.last_run)!} />}
                     </span>
                   </button>
                   <Switch

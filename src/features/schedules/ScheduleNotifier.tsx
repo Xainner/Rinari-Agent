@@ -140,7 +140,8 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
     const tellMissed = (runs: MissedRun[]) => {
       const { t: tr, lang: language, openSchedule: open } = latest.current
       const locale = language === 'es' ? 'es' : 'en'
-      const inBell = new Set(useNotificationCenter.getState().items.map((item) => item.id))
+      // A row that still says «needs you» has not told how it ended.
+      const inBell = new Set(useNotificationCenter.getState().items.filter((item) => !item.needsYou).map((item) => item.id))
       const notices = runs.filter(({ run, engine }) => !inBell.has(runEntryId(engine, run.id))).map(({ run, task, engine }) => {
         const taskTarget = { kind: 'schedules' as const, taskId: task.id, engine }
         const target = run.session_id && run.status !== 'skipped' ? { kind: 'session' as const, sessionId: run.session_id, engine } : taskTarget
@@ -354,6 +355,7 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
         }
         return
       }
+      if (said === true || (payload.kind === 'reminder' && LATE_PREFIX.test(String(payload.summary ?? '')))) missed.mark(engine, payload.run_id)
       if (payload.kind === 'reminder') {
         const summary = String(payload.summary ?? '')
         const late = said !== undefined && LATE_PREFIX.test(summary)

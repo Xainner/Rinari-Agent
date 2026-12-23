@@ -983,6 +983,19 @@ describe('a Rinari that says what is a problem and what was not seen', () => {
     expect(bell().find((item) => item.id === 'run:run_s')!.body).toBe(t('schedules.reason.previous_run_active'))
   })
 
+  it('reads a server again when it comes back', async () => {
+    capable()
+    const failed = run({ id: 'run_far', status: 'failed', unseen: true, problem: true, reason: 'loop', session_id: null })
+    const server = (state: EnvironmentView['state']) => [{ engine: 'srv', name: 'S', machineName: null, kind: 'remote', state, environmentId: null, capabilities: { schedule_history_v1: true } }] as unknown as EnvironmentView[]
+    useEnvironments.setState({ environments: server('starting' as EnvironmentView['state']) })
+    vi.mocked(engineApi.scheduleList).mockImplementation(async (engine) => ({ tasks: engine === 'srv' ? [task({ unseen_problems: 1, last_run: failed })] : [], now: 0 }))
+    vi.mocked(engineApi.scheduleGet).mockResolvedValue({ task: task(), runs: [failed] })
+    wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+    act(() => useEnvironments.setState({ environments: server('ready') }))
+    await waitFor(() => expect(bell().map((item) => item.id)).toEqual(['run:srv:run_far']), { timeout: 2000 })
+    useEnvironments.setState({ environments: [] })
+  })
+
   it('a row leaves the bell once its run was seen anywhere', async () => {
     capable()
     useNotificationCenter.getState().push({ id: 'run:run_a', module: 'schedules', title: 'a', scheduleRun: { engine: 'local', taskId: 'sch_1', runId: 'run_a' } })

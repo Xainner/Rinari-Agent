@@ -16,7 +16,7 @@ import type { AttachmentRef } from '../../types'
 import type { ModelSummary } from '../../services/engine'
 import { cn } from '../../lib/utils'
 import { movePaneDraft } from '../projects/draftProject'
-import { paneEngine, visiblePanes } from './profilePanes'
+import { paneEngine } from './profilePanes'
 import { panesOnFolderOf } from './sharedFolder'
 import { toast } from 'sonner'
 
@@ -98,7 +98,7 @@ export default function DraftPane({
     if (!movePaneDraft(pane.paneId, projectId) || !projectId) return
     const chosen = data.projects.find((item) => item.id === projectId)
     if (!chosen) return
-    const others = visiblePanes().filter((other) => other.paneId !== pane.paneId)
+    const others = useBoardStore.getState().panes.filter((other) => other.paneId !== pane.paneId)
     const shared = panesOnFolderOf(chosen, others, data.sessionsById, t('sidebar.newChat'))
     if (shared.length > 0) {
       toast.warning(t('board.sameProject.title'), { description: t('board.sameProject.body', { project: chosen.name || chosen.root, panes: shared.join(', ') }) })

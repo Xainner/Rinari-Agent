@@ -88,7 +88,7 @@ it('a pane whose model could not be set drops it and shows the model its convers
   await waitFor(() => expect(within(region).getByTitle('Elegir modelo').textContent).toContain('Global'))
 })
 
-it('the warning of a shared folder names the panes on screen, not the ones of another profile', async () => {
+it('the warning of a shared folder names every pane that writes there, also one of another profile, as the dialog does', async () => {
   const engine = engineFixture({
     projects: [projectFixture('proj_a', 'Backend API', { rinari_profile_id: 'work' })],
     sessions: [
@@ -104,7 +104,7 @@ it('the warning of a shared folder names the panes on screen, not the ones of an
   fireEvent.click(within(screen.getByRole('region', { name: 'Nueva conversación' })).getByTestId('composer-project-chip'))
   fireEvent.click((await screen.findAllByTestId('composer-project-option')).find((option) => option.textContent?.includes('Backend API'))!)
   await waitFor(() => expect(toastWarning).toHaveBeenCalledTimes(1))
-  expect(toastWarning.mock.calls[0][1].description).toContain('ya está abierto en: Aqui.')
+  expect(toastWarning.mock.calls[0][1].description).toContain('ya está abierto en: Aqui, Personal.')
   act(() => useProfileStore.setState({ activeId: null }))
 })
 

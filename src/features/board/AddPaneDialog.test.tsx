@@ -152,6 +152,15 @@ it('lists the existing conversations, says which are on the board and creates no
   expect(onAdded.mock.calls).toEqual([['ses_free'], ['ses_a']])
 })
 
+it('offers a conversation that was interrupted or stopped, as the sidebar does', async () => {
+  const onAdded = vi.fn()
+  const engine = engineFixture({ projects, sessions: [sessionFixture('ses_cut', 'A medias', null, { state: 'interrupted' }), sessionFixture('ses_stopped', 'Detenida', null, { state: 'stopped' })] })
+  render(<BoardHarness engine={engine}><AddPaneDialog open onOpenChange={vi.fn()} onAdded={onAdded} onAddDraft={vi.fn()} /></BoardHarness>)
+  await userEvent.click(screen.getByRole('button', { name: /A medias/ }))
+  await userEvent.click(screen.getByRole('button', { name: /Detenida/ }))
+  expect(onAdded.mock.calls).toEqual([['ses_cut'], ['ses_stopped']])
+})
+
 it('a conversation that works in its own copy of the project is not on the same folder', async () => {
   useBoardStore.getState().addPane('ses_copy')
   const onAddDraft = vi.fn()

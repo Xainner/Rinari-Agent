@@ -36,7 +36,10 @@ export function openOnBoard(sessionId: string, options: { atIndex?: number } = {
   const pane = there ?? board.addPane(sessionId, { focus: true, ...options })
   if (!visiblePanes().some((item) => item.paneId === pane.paneId)) {
     void switchToProfileOf(paneProfile(pane))
-      .then(() => useBoardStore.getState().showPane(pane.paneId))
+      .then(() => {
+        useBoardStore.getState().showPane(pane.paneId)
+        if (!there) warnPaneCount()
+      })
       .catch((error) => toast.error(commandMessage(error)))
   } else if (there) board.showPane(pane.paneId)
   else warnPaneCount()

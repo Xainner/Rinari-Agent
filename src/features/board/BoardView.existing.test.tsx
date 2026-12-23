@@ -116,13 +116,24 @@ it('a pane that has to unfold comes into view again once it is open', () => {
 
 it('one of another profile brings its board on screen first', async () => {
   useProfileStore.setState({ activeId: 'work', profiles: [], loaded: true, activate: async (id) => { useProfileStore.setState({ activeId: id }); return true } })
-  mount([sessionFixture('ses_w', 'Informe', null, { rinari_profile_id: 'work' }), sessionFixture('ses_h', 'Recetas', null, { rinari_profile_id: 'home' })])
+  mount([
+    sessionFixture('ses_w', 'Informe', null, { rinari_profile_id: 'work' }),
+    sessionFixture('ses_w2', 'Catálogo', null, { rinari_profile_id: 'work' }),
+    sessionFixture('ses_h', 'Recetas', null, { rinari_profile_id: 'home' }),
+  ])
   act(() => { board().addPane('ses_h'); board().addPane('ses_w') })
   expect(document.querySelector(`[data-pane-id="${paneOf('ses_h').paneId}"]`)).toBeNull()
   act(() => { expect(openOnBoard('ses_h')).toBe(false) })
   await waitFor(() => expect(pointedAt()).toEqual([paneOf('ses_h').paneId]))
   expect(useProfileStore.getState().activeId).toBe('home')
   expect(board().focusedPaneId).toBe(paneOf('ses_h').paneId)
+  expect(toastWarning).not.toHaveBeenCalled()
+
+  // A new one counts on the board it goes to.
+  board().setSoftLimit(1)
+  act(() => { expect(openOnBoard('ses_w2')).toBe(true) })
+  await waitFor(() => expect(useProfileStore.getState().activeId).toBe('work'))
+  await waitFor(() => expect(toastWarning.mock.calls.map(([text]) => String(text).split('.')[0])).toEqual(['Ya hay 2 paneles']))
 })
 
 it('the notice about many panes counts the ones there are', () => {

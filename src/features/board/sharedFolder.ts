@@ -7,7 +7,8 @@ import { workRoot } from '../projects/workRoot'
  * The panes that write in this project's own folder, by name: its conversations
  * and the drafts for it. One that works in its own copy of the project
  * (`work_root`) writes somewhere else, so it does not count; neither does the
- * same path of another environment.
+ * same path of another environment. `panes` are the ones of every profile: one
+ * that is not on screen writes there all the same.
  */
 export function panesOnFolderOf(
   project: Pick<ProjectSummary, 'id' | 'root' | 'canonical_root'>,

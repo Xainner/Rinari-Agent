@@ -75,8 +75,8 @@ export default function AddPaneDialog({ open, onOpenChange, onAdded, onAddDraft 
   }, [visibleProjects, query])
   const existingSessions = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase()
+    // The ones of the sidebar: one that was interrupted is there too, to go on with it.
     return data.sessions.filter((session) =>
-      session.state === 'active' &&
       inProfile(session, activeProfileId) &&
       (!needle || (session.title ?? '').toLocaleLowerCase().includes(needle)),
     )

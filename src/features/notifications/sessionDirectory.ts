@@ -3,8 +3,9 @@ import { engineApi, isCommandError, type SessionSummary } from '../../services/e
 /**
  * Lo mínimo de una conversación para los avisos: si existe, a qué perfil
  * pertenece y cómo se llama. La lista de sesiones lo trae casi siempre; para
- * una que no está (más allá del tope de la lista, o borrada) se pregunta una
- * vez al Engine y se recuerda (#84, #34).
+ * una que no está (más allá del tope de la lista, o borrada) se pregunta al
+ * Engine y se recuerda lo que hay (#84, #34). Que no exista no se recuerda:
+ * una que acaba de nacer puede no estar todavía.
  */
 export interface DirectoryEntry {
   exists: boolean
@@ -33,23 +34,39 @@ export function lookupSession(sessionId: string): Promise<DirectoryEntry | null>
   if (known) return Promise.resolve(known)
   const pending = inFlight.get(sessionId)
   if (pending) return pending
-  const job = engineApi.sessionGet(sessionId)
+  const job: Promise<DirectoryEntry | null> = engineApi.sessionGet(sessionId)
     .then((result) => {
       const entry = entryOf(result.session)
-      cache.set(sessionId, entry)
+      // Dropped while it was being asked: what came may be from before.
+      if (inFlight.get(sessionId) === job) cache.set(sessionId, entry)
       return entry
     })
     .catch((error: unknown) => {
       if (isCommandError(error) && (error.code === 'NOT_FOUND' || error.code === 'SESSION_NOT_FOUND')) {
-        const entry: DirectoryEntry = { exists: false, archived: false, profileId: null, title: null, projectRoot: null }
-        cache.set(sessionId, entry)
-        return entry
+        return { exists: false, archived: false, profileId: null, title: null, projectRoot: null }
       }
       return null
     })
-    .finally(() => inFlight.delete(sessionId))
+    .finally(() => { if (inFlight.get(sessionId) === job) inFlight.delete(sessionId) })
   inFlight.set(sessionId, job)
   return job
+}
+
+/** An event that may change what was remembered: a moved conversation belongs to another profile. */
+export function onDirectoryEvent(name: string, payload: unknown): void {
+  // Projects and profiles take conversations with them, without naming them.
+  if (name === 'project.moved' || name.startsWith('profile_bundle.')) {
+    cache.clear()
+    inFlight.clear()
+    return
+  }
+  if (!name.startsWith('session.')) return
+  const value = (payload ?? {}) as { session_id?: unknown; session?: { id?: unknown } }
+  for (const id of [value.session_id, value.session?.id]) {
+    if (typeof id !== 'string') continue
+    cache.delete(id)
+    inFlight.delete(id)
+  }
 }
 
 /** Solo tests. */

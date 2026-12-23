@@ -21,6 +21,7 @@ import { applyResumeEvent } from '../resume/resumeStore'
 import { applyExternalBrowserEvent } from '../browser/externalBrowserStore'
 import { applyTrustChangedEvent } from '../projects/trustWarning'
 import { markRenamedFromEvent } from '../../stores/titleMotion'
+import { onDirectoryEvent } from '../notifications/sessionDirectory'
 import { onProfileEvent } from '../profiles/profileStore'
 import { applyFollowupEvent } from '../followups/followupStore'
 import { applyChildEvent } from '../children/childrenStore'
@@ -102,6 +103,7 @@ export function useTurnRuntime(options: { onSessionsChanged: () => void }) {
       }
       if (event.event === 'steer.returned') returnUnread(event.payload)
       onProfileEvent(event.event)
+      onDirectoryEvent(event.event, event.payload)
       if (event.event === 'checklist.updated') applyChecklistEvent(event.payload)
       if (event.event === 'goal.updated') applyGoalEvent(event.payload)
       if (event.event === 'turn.started') syncReasoningFromTurn(event.payload)

@@ -2499,8 +2499,9 @@ export const engineApi = {
     : platform().command<{ profiles: ProfileBundle[]; active_id?: string }>("bundle_list"),
   bundleActive: () => platform().command<{ active_id: string; profile: ProfileBundle }>('bundle_active'),
   /** Switch the workspace: new work goes there and the lists show its work. */
-  bundleActivate: (id: string) =>
-    platform().command<{ active_id: string; previous_id: string; profile: ProfileBundle }>('bundle_activate', { id }),
+  bundleActivate: (id: string, engine?: string) => engine
+    ? platform().command<{ active_id: string; previous_id: string; profile: ProfileBundle }>('bundle_activate', { id }, { engine })
+    : platform().command<{ active_id: string; previous_id: string; profile: ProfileBundle }>('bundle_activate', { id }),
   bundleUpdate: (id: string, changes: Partial<Pick<ProfileBundle, 'name' | 'description' | 'soul_id' | 'mode' | 'agents'>>) =>
     platform().command<{ profile: ProfileBundle }>('bundle_update', {
       id,

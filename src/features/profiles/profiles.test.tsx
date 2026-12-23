@@ -206,6 +206,17 @@ describe('pending in other profiles (#34)', () => {
     expect(openDraft).toHaveBeenCalledTimes(1)
   })
 
+  it('the profile of a server\'s conversation is activated and read on that server', async () => {
+    const activate = vi.spyOn(engineApi, 'bundleActivate').mockResolvedValue({ active_id: 'studio', previous_id: 'default', profile: profiles[1] })
+    const list = vi.mocked(engineApi.bundleList)
+    list.mockClear()
+    useProfileStore.setState({ activeId: 'default', engine: 'local' })
+    await act(async () => { await switchToProfileOf('studio', true, 'srv') })
+    expect(activate).toHaveBeenCalledWith('studio', 'srv')
+    // Read back from there, not from the environment still in use.
+    expect(list).toHaveBeenCalledWith('srv')
+  })
+
   it('a change of profile in Boards leaves the board on screen and takes Normal off the other profile\'s conversation', async () => {
     vi.spyOn(engineApi, 'bundleActivate').mockResolvedValue({ active_id: 'trabajo', previous_id: 'default', profile: profiles[1] })
     useProfileStore.setState({ activeId: 'default' })

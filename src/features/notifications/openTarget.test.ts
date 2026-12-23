@@ -52,14 +52,14 @@ afterEach(() => {
 
 it('a conversation opens in its environment and its profile, listed or not', async () => {
   await open({ kind: 'session', sessionId: 'ses_here' })
-  expect(activate).toHaveBeenLastCalledWith('work')
+  expect(activate).toHaveBeenLastCalledWith('work', 'local')
   expect(choose).toHaveBeenLastCalledWith('ses_here')
 
   // A run of a task that no list has: it is asked where it lives, not taken for the default profile.
   platform.invoke.mockResolvedValue({ session: row('ses_run', 'studio') })
   await open({ kind: 'session', sessionId: 'ses_run', engine: 'srv' })
   expect(engineOfSession('ses_run')).toBe('srv')
-  expect(activate).toHaveBeenLastCalledWith('studio')
+  expect(activate).toHaveBeenLastCalledWith('studio', 'srv')
   expect(choose).toHaveBeenLastCalledWith('ses_run')
   expect(told()).toEqual([])
 })

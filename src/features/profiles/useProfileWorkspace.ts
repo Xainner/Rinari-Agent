@@ -15,12 +15,13 @@ let arriving = false
  * `arrives` is false when the conversation goes to a pane and Normal is not
  * going to open it: Normal still leaves the one of the other profile.
  */
-export async function switchToProfileOf(profileId: string | null | undefined, arrives = true): Promise<void> {
+export async function switchToProfileOf(profileId: string | null | undefined, arrives = true, engine?: string): Promise<void> {
   const store = useProfileStore.getState()
   if (!profileId || !store.activeId || store.activeId === profileId) return
   arriving = arrives
   try {
-    await store.activate(profileId)
+    // Activated where the conversation lives: this computer may not have that profile.
+    await store.activate(profileId, engine)
   } catch (error) {
     arriving = false
     throw error

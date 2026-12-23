@@ -19,8 +19,10 @@ interface ProfileState {
   local: { activeId: string | null; profiles: ProfileBundle[] } | null
   /** Bumps whenever what each profile holds may have changed (refetch lists). */
   revision: number
-  load(): Promise<void>
-  activate(id: string): Promise<boolean>
+  /** `on` asks one environment; without it, the one in use. */
+  load(on?: string): Promise<void>
+  /** In the environment in use, or in `on`: where the conversation being opened lives. */
+  activate(id: string, on?: string): Promise<boolean>
   touch(): void
 }
 
@@ -36,14 +38,14 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
   loaded: false,
   revision: 0,
   local: null,
-  load: async () => {
-    const engine = contextEngine()
+  load: async (on) => {
+    const engine = on ?? contextEngine()
     const answerHere = (result: { profiles: ProfileBundle[]; active_id?: string }) =>
       set({ local: { profiles: result.profiles, activeId: result.active_id ?? null } })
     // With a server in use its answer says nothing of this computer's.
     const here = engine === LOCAL_ENGINE ? null : engineApi.bundleList(LOCAL_ENGINE).then(answerHere, () => undefined)
     try {
-      const result = await engineApi.bundleList()
+      const result = await (on ? engineApi.bundleList(on) : engineApi.bundleList())
       if (engine === LOCAL_ENGINE) answerHere(result)
       set({ profiles: result.profiles, activeId: result.active_id ?? null, engine, loaded: true })
     } catch {
@@ -53,11 +55,11 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
     }
     await here
   },
-  activate: async (id) => {
-    const engine = contextEngine()
+  activate: async (id, on) => {
+    const engine = on ?? contextEngine()
     // Already active, unless it is another environment's settings that ask.
     if (get().activeId === id && (get().engine ?? engine) === engine) return true
-    const result = await engineApi.bundleActivate(id)
+    const result = await (on ? engineApi.bundleActivate(id, on) : engineApi.bundleActivate(id))
     set((state) => ({
       activeId: result.active_id,
       engine,
@@ -65,7 +67,7 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
       local: engine === LOCAL_ENGINE && state.local ? { ...state.local, activeId: result.active_id } : state.local,
       revision: state.revision + 1,
     }))
-    void get().load()
+    void get().load(on)
     return true
   },
   touch: () => set((state) => ({ revision: state.revision + 1 })),

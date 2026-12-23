@@ -2572,9 +2572,11 @@ export const engineApi = {
     }),
   commandList: (sessionId?: string) =>
     platform().command<{ commands: SlashCommand[] }>('command_list', { session_id: sessionId ?? null }),
-  cancelTurn: (sessionId: string) =>
+  /** Con `turnId`, solo ese turno: si ya terminó, el siguiente de la cola no se toca (`NO_ACTIVE_TURN`). */
+  cancelTurn: (sessionId: string, turnId?: string) =>
     platform().command<{ status: string; turn_id: string; session_id: string }>("turn_cancel", {
       session_id: sessionId,
+      ...(turnId ? { turn_id: turnId } : {}),
     }),
   resolveApproval: (approvalId: string, decision: string) =>
     platform().command<{ status: string; approval_id: string; decision: string }>("approval_resolve", {

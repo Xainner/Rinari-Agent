@@ -2187,6 +2187,11 @@
           "name": "session_id",
           "type": "String",
           "optional": false
+        },
+        {
+          "name": "turn_id",
+          "type": "Option<String>",
+          "optional": true
         }
       ],
       "returns": "Result<serde_json::Value, CommandError>",
@@ -2197,6 +2202,11 @@
           "key": "session_id",
           "from": "session_id",
           "optional": false
+        },
+        {
+          "key": "turn_id",
+          "from": "turn_id",
+          "optional": true
         }
       ],
       "passthrough": null,

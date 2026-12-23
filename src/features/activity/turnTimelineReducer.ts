@@ -25,7 +25,9 @@ export type TimelineAction =
   | { type: 'engine/event'; event: EngineEventMsg; now: number }
   | { type: 'message/sent'; sessionId: string; message: ChatMessage }
   | { type: 'turn/ack'; turnId: string; sessionId: string; now: number }
-  | { type: 'turn/cancelling'; sessionId: string }
+  | { type: 'turn/cancelling'; turnId: string }
+  /** It could not be asked to stop: it goes on, and so does what it was waiting for. */
+  | { type: 'turn/uncancelled'; turnId: string }
   | { type: 'steer/sent'; sessionId: string; turnId: string; steerId: string; content: string; now: number; interrupted?: boolean }
   | { type: 'busy/set'; sessionId: string; busy: boolean }
   | { type: 'history/loaded'; sessionId: string; messages: ChatMessage[] }
@@ -161,12 +163,12 @@ function withoutApprovals(state: TurnTimelineState, gone: ReadonlySet<string>): 
   return { ...state, timelines, approvals }
 }
 
-/** The request being answered (or open again), also inside a subagent; the same list if it is not there. */
-function withApprovalStatus(items: TimelineItem[], approvalId: string, status: 'pending' | 'resolving'): TimelineItem[] {
+/** The request being answered (or open again), also inside a subagent; without an id, every open one. The same list if there is none. */
+function withApprovalStatus(items: TimelineItem[], approvalId: string | null, status: 'pending' | 'resolving'): TimelineItem[] {
   let changed = false
   const next = items.map((item): TimelineItem => {
     // One that was settled meanwhile (in another window) does not open again.
-    if (item.type === 'approval' && item.approvalId === approvalId && item.status !== status && (item.status === 'pending' || item.status === 'resolving')) {
+    if (item.type === 'approval' && (approvalId === null || item.approvalId === approvalId) && item.status !== status && (item.status === 'pending' || item.status === 'resolving')) {
       changed = true
       return { ...item, status }
     }
@@ -997,22 +999,18 @@ export function turnTimelineReducer(state: TurnTimelineState, action: TimelineAc
     }
     return { ...state, timelines: { ...state.timelines, [action.turnId]: { ...timeline, items: [...timeline.items, item] } } }
   }
-  if (action.type === 'turn/cancelling') {
-    const active = Object.values(state.timelines).find(
-      (timeline) => timeline.sessionId === action.sessionId && timeline.status === 'running',
-    )
-    if (!active) return state
+  if (action.type === 'turn/cancelling' || action.type === 'turn/uncancelled') {
+    const cancelling = action.type === 'turn/cancelling'
+    const turn = state.timelines[action.turnId]
+    if (!turn || !(cancelling ? ['running', 'approval'] : ['cancelling']).includes(turn.status)) return state
+    // What it was waiting for is not to be answered while it stops.
+    const request = cancelling ? 'resolving' : 'pending'
+    const approvals = state.approvals.map((item) => item.turn_id === turn.turnId && item.status !== request ? { ...item, status: request } as const : item)
+    const status = cancelling ? 'cancelling' : approvals.some((item) => item.turn_id === turn.turnId) ? 'approval' : 'running'
     return {
       ...state,
-      timelines: {
-        ...state.timelines,
-        [active.turnId]: {
-          ...active,
-          status: 'cancelling',
-          items: active.items.map((item) => item.type === 'approval' && item.status === 'pending' ? { ...item, status: 'resolving' } : item),
-        },
-      },
-      approvals: state.approvals.map((item) => item.session_id === action.sessionId ? { ...item, status: 'resolving' } : item),
+      timelines: { ...state.timelines, [turn.turnId]: { ...turn, status, items: withApprovalStatus(turn.items, null, request) } },
+      approvals,
     }
   }
   if (action.type === 'approval/resolving' || action.type === 'approval/pending') {

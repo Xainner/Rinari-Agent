@@ -191,7 +191,7 @@ it('a cancellation: it is being cancelled until it ends, and then nothing of bef
   for (const [name, payload] of answered('t1', 'Primera respuesta.')) say(name, payload)
   act(() => useBoardAttentionStore.getState().markAllSeen())
   say('turn.started', { turn_id: 't2' })
-  apply({ type: 'turn/cancelling', sessionId: 'ses_a' })
+  apply({ type: 'turn/cancelling', turnId: 't2' })
   expect(everywhere()).toMatchObject({ kind: 'cancelling', open: { label: 'Cancelando…' }, bar: { working: '1 trabajando' }, bell: null })
   say('turn.cancelled', { turn_id: 't2' })
   const said = everywhere()

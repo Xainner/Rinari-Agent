@@ -34,7 +34,7 @@ async function reach(sessionId: string, listed: Conversations['listed']): Promis
   const row = listed[sessionId]
   const known = row ? entryOf(row) : await lookupSession(sessionId)
   if (known && !known.exists) return false
-  if (known) await switchToProfileOf(known.profileId)
+  if (known) await switchToProfileOf(known.profileId, useUIStore.getState().view !== 'board')
   return true
 }
 

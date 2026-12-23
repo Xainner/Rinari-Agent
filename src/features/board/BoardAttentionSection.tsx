@@ -77,7 +77,7 @@ export default function BoardAttentionSection({ labelFor, goBoard, onNavigate }:
     onNavigate()
     const reveal = () => revealBoardAttention({ sessionId: row.sessionId, turnId: row.turnId, waiting: row.waiting !== null }, { goBoard })
     if (row.profileId === null) reveal()
-    else void switchToProfileOf(row.profileId).then(reveal).catch((error) => toast.error(commandMessage(error)))
+    else void switchToProfileOf(row.profileId, false).then(reveal).catch((error) => toast.error(commandMessage(error)))
   }
 
   // Como cualquier otro módulo de la campana: sin pendientes, no ocupa sitio.

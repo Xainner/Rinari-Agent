@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { useUIStore } from '../../stores/ui'
 import { inProfile, useProfileStore } from './profileStore'
 
 /**
@@ -11,11 +12,13 @@ let arriving = false
 /**
  * Cambia al perfil de la conversación si hace falta; resuelve cuando ya está
  * activo. One of no profile is shown in all of them: there is none to go to.
+ * `arrives` is false when the conversation goes to a pane and Normal is not
+ * going to open it: Normal still leaves the one of the other profile.
  */
-export async function switchToProfileOf(profileId: string | null | undefined): Promise<void> {
+export async function switchToProfileOf(profileId: string | null | undefined, arrives = true): Promise<void> {
   const store = useProfileStore.getState()
   if (!profileId || !store.activeId || store.activeId === profileId) return
-  arriving = true
+  arriving = arrives
   try {
     await store.activate(profileId)
   } catch (error) {
@@ -32,6 +35,8 @@ interface Options {
   refreshProjects: () => Promise<unknown> | void
   /** Opens a new conversation draft in the active profile. */
   openDraft: () => void
+  /** Takes the screen to that draft. Not asked in Boards, which stays where it is. */
+  showDraft?: () => void
 }
 
 /**
@@ -43,7 +48,7 @@ interface Options {
  *   or it was moved away), starts a new conversation in this profile instead
  *   of leaving work from elsewhere on screen.
  */
-export function useProfileWorkspace({ ready, activeRecord, refreshSessions, refreshProjects, openDraft }: Options): void {
+export function useProfileWorkspace({ ready, activeRecord, refreshSessions, refreshProjects, openDraft, showDraft }: Options): void {
   const load = useProfileStore((state) => state.load)
   const activeId = useProfileStore((state) => state.activeId)
   const revision = useProfileStore((state) => state.revision)
@@ -80,6 +85,8 @@ export function useProfileWorkspace({ ready, activeRecord, refreshSessions, refr
     // perfil no la cambia por un borrador nuevo.
     if (activeRecord.lineage_kind === 'presence' || inProfile(activeRecord, activeId)) {
       leftFor.current = null
+      // It is here: a later change of profile is its own.
+      arriving = false
       return
     }
     const key = `${activeRecord.id}:${activeId}`
@@ -90,6 +97,7 @@ export function useProfileWorkspace({ ready, activeRecord, refreshSessions, refr
       return
     }
     openDraft()
+    if (useUIStore.getState().view !== 'board') showDraft?.()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId, activeRecord?.id, activeRecord?.rinari_profile_id])
 }

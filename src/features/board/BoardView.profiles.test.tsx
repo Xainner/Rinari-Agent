@@ -237,7 +237,7 @@ it('the bell keeps a pending pane of another profile, and going to it switches t
   expect(screen.getByRole('region', { name: 'Recetas' })).toBeTruthy()
 })
 
-it('a notice of another profile opens its conversation there, not a pane that is not on this board', async () => {
+it('a notice of another profile brings its board on screen, at its pane', async () => {
   useUIStore.setState({ view: 'board' })
   const { engine, dispatch } = mount()
   act(() => finish(dispatch, 'ses_h1', 'th'))
@@ -245,8 +245,11 @@ it('a notice of another profile opens its conversation there, not a pane that is
   const { action } = toastPlain.mock.calls[0][1] as { action: { label: string; onClick: () => void } }
   expect(action.label).toBe('Ir')
   act(() => action.onClick())
-  await waitFor(() => expect(engine.selectSession).toHaveBeenCalledWith('ses_h1'))
+  // Its own board comes up, at its pane; Normal is not touched.
+  await waitFor(() => expect(focusedSession()).toBe('ses_h1'))
   expect(useProfileStore.getState().activeId).toBe('home')
+  expect(useUIStore.getState().view).toBe('board')
+  expect(engine.selectSession).not.toHaveBeenCalled()
 })
 
 it('a sound is not silenced by a pane nobody can see', () => {

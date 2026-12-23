@@ -11,6 +11,7 @@ import { useProfileMoves } from './useProfileMoves'
 import { profilePending, profileWorking } from './profilePending'
 import { switchToProfileOf, useProfileWorkspace } from './useProfileWorkspace'
 import { platform } from '../../platform'
+import { useUIStore } from '../../stores/ui'
 import { useSessionPendingStore, useSessionWorkingStore } from '../notifications/attentionIndicators'
 
 const now = '2026-10-10T00:00:00Z'
@@ -202,6 +203,41 @@ describe('pending in other profiles (#34)', () => {
     // Lo mismo sin pasar por un aviso: el perfil cambió y la conversación quedó en otro.
     act(() => useProfileStore.setState({ activeId: 'default' }))
     view.rerender(<Probe record={{ id: 'other', rinari_profile_id: 'trabajo' }} />)
+    expect(openDraft).toHaveBeenCalledTimes(1)
+  })
+
+  it('a change of profile in Boards leaves the board on screen and takes Normal off the other profile\'s conversation', async () => {
+    vi.spyOn(engineApi, 'bundleActivate').mockResolvedValue({ active_id: 'trabajo', previous_id: 'default', profile: profiles[1] })
+    useProfileStore.setState({ activeId: 'default' })
+    useUIStore.getState().goBoard()
+    const openDraft = vi.fn()
+    const showDraft = vi.fn()
+    function Probe() {
+      useProfileWorkspace({ ready: false, activeRecord: { id: 'chat', rinari_profile_id: 'default' }, refreshSessions: vi.fn(), refreshProjects: vi.fn(), openDraft, showDraft })
+      return null
+    }
+    render(<Probe />)
+    // The way a pane of another profile is reached from the board.
+    await act(async () => { await switchToProfileOf('trabajo', false) })
+    expect(openDraft).toHaveBeenCalledTimes(1)
+    expect(showDraft).not.toHaveBeenCalled()
+    useUIStore.getState().goChat()
+  })
+
+  it('a conversation that arrived does not hold back the next change of profile', async () => {
+    vi.spyOn(engineApi, 'bundleActivate').mockResolvedValue({ active_id: 'trabajo', previous_id: 'default', profile: profiles[1] })
+    useProfileStore.setState({ activeId: 'default' })
+    vi.mocked(engineApi.bundleList).mockResolvedValue({ profiles, active_id: 'trabajo' })
+    const openDraft = vi.fn()
+    function Probe({ record }: { record: { id: string; rinari_profile_id: string } | null }) {
+      useProfileWorkspace({ ready: false, activeRecord: record, refreshSessions: vi.fn(), refreshProjects: vi.fn(), openDraft })
+      return null
+    }
+    // Nothing was open: the conversation arrives after the switch.
+    const view = render(<Probe record={null} />)
+    await act(async () => { await switchToProfileOf('trabajo') })
+    view.rerender(<Probe record={{ id: 'run', rinari_profile_id: 'trabajo' }} />)
+    act(() => useProfileStore.setState({ activeId: 'default' }))
     expect(openDraft).toHaveBeenCalledTimes(1)
   })
 

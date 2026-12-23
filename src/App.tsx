@@ -156,7 +156,8 @@ function App() {
     activeRecord,
     refreshSessions: session.refreshSessions,
     refreshProjects: session.refreshProjects,
-    openDraft: () => { session.openDraft(); goChat() },
+    openDraft: session.openDraft,
+    showDraft: goChat,
   })
   const profileMoves = useProfileMoves(session.projects)
   // Booleano estable: decide si hay header sin suscribirse a cada token.

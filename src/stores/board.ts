@@ -612,14 +612,15 @@ export const useBoardStore = create<BoardState>((set, get) => {
   },
 
   addDraftPane: (projectId, options = {}) => {
-    const closed = get().closedDrafts.filter((pane) => pane.draft.projectId === projectId && onScreen(pane) && isWritten(pane)).at(-1)
+    const closed = get().closedDrafts.filter((pane) => pane.draft.projectId === projectId && onScreen(pane) && isWritten(pane) && !sending.has(pane.paneId)).at(-1)
     if (closed) {
       set((state) => ({ closedDrafts: state.closedDrafts.filter((pane) => pane.paneId !== closed.paneId) }))
       // Its project may have changed its permissions in the meantime.
       return insertPane({ ...closed, collapsed: false, draft: followedDraft(closed.draft) }, options)
     }
     // Volver a pedir un borrador vacío del mismo destino enfoca el que ya hay.
-    const empty = get().panes.find((pane) => isDraftPane(pane) && onScreen(pane) && pane.draft.projectId === projectId && !pane.draft.sessionId && !isWritten(pane))
+    // One being sent only looks empty: it is about to be a conversation.
+    const empty = get().panes.find((pane) => isDraftPane(pane) && onScreen(pane) && pane.draft.projectId === projectId && !pane.draft.sessionId && !isWritten(pane) && !sending.has(pane.paneId))
     if (empty) {
       if (options.focus !== false) get().focusPane(empty.paneId)
       return empty

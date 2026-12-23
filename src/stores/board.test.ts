@@ -9,6 +9,7 @@ import {
   SOFT_LIMIT_DEFAULT,
   defaultBoard,
   flushBoardPersistence,
+  markDraftSending,
   normalizeBoard,
   setBoardScope,
   useBoardStore,
@@ -26,6 +27,14 @@ beforeEach(() => {
 })
 
 describe('board layout store', () => {
+  it('a new conversation asked while an empty draft is being sent gets its own pane', () => {
+    const first = useBoardStore.getState().addDraftPane(null)
+    const sent = markDraftSending(first.paneId)
+    const second = useBoardStore.getState().addDraftPane(null)
+    expect(second.paneId).not.toBe(first.paneId)
+    sent()
+  })
+
   it('persists a closed side panel for a session without preferences', () => {
     useBoardStore.getState().addPane('ses_new')
     expect(useSessionDockStore.getState().layoutFor('ses_new')).toMatchObject({ visible: false, views: [] })

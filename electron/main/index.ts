@@ -39,6 +39,7 @@ import { ENGINE_BROKER_CAPABILITY, NativeBrowserHost } from './browser/NativeBro
 import { bundleFileName, createDiagnostics, logsDirFor } from './diagnostics'
 import { EngineCommandError, EngineSupervisor } from './engine/EngineSupervisor'
 import { EnginePool, EngineRoutes, LOCAL_ENGINE } from './engine/EnginePool'
+import { flowServices } from './engine/flowServices'
 import { commandParamText, translateCommand } from './engine/translateCommand'
 import { EngineTargets, RemoteSetupError, enginesFile, type EngineTarget, type EnginesView } from './remote/engineTargets'
 import { RemoteFileError, createRemoteFiles, uploadLocalPaths } from './remote/remoteFiles'
@@ -1111,24 +1112,6 @@ function retirePresentation(sessionId: string): void {
 }
 
 /**
- * Flujos (`project_flow_v1`).
- *
- * El renderer manda un alcance; main lo traduce al método del Engine. No hay
- * forma de nombrar el método desde el otro lado: si la hubiera, `command()`
- * volvería a ser un `invoke` con otro nombre.
- */
-function flowServices(): HostServices['flow'] {
-  return {
-    get: (scope) =>
-      engines.get((scope.session_id && engineRoutes.sessionOwner(scope.session_id)) || LOCAL_ENGINE).request('flow.get', {
-        project_id: scope.project_id ?? null,
-        session_id: scope.session_id ?? null,
-        ...(scope.before ? { before: scope.before } : {}),
-      }),
-  }
-}
-
-/**
  * Servicios del browser nativo (documento 03 §6.1).
  *
  * Todo lo que el renderer puede pedir está aquí, y es intención: metadata,
@@ -1418,7 +1401,7 @@ function buildServices(): HostServices {
   const getWindow = () => mainWindow
   return {
     browser: (browserIntents = browserServices()),
-    flow: flowServices(),
+    flow: flowServices(engines, engineRoutes),
     engine: {
       status: () => engine.status(),
       start: () => engine.start(),

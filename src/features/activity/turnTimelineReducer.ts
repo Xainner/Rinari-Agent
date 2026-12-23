@@ -792,13 +792,14 @@ function mergeIntoTimeline(
   if (event.startsWith('model.') && event !== 'model.fallback' && payload.from_model && payload.to_model) {
     timeline = mergeIntoTimeline(timeline, 'model.fallback', payload, now)
   }
+  const id = itemId(event, payload)
+  const index = timeline.items.findIndex((item) => item.id === id)
   // El de respaldo escribe la respuesta desde el principio, como un reintento.
-  if (event === 'model.fallback' && payload.skipped !== true) {
+  // Oído otra vez (al reconectar), lo escrito ya es suyo.
+  if (event === 'model.fallback' && payload.skipped !== true && index < 0) {
     const call = `model:${payload.model_call_id}`
     timeline = { ...timeline, items: timeline.items.map((item) => (item.id === call && item.type === 'model' ? { ...item, content: '', status: 'thinking', retry: undefined } : item)) }
   }
-  const id = itemId(event, payload)
-  const index = timeline.items.findIndex((item) => item.id === id)
   const item = mergeEventItem(index >= 0 ? timeline.items[index] : undefined, event, payload, now)
   if (!item) return timeline
   let items = index >= 0

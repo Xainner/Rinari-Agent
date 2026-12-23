@@ -316,6 +316,15 @@ describe('fallback model (#80)', () => {
     expect(written(state)).toEqual(['entera'])
     expect(state.timelines.t.items.find((item) => item.type === 'system')).toMatchObject({ kind: 'model_fallback', label: 'backup-model', status: 'TIMEOUT' })
   })
+
+  it('told again after reconnecting, it leaves what the second model wrote', () => {
+    const fallback = { from_model: 'a', to_model: 'backup-model', reason: 'TIMEOUT', activity_seq: 1 }
+    const state = [ev('model.fallback', fallback), ev('model.content.delta', { delta: 'entera', activity_seq: 1 })].reduce((all, action) => turnTimelineReducer(all, action), half())
+    const call = { ...fallback, event: 'model.tool_input', model_call_id: 'm1', tool: 'fs.write', chars: 900, content: 'entera' }
+    const back = turnTimelineReducer(state, { type: 'snapshot/restored', snapshot: { active_turns: [{ turn_id: 't', session_id: 's', status: 'running', activities: [call] }] }, now: 1_000 })
+    expect(written(back)).toEqual(['entera'])
+    expect(back.timelines.t.items.filter((item) => item.type === 'system')).toHaveLength(1)
+  })
 })
 
 describe('learned protocol (#94)', () => {

@@ -166,6 +166,7 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
         const tone = reminder ? 'info' as const : missed ? 'warning' as const : TONE[outcome] ?? 'info'
         record({ sessionId: run.session_id ?? task.session_id ?? undefined, taskId: task.id, task: task.schedule ? task : null, engine }, {
           id: runEntryId(engine, run.id), title, body, tone, target,
+          ...(reminder ? { said: body } : {}),
           ...(run.unseen && task.id ? { scheduleRun: { engine, taskId: task.id, runId: run.id } } : {}),
         })
         return { title, body, task, target, reminder, missed, problem: !reminder }
@@ -333,11 +334,19 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
           // Only what the bell already says is corrected.
           const entry = useNotificationCenter.getState().items.find((item) => item.id === entryId)
           if (!entry || !RUN_STATUS_KEYS[outcome]) return
+          const problem = typeof payload.problem === 'boolean' ? payload.problem : outcome !== 'completed'
+          const why = payload.reason ? reasonText(String(payload.reason), tr) : ''
+          // A reminder stays one: its words, and before them what did not arrive.
+          const said = entry.said
           useNotificationCenter.getState().push({
             ...entry,
-            title: tr('schedules.runFinished', { name, status: tr(RUN_STATUS_KEYS[outcome]) }),
-            body: payload.reason ? reasonText(String(payload.reason), tr) : '',
-            tone: TONE[outcome] ?? 'info',
+            title: said ? tr('schedules.reminderToast', { name }) : tr('schedules.runFinished', { name, status: tr(RUN_STATUS_KEYS[outcome]) }),
+            body: said ? (problem && why ? `${why} «${said}»` : said) : why,
+            tone: said && !problem ? 'info' : TONE[outcome] ?? 'info',
+            // Good news is nothing new to look at. A problem is unseen again for
+            // its Engine, and its row has to be able to say it was.
+            read: problem ? false : entry.read,
+            ...(problem && typeof payload.task_id === 'string' ? { scheduleRun: { engine, taskId: payload.task_id, runId: String(payload.run_id) } } : {}),
           })
         })
         return
@@ -407,7 +416,7 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
           requestSound('reminder')
           notify(name, text, { discreet: title, target: taskTarget })
         }
-        record(runHint, { id: runEntry, title, body: text, tone: undelivered ? 'warning' : 'info', target: taskTarget, ...unseen(late || said === true) })
+        record(runHint, { id: runEntry, title, body: text, said: spoken, tone: undelivered ? 'warning' : 'info', target: taskTarget, ...unseen(late || said === true) })
         return
       }
       const detail = reason ? reasonText(reason, tr) : plainExcerpt(summaryText(String(payload.summary ?? ''), tr), 600)

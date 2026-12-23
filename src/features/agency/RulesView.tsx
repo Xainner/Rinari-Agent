@@ -10,7 +10,7 @@ import { reasonText, runText } from '../schedules/runReason'
 import { describeSchedule, formatWhen, RUN_STATUS_KEYS, runOutcome, SCHEDULES_CHANGED_EVENT, type RunOutcome } from '../schedules/scheduleModel'
 import { useAgencyStore } from '../../stores/agency'
 import { engineOfSession } from '../../platform/environments'
-import { useOptionalEngineData } from '../engine/EngineContext'
+import { useCapabilities } from '../engine/capabilities'
 import { useAgencyData } from './AgencyData'
 import RuleForm from './RuleForm'
 
@@ -268,12 +268,13 @@ export default function RulesView({ sessionId }: RulesViewProps) {
   const [history, setHistory] = useState<Record<string, boolean>>({})
   const [rules, setRules] = useState<ScheduledTask[]>([])
   const [loaded, setLoaded] = useState(false)
-  const capabilities = useOptionalEngineData()?.status?.capabilities
-  // The rules live where this chat does, whatever environment is in use.
+  // The rules live where this chat does, whatever environment is in use, and
+  // what that Rinari can do is what is offered for them.
   const home = engineOfSession(sessionId)
+  const capabilities = useCapabilities(home)
   const where = useMemo<Home>(() => (home ? [home] : []), [home])
-  const canRehearse = capabilities?.agency_rule_rehearsal_v1 === true
-  const deliverEnabled = capabilities?.agency_audit_v1 === true
+  const canRehearse = capabilities.agency_rule_rehearsal_v1 === true
+  const deliverEnabled = capabilities.agency_audit_v1 === true
 
   const reload = useCallback(async () => {
     if (!agentId) return

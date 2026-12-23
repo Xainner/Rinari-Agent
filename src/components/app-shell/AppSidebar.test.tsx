@@ -525,6 +525,8 @@ describe('AppSidebar delete dialog', () => {
     const props = await openDelete({ supports: () => false })
     const dialog = screen.getByRole('alertdialog')
     expect(dialog.textContent).not.toContain('archivos')
+    // The queue goes either way: it is not offered as a choice.
+    expect(dialog.textContent).toContain('Eliminar también checkpoints y artefactos')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Eliminar' }))
     expect(props.onDeleteSession).toHaveBeenCalledWith('chat', false)
   })

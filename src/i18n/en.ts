@@ -309,7 +309,7 @@ export const en: Record<I18nKey, string> = {
   'sidebar.delete': 'Delete',
   'sidebar.deleteTitle': 'Delete session',
   'sidebar.deleteDesc': '"{title}" will be permanently deleted. Its checkpoints and artifacts are kept unless you enable cascade.',
-  'sidebar.deleteCascade': 'Also delete queue, checkpoints and artifacts',
+  'sidebar.deleteCascade': 'Also delete checkpoints and artifacts',
   'sidebar.deleteDescKeepFiles': '“{title}” will be permanently deleted. Its checkpoints, its artifacts and the files in its folder are kept.',
   'sidebar.deleteDescWithFiles': '“{title}” will be permanently deleted, with its checkpoints, its artifacts and the folder Rinari made for this chat, with its files. What another chat or project uses is kept.',
   'sidebar.deleteWithFiles': 'Also delete checkpoints, artifacts and files',

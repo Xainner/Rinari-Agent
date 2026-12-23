@@ -1287,3 +1287,26 @@ describe('what is told of a run: once, never lost, never twice', () => {
     expect(toasts.calls).toHaveLength(0)
   })
 })
+
+it('a delivery that is corrected keeps a reminder\u2019s text, and good news leaves it read', async () => {
+  vi.spyOn(capabilities, 'capabilitiesOf').mockResolvedValue({ schedule_history_v1: true })
+  vi.mocked(engineApi.scheduleList).mockResolvedValue({ tasks: [], now: 0 })
+  wrap(<ScheduleNotifier onOpenSession={() => {}} />)
+  await waitFor(() => expect(emit).toBeTypeOf('function'))
+  const about = { task_id: 'sch_1', run_id: 'run_d', name: 'Plantas', kind: 'reminder', status: 'completed' }
+  const row = () => useNotificationCenter.getState().items[0]!
+  act(() => emit({ type: 'event', event: 'schedule.run.completed', payload: { ...about, problem: true, summary: 'Riega las plantas', reason: 'delivery_failed', delivery: 'failed' } } as never))
+  await waitFor(() => expect(row().body).toContain('\u00abRiega las plantas\u00bb'))
+  useNotificationCenter.getState().markRead()
+  act(() => emit({ type: 'event', event: 'schedule.delivery.updated', payload: { ...about, problem: false, delivery: 'delivered' } } as never))
+  await waitFor(() => expect(row().body).toBe('Riega las plantas'))
+  expect(row().title).toBe(t('schedules.reminderToast', { name: 'Plantas' }))
+  expect(row().tone).toBe('info')
+  expect(row().read).toBe(true)
+  // Bad news is unread again, and opening it can say it was seen.
+  act(() => emit({ type: 'event', event: 'schedule.delivery.updated', payload: { ...about, problem: true, reason: 'delivery_failed', delivery: 'failed' } } as never))
+  await waitFor(() => expect(row().read).toBe(false))
+  expect(row().body).toContain('\u00abRiega las plantas\u00bb')
+  expect(row().scheduleRun).toEqual({ engine: 'local', taskId: 'sch_1', runId: 'run_d' })
+  vi.restoreAllMocks()
+})

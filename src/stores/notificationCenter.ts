@@ -42,6 +42,8 @@ export interface CenterNotification {
   /** ms epoch */
   at: number
   read: boolean
+  /** A reminder's own words, kept apart from what is said about its delivery. */
+  said?: string
   tone?: 'info' | 'success' | 'warning' | 'error'
   target?: NotificationTarget
   /**
@@ -115,7 +117,8 @@ function save(items: CenterNotification[]) {
 
 interface NotificationCenterState {
   items: CenterNotification[]
-  push: (item: Omit<CenterNotification, 'id' | 'at' | 'read'> & { id?: string; at?: number }) => void
+  /** `read`: a row corrected with nothing new to look at stays as it was. */
+  push: (item: Omit<CenterNotification, 'id' | 'at' | 'read'> & { id?: string; at?: number; read?: boolean }) => void
   /** Con `profileId`, solo los que se ven en ese perfil (los de otro siguen sin leer allí). */
   markRead: (module?: NotificationModule, profileId?: string | null) => void
   /**
@@ -145,7 +148,7 @@ export const useNotificationCenter = create<NotificationCenterState>((set) => ({
   push: (item) =>
     set((state) => {
       const id = item.id ?? `ntf_${Date.now().toString(36)}_${(counter += 1)}`
-      const next: CenterNotification = { ...item, id, at: item.at ?? Date.now(), read: false }
+      const next: CenterNotification = { ...item, id, at: item.at ?? Date.now(), read: item.read ?? false }
       // Mismo id: el aviso se actualiza (p. ej. «te necesita» → «completada»).
       const items = [next, ...state.items.filter((existing) => existing.id !== id)].slice(0, NOTIFICATION_LIMIT)
       save(items)

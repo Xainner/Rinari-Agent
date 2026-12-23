@@ -22,3 +22,7 @@ describe('describeDeletedFiles', () => {
     expect(describeDeletedFiles('en', { removed: 0, pending: 0, kept: [place('/a')] })).toBe('Files are kept in /a.')
   })
 })
+
+it('someone who kept their files is not told of Rinari\u2019s own that are still to go', () => {
+  expect(describeDeletedFiles('es', { removed: 0, pending: 1, kept: [] })).toBeUndefined()
+})

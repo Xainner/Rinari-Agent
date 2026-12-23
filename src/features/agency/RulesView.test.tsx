@@ -41,6 +41,8 @@ vi.mock('../engine/EngineContext', () => ({
 import RulesView, { AGENCY_OPEN_RUN_EVENT } from './RulesView'
 import { formatWhen } from '../schedules/scheduleModel'
 import { useAgencyStore } from '../../stores/agency'
+import { rememberSessionEngine, resetEnvironmentsForTests } from '../../platform/environments'
+import { useEnvironments } from '../../stores/environments'
 import { AgencyDataContext } from './AgencyData'
 import type { AgencyTeam } from './types'
 
@@ -286,4 +288,16 @@ it('a connector rule that hands the result to the agent says what to ask; a deli
     tool: { server: 'gmail', tool: 'search', on_result: 'agent' },
     deliver_to: null,
   })
+})
+
+it('offers what the Rinari where the rules live can do, not this computer\u2019s', async () => {
+  resetEnvironmentsForTests()
+  rememberSessionEngine('ses_1', 'srv')
+  useEnvironments.setState({ environments: [{ engine: 'srv', name: 'S', machineName: null, kind: 'remote', state: 'ready', environmentId: null, capabilities: { schedules_v1: true } }] as never })
+  tasks.push(stored())
+  render(<I18nProvider lang="es"><RulesView sessionId="ses_1" /></I18nProvider>)
+  await waitFor(() => expect(screen.getAllByTestId('agency-rule')).toHaveLength(1))
+  expect(screen.queryByTestId('agency-rule-rehearse')).toBeNull()
+  useEnvironments.setState({ environments: [] })
+  resetEnvironmentsForTests()
 })

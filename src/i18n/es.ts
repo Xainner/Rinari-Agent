@@ -312,7 +312,7 @@ export const es = {
   'sidebar.delete': 'Eliminar',
   'sidebar.deleteTitle': 'Eliminar sesión',
   'sidebar.deleteDesc': '«{title}» se eliminará de forma permanente. Sus checkpoints y artefactos se conservan salvo que actives la cascada.',
-  'sidebar.deleteCascade': 'Eliminar también cola, checkpoints y artefactos',
+  'sidebar.deleteCascade': 'Eliminar también checkpoints y artefactos',
   'sidebar.deleteDescKeepFiles': '«{title}» se eliminará de forma permanente. Sus checkpoints, sus artefactos y los archivos de su carpeta se conservan.',
   'sidebar.deleteDescWithFiles': '«{title}» se eliminará de forma permanente, con sus checkpoints, sus artefactos y la carpeta que Rinari creó para este chat, con sus archivos. Lo que usa otro chat o proyecto se conserva.',
   'sidebar.deleteWithFiles': 'Eliminar también checkpoints, artefactos y archivos',

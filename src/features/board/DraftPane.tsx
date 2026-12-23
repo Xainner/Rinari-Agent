@@ -8,6 +8,7 @@ import { useEngineCommands, useEngineData } from '../engine/EngineContext'
 import { shownAlias, useEnvironmentCatalog } from '../engine/environmentCatalog'
 import { selectSessionModel } from '../engine/sessionSelectors'
 import { LOCAL_ENGINE } from '../../platform/environments'
+import { useComposerStore } from '../../stores/composer'
 import { paneDraftKey, useBoardStore, type BoardPane, type PaneDraft } from '../../stores/board'
 import { environmentOf, useEnvironments } from '../../stores/environments'
 import { selectReasoning, useSessionUiStore } from '../../stores/sessionUi'
@@ -82,7 +83,11 @@ export default function DraftPane({
     const ok = options
       ? await commands.sendTo(sessionId, text, attachments, options)
       : await commands.sendTo(sessionId, text, attachments)
-    if (ok) materializePane(pane.paneId, sessionId)
+    if (ok) {
+      // Whatever was typed while it was on its way belongs to the conversation the pane becomes.
+      useComposerStore.getState().carryDraft(key, sessionId)
+      materializePane(pane.paneId, sessionId)
+    }
     // El reintento reutiliza la sesión ya creada.
     else updatePaneDraft(pane.paneId, { sessionId })
     return ok

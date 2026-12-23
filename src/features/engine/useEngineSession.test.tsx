@@ -395,6 +395,25 @@ describe('new conversations are drafts until their first message', () => {
     expect(commandsNamed('session_create')).toHaveLength(1)
   })
 
+  it('what is typed while the first message is on its way goes on in the new conversation', async () => {
+    const hook = await mount([session('s1')])
+    act(() => hook.result.current.openDraft('proj_a'))
+    const release = holdNext('turn_start')
+    let sent: Promise<boolean> = Promise.resolve(false)
+    await act(async () => {
+      sent = hook.result.current.send('Primero')
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(commandsNamed('session_create')).toHaveLength(1))
+    useComposerStore.getState().setTextFor('draft:project:proj_a', 'Y otra cosa')
+    await act(async () => {
+      release()
+      await sent
+    })
+    expect(useComposerStore.getState().getDraft('ses_new').text).toBe('Y otra cosa')
+    expect(useComposerStore.getState().getDraft('draft:project:proj_a').text).toBe('')
+  })
+
   it('a failed first turn keeps the draft and the retry reuses the created session', async () => {
     const hook = await mount([session('s1')])
     const base = vi.mocked(invoke).getMockImplementation() as (command: string, args?: unknown) => Promise<unknown>

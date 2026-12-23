@@ -18,6 +18,7 @@ import { sessionPlans } from '../plan/planModel'
 import { useSessionUiStore } from '../../stores/sessionUi'
 import { isAgencySession } from '../../stores/agency'
 import { unreadTurnIds, useBoardAttentionStore } from '../../stores/boardAttention'
+import { useComposerStore } from '../../stores/composer'
 import { draftKeyFor, sessionForDraft, useConversationDraftStore, type ConversationDraft } from '../../stores/conversationDraft'
 import { useProjectExpansionStore } from '../../stores/projectExpansion'
 import { useUnknownProjectRefresh } from '../projects/useUnknownProjectRefresh'
@@ -313,6 +314,8 @@ export function useEngineSession() {
       // La conversación existe y tiene su primer mensaje. Normal pasa a ella
       // solo si el dueño sigue en ese borrador.
       const stillThere = activeSessionRef.current === '' && store.normal?.key === draft.key
+      // Typed while the message was on its way: it goes on where the conversation is.
+      useComposerStore.getState().carryDraft(draft.key, created)
       store.consumeNormal(draft.key)
       if (stillThere) sessions.setActiveSession(created)
     } else {

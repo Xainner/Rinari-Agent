@@ -234,3 +234,23 @@ it('past the limit the oldest one goes, with what it had written', () => {
   expect(draftOf(closed[0]).text).toBe('')
   expect(draftOf(closed[1]).text).toBe('nota 1')
 })
+
+it('what is typed while the first message is on its way goes on in the conversation the pane becomes', async () => {
+  let arrive = (_ok: boolean) => {}
+  const engine = engineFixture({
+    sessions: [],
+    materializeDraft: vi.fn(async () => 'ses_new'),
+    sendTo: vi.fn(() => new Promise<boolean>((resolve) => { arrive = resolve })),
+  })
+  const pane = useBoardStore.getState().addDraftPane(null)
+  render(<BoardHarness engine={engine}><BoardView /></BoardHarness>)
+  const box = within(screen.getByRole('region', { name: 'Nueva conversación' })).getByRole('textbox', { name: 'Mensaje' })
+  fireEvent.change(box, { target: { value: 'Hola' } })
+  fireEvent.keyDown(box, { key: 'Enter' })
+  await waitFor(() => expect(engine.sendTo).toHaveBeenCalled())
+  fireEvent.change(box, { target: { value: 'Y otra cosa' } })
+  await act(async () => arrive(true))
+  await waitFor(() => expect(useBoardStore.getState().panes[0]).toMatchObject({ sessionId: 'ses_new' }))
+  expect(useComposerStore.getState().getDraft('ses_new').text).toBe('Y otra cosa')
+  expect(draftOf(pane.paneId).text).toBe('')
+})

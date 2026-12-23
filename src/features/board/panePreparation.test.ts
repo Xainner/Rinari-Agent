@@ -132,6 +132,22 @@ it('what was ready stays so while it is checked again; a new Engine starts over'
   expect(state('a')).toBe('loading')
 })
 
+it('this computer starting again says nothing of what lives in a server', async () => {
+  for (const id of ['far', 'slow']) rememberSessionEngine(id, 'srv_1')
+  wantPrepared('here', prepare, 1)
+  for (const id of ['far', 'slow']) wantPrepared(id, prepare)
+  await settle()
+  await answer('here')
+  await answer('far')
+  wantPrepared('here', prepare, 2)
+  expect(state('here')).toBe('loading')
+  expect(state('far')).toBe('ready')
+  // The one that was on its way is not asked again: its answer is good.
+  await answer('slow')
+  expect(state('slow')).toBe('ready')
+  expect(asked()).toEqual(['here', 'far', 'slow', 'here'])
+})
+
 it('«Reintentar» starts over: the answer of before does not count', async () => {
   want('a')
   await settle()

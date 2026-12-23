@@ -14,6 +14,7 @@ import { useBoardStore, defaultBoard } from '../../stores/board'
 import { unreadTurnIds, useBoardAttentionStore } from '../../stores/boardAttention'
 import { useComposerStore } from '../../stores/composer'
 import { useEnvironments } from '../../stores/environments'
+import { rememberSessionEngine, resetEnvironmentsForTests } from '../../platform/environments'
 import { engineApi } from '../../services/engine'
 import { notificationSupport } from '../../services/notifications'
 import { useSessionPendingStore } from '../notifications/attentionIndicators'
@@ -170,6 +171,21 @@ it('#103: waits for a history that is loading instead of guessing', () => {
     dispatch(event('turn.completed', { turn_id: 't1', session_id: 'ses_a', content: 'ok' }))
   })
   expect(useBoardAttentionStore.getState().sessions.ses_a).toBeUndefined()
+})
+
+it('what ended in front of you in a server is still new when this computer starts again before its history arrives', () => {
+  rememberSessionEngine('ses_a', 'srv_1')
+  const engine = { ...harness(false), historyPhases: { ses_a: 'loading' as const }, engineGeneration: 1 }
+  const { dispatch } = engine.runtime.getState()
+  const view = render(<BoardHarness engine={engine}><BoardActivityController /></BoardHarness>)
+  act(() => {
+    dispatch(event('turn.started', { turn_id: 't1', session_id: 'ses_a' }))
+    dispatch(event('turn.completed', { turn_id: 't1', session_id: 'ses_a', content: 'ok' }))
+  })
+  view.rerender(<BoardHarness engine={{ ...engine, engineGeneration: 2 }}><BoardActivityController /></BoardHarness>)
+  view.rerender(<BoardHarness engine={{ ...engine, engineGeneration: 2, historyInfo: { ses_a: { total: 2, hasMore: false } } }}><BoardActivityController /></BoardHarness>)
+  expect(useBoardAttentionStore.getState().sessions.ses_a.turns.t1.state).toBe('unread')
+  resetEnvironmentsForTests()
 })
 
 it('#84: an unread result of a server that does not answer waits for it, and goes when it says the chat was deleted', async () => {

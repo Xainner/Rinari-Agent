@@ -88,6 +88,11 @@ export function engineOfSession(sessionId: string | null | undefined): string | 
   return sessionId ? (sessionEngines.get(sessionId) ?? null) : null
 }
 
+/** Who answers for a conversation: one that nobody knows yet is taken for this computer's, as Main does. */
+export function homeOfSession(sessionId: string): string {
+  return engineOfSession(sessionId) ?? LOCAL_ENGINE
+}
+
 /**
  * La conversación es de este equipo (o de ningún entorno conocido). Lo que
  * solo existe aquí —el navegador nativo, con sus pestañas y su perfil— es

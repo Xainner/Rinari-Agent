@@ -1,6 +1,6 @@
 import { useCallback, useSyncExternalStore } from 'react'
 import { onEngineEvent, type EngineEventMsg } from '../../services/engine'
-import { LOCAL_ENGINE, engineOfSession } from '../../platform/environments'
+import { LOCAL_ENGINE, homeOfSession } from '../../platform/environments'
 import { environmentOf, onEnvironmentReady } from '../../stores/environments'
 
 /**
@@ -27,7 +27,6 @@ interface Entry<T> {
   asked: number
 }
 
-const homeOfSession = (sessionId: string) => engineOfSession(sessionId) ?? LOCAL_ENGINE
 const sessionOf = (event: EngineEventMsg): unknown => event.payload.session_id
 const isReady = (engine: string) => environmentOf(engine)?.state === 'ready'
 

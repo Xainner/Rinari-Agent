@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { LOCAL_ENGINE, engineOfSession } from '../../platform/environments'
+import { LOCAL_ENGINE, homeOfSession } from '../../platform/environments'
 import { commandMessage } from '../../services/engine'
 import { useBoardStatusStore } from '../../stores/boardStatus'
 import type { PrepareSessionResult } from '../engine/useSessionList'
@@ -76,7 +76,7 @@ function schedule(): void {
 function startNext(): void {
   if (waiting.size === 0) return
   for (const sessionId of inOrder(waiting)) {
-    const engine = engineOfSession(sessionId) ?? LOCAL_ENGINE
+    const engine = homeOfSession(sessionId)
     const held = [...running.values()].filter((run) => run.holds && run.engine === engine).length
     if (held < AT_ONCE) start(sessionId, engine)
   }
@@ -106,13 +106,17 @@ function start(sessionId: string, engine: string): void {
 /**
  * A conversation is on screen and has to be ready. What was already ready stays
  * so while it is checked again (coming back from Settings does not blank it).
+ * `engineGeneration`, for one that lives here: which start of this computer's
+ * Rinari it is. Another one starts over what lives here, and only that.
  * Returns how to stop: a removed pane does not start what it was waiting for.
  */
-export function wantPrepared(sessionId: string, prepare: Prepare, engineGeneration: number): () => void {
-  if (engineGeneration !== generation) {
+export function wantPrepared(sessionId: string, prepare: Prepare, engineGeneration?: number): () => void {
+  if (engineGeneration !== undefined && engineGeneration !== generation) {
     generation = engineGeneration
-    running.clear()
-    usePanePreparation.setState({ bySession: {} })
+    for (const [id, run] of [...running]) if (run.engine === LOCAL_ENGINE) running.delete(id)
+    usePanePreparation.setState(({ bySession }) => ({
+      bySession: Object.fromEntries(Object.entries(bySession).filter(([id]) => homeOfSession(id) !== LOCAL_ENGINE)),
+    }))
   }
   wanted.set(sessionId, { by: (wanted.get(sessionId)?.by ?? 0) + 1, prepare })
   if (usePanePreparation.getState().bySession[sessionId]?.state !== 'ready') publish(sessionId, LOADING)

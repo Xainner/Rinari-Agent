@@ -1,5 +1,5 @@
 import { createContext, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { LOCAL_ENGINE, engineOfSession } from '../../platform/environments'
+import { LOCAL_ENGINE, homeOfSession } from '../../platform/environments'
 import { processesApi } from '../../services/processes'
 import { environmentOf, useEnvironments } from '../../stores/environments'
 import { knownCapabilities } from '../engine/capabilities'
@@ -80,8 +80,6 @@ interface ProcessScope {
   hasCapability: boolean
   hasIdentity: boolean
 }
-
-const homeOf = (sessionId: string) => engineOfSession(sessionId) ?? LOCAL_ENGINE
 
 interface ProcessesRuntimeContextValue {
   version: number
@@ -180,7 +178,7 @@ export function ProcessRuntimeProvider({
 
   const scopeOf = useCallback((sessionId: string): ProcessScope => {
     const here = propsRef.current
-    const engine = homeOf(sessionId)
+    const engine = homeOfSession(sessionId)
     if (engine === LOCAL_ENGINE) return here
     const can = knownCapabilities(engine, { desktop_processes_v1: here.hasCapability, process_identity_v1: here.hasIdentity })
     return {
@@ -196,20 +194,20 @@ export function ProcessRuntimeProvider({
     // La identidad aprendida pertenece al ámbito anterior.
     instancesRef.current.delete(engine)
     for (const [sessionId, rt] of [...sessionsRef.current]) {
-      if (homeOf(sessionId) !== engine) continue
+      if (homeOfSession(sessionId) !== engine) continue
       if (rt.timer) clearTimeout(rt.timer)
       sessionsRef.current.delete(sessionId)
     }
     bump()
     for (const sessionId of observersRef.current.keys()) {
-      if (homeOf(sessionId) === engine) ensureRef.current(sessionId)
+      if (homeOfSession(sessionId) === engine) ensureRef.current(sessionId)
     }
   }, [bump])
 
   const noteInstanceId = useCallback(
     (sessionId: string, instanceId: string | undefined) => {
       if (typeof instanceId !== 'string' || instanceId === '') return
-      const engine = homeOf(sessionId)
+      const engine = homeOfSession(sessionId)
       const known = instancesRef.current.get(engine)
       if (known === instanceId) return
       // Reinicio invisible para la época local: nueva observación y
@@ -689,7 +687,7 @@ export function ProcessRuntimeProvider({
       // soporta y la observación las trae; el engine las valida antes
       // de actuar y responde STALE_RESOURCE si cambiaron.
       const generation = snapshot.resource.generation
-      const instance = instancesRef.current.get(homeOf(sessionId))
+      const instance = instancesRef.current.get(homeOfSession(sessionId))
       const preconditions =
         canName && instance !== undefined && typeof generation === 'number'
           ? { engine_instance_id: instance, generation }
@@ -808,7 +806,7 @@ export function ProcessRuntimeProvider({
     let stopped = false
     for (const [sessionId, rt] of sessionsRef.current) {
       const scope = scopeOf(sessionId)
-      if (homeOf(sessionId) !== engine || rt.epoch !== scope.epoch) continue
+      if (homeOfSession(sessionId) !== engine || rt.epoch !== scope.epoch) continue
       rt.backoffStep = 0
       if (scope.engineReady && scope.hasCapability) continue
       clearTimer(rt)
@@ -817,7 +815,7 @@ export function ProcessRuntimeProvider({
     }
     if (stopped) bump()
     for (const sessionId of observersRef.current.keys()) {
-      if (homeOf(sessionId) === engine) ensurePolling(sessionId)
+      if (homeOfSession(sessionId) === engine) ensurePolling(sessionId)
     }
   }, [bump, clearTimer, ensurePolling, scopeOf])
 

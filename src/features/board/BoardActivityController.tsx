@@ -24,6 +24,7 @@ import { isDraftPane, useBoardStore } from '../../stores/board'
 import { useBoardAttentionStore, type TerminalSource } from '../../stores/boardAttention'
 import { useBoardStatusStore } from '../../stores/boardStatus'
 import { useEnvironments } from '../../stores/environments'
+import { LOCAL_ENGINE, homeOfSession } from '../../platform/environments'
 import { readMarksOf, useSessionReads } from '../../stores/sessionReads'
 import { knownPendingQuestions, subscribePendingQuestions } from '../questions/usePendingQuestions'
 import { useAttentionIndicators } from '../notifications/attentionIndicators'
@@ -76,9 +77,10 @@ export default function BoardActivityController() {
   const members = useMemo(() => panes.filter((pane) => !isDraftPane(pane)), [panes])
   const memberIds = members.map((pane) => pane.sessionId).join('|')
 
-  // Reinicio del Engine: las transiciones anteriores ya no son comparables.
+  // Reinicio del Engine de este equipo: las transiciones anteriores de lo suyo
+  // ya no son comparables. Lo de un servidor sigue donde iba.
   useEffect(() => {
-    watches.current.clear()
+    for (const id of [...watches.current.keys()]) if (homeOfSession(id) === LOCAL_ENGINE) watches.current.delete(id)
   }, [data.engineGeneration])
 
   useEffect(() => {

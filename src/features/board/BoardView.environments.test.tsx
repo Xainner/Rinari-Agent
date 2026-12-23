@@ -154,6 +154,21 @@ it('an environment that takes long does not hold the answer about the others', a
   await waitFor(() => expect(paneIds()).toEqual(['p1', 'p3']))
 })
 
+it('this computer starting again prepares its own panes, and does not touch the ones of a server', async () => {
+  withServer('ready')
+  layout({ paneId: 'p1', sessionId: 'ses_a', engine: 'local' }, { paneId: 'p2', sessionId: 'ses_far', engine: 'srv_1' })
+  const engine = engineFixture({ sessions: [sessionFixture('ses_a', 'Informe'), sessionFixture('ses_far', 'Lejos')], engineGeneration: 1 })
+  const view = render(<BoardHarness engine={engine}><BoardView /></BoardHarness>)
+  await waitFor(() => expect(screen.queryByText('Preparando sesión…')).toBeNull())
+  expect(engine.ensureSessionReady).toHaveBeenCalledTimes(2)
+
+  vi.mocked(engine.ensureSessionReady).mockClear().mockReturnValue(new Promise(() => {}))
+  view.rerender(<BoardHarness engine={{ ...engine, engineGeneration: 2 }}><BoardView /></BoardHarness>)
+  await waitFor(() => expect(within(screen.getByRole('region', { name: 'Informe' })).getByText('Preparando sesión…')).toBeTruthy())
+  expect(within(screen.getByRole('region', { name: 'Lejos' })).queryByText('Preparando sesión…')).toBeNull()
+  expect(vi.mocked(engine.ensureSessionReady).mock.calls).toEqual([['ses_a']])
+})
+
 it('one of a server without connection is not prepared: it is when the server comes back, by itself', async () => {
   withServer('failed')
   layout({ paneId: 'p1', sessionId: 'ses_a' }, { paneId: 'p2', sessionId: 'ses_far', engine: 'srv_1' })

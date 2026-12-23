@@ -23,7 +23,7 @@ import { readAllUnread } from '../notifications/readMarks'
 import { useKnownPendingQuestions } from '../questions/usePendingQuestions'
 import { selectReasoning, useSessionUiStore } from '../../stores/sessionUi'
 import { useI18n } from '../../i18n'
-import { engineOfSession } from '../../platform/environments'
+import { LOCAL_ENGINE, engineOfSession, homeOfSession } from '../../platform/environments'
 import { useEnvironments } from '../../stores/environments'
 import { offlineNote, sessionConnection } from '../engine/findSession'
 import { useCapabilities, type Capabilities } from '../engine/capabilities'
@@ -106,9 +106,11 @@ export function usePaneSession(sessionId: string): PaneSession {
     () => (offline !== null ? { state: 'offline', message: offline } : prepared ?? LOADING),
     [offline, prepared],
   )
+  // This computer's Rinari starting again says nothing of what lives in a server.
+  const generation = homeOfSession(sessionId) === LOCAL_ENGINE ? data.engineGeneration : undefined
   useEffect(
-    () => (connected ? wantPrepared(sessionId, commands.ensureSessionReady, data.engineGeneration) : undefined),
-    [commands, sessionId, connected, data.engineGeneration],
+    () => (connected ? wantPrepared(sessionId, commands.ensureSessionReady, generation) : undefined),
+    [commands, sessionId, connected, generation],
   )
   // Its server came back and what had been read of it was forgotten: only that
   // step asks again, so one that cannot be read does not ask forever.

@@ -2,7 +2,7 @@
 
 import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { useSessionList } from './useSessionList'
+import { useSessionList, type PrepareSessionResult } from './useSessionList'
 import type { SessionSummary } from '../../services/engine'
 import { useProjectExpansionStore } from '../../stores/projectExpansion'
 import { useAgencyStore } from '../../stores/agency'
@@ -13,10 +13,11 @@ vi.mock('sonner', () => ({
   toast: { error: vi.fn(), warning: vi.fn(), success: vi.fn() },
 }))
 
-const { openSession, sessions, sessionHistory, sessionGet, createSession, projectList } = vi.hoisted(() => ({
+const { openSession, sessions, sessionHistory, sessionTimeline, sessionGet, createSession, projectList } = vi.hoisted(() => ({
   openSession: vi.fn(),
   sessions: vi.fn(),
   sessionHistory: vi.fn(),
+  sessionTimeline: vi.fn(),
   sessionGet: vi.fn(),
   createSession: vi.fn(),
   projectList: vi.fn(),
@@ -44,7 +45,7 @@ vi.mock('../../services/engine', async () => {
       sessionGet,
       createSession,
       projectList,
-      sessionTimeline: vi.fn(),
+      sessionTimeline,
     },
     commandMessage: (error: unknown) => String(error),
   }
@@ -85,8 +86,11 @@ function setup() {
   sessions.mockReset()
   sessionHistory.mockReset()
   sessionHistory.mockResolvedValue({ session_id: '', messages: [], total: 0, has_more: false })
-  return renderHook(() =>
-    useSessionList({ dispatch: vi.fn(), engineReady: false, timelineEnabled: false }),
+  sessionTimeline.mockReset()
+  sessionTimeline.mockResolvedValue({ turns: [], has_more: false })
+  return renderHook(
+    ({ generation }) => useSessionList({ dispatch: vi.fn(), engineReady: false, timelineEnabled: false, engineGeneration: generation }),
+    { initialProps: { generation: 1 } },
   )
 }
 
@@ -390,6 +394,56 @@ describe('useSessionList session visibility', () => {
     await act(async () => { await result.current.prepareSession('far') })
     expect(sessionHistory.mock.calls.map(([id]) => id)).toEqual(['far'])
     expect(result.current.historyPhases.far).toBe('loaded')
+    resetEnvironmentsForTests()
+  })
+
+  it('this computer starting again forgets what was read of it, not what lives in a server', async () => {
+    const { result, rerender } = setup()
+    for (const id of ['far', 'late']) rememberSessionEngine(id, 'srv_1')
+    sessionHistory.mockImplementation(async (id: string) => ({ session_id: id, messages: [], total: 3, has_more: false }))
+    sessionGet.mockImplementation(async (id: string) => ({ session: summary(id) }))
+    openSession.mockImplementation(async (id: string) => ({ session: summary(id), created: false, warnings: [] }))
+    await act(async () => {
+      await result.current.prepareSession('a')
+      await result.current.prepareSession('far')
+    })
+    const opening = deferred<{ session: SessionSummary; created: boolean; warnings: string[] }>()
+    openSession.mockReturnValueOnce(opening.promise)
+    let late!: Promise<PrepareSessionResult>
+    act(() => { late = result.current.prepareSession('late') })
+    await act(async () => { rerender({ generation: 2 }) })
+    expect(result.current.historyPhases).toEqual({ far: 'loaded' })
+    expect(Object.keys(result.current.historyInfo)).toEqual(['far'])
+
+    // What was being asked to that server is still its answer.
+    await act(async () => {
+      opening.resolve({ session: summary('late'), created: false, warnings: [] })
+      expect(await late).toMatchObject({ ok: true })
+    })
+    sessionHistory.mockClear()
+    await act(async () => {
+      await result.current.prepareSession('far')
+      await result.current.prepareSession('a')
+    })
+    expect(sessionHistory.mock.calls.map(([id]) => id)).toEqual(['a'])
+    resetEnvironmentsForTests()
+  })
+
+  it.each([
+    ['has it', { activity_timeline_v1: true }, ['far']],
+    ['does not have it', { desktop_terminal_v1: true }, []],
+    ['has not said', {}, ['far']],
+  ])('the activity of a conversation of a server that %s, with this computer still starting', async (_name, capabilities, asked) => {
+    const { result } = setup()
+    const before = useEnvironments.getState().environments
+    useEnvironments.setState({ environments: [{ engine: 'srv_1', kind: 'remote', state: 'ready', name: 'Taller', machineName: null, environmentId: null, capabilities } as EnvironmentView] })
+    rememberSessionEngine('far', 'srv_1')
+    await act(async () => {
+      await result.current.loadSessionHistory('a')
+      await result.current.loadSessionHistory('far')
+    })
+    expect(sessionTimeline.mock.calls.map(([id]) => id)).toEqual(asked)
+    useEnvironments.setState({ environments: before })
     resetEnvironmentsForTests()
   })
 

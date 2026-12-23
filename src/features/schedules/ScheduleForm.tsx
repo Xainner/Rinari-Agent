@@ -9,6 +9,9 @@ import { commandMessage, engineApi, type ScheduleNotify, type ScheduleSpec, type
 import { useEngineData } from '../engine/EngineContext'
 import { FullAccessDialog } from '../permissions/FullAccessDialog'
 import { SCHEDULES_CHANGED_EVENT, draftProblem, emptyCommand, runsHere, useScheduleForm } from './scheduleModel'
+import SchedulePreviewTimes from './SchedulePreviewTimes'
+import { useCapabilities } from '../engine/capabilities'
+import { Switch } from '../../components/ui/switch'
 import ScheduleSpecField from './ScheduleSpecField'
 import NotifyField, { quietReminder } from './NotifyField'
 
@@ -45,6 +48,8 @@ export default function ScheduleForm() {
   const [saving, setSaving] = useState(false)
   const [confirmFull, setConfirmFull] = useState(false)
 
+  const can = useCapabilities(open?.engine)
+
   useEffect(() => {
     setDraft(open ? open.draft : null)
     setError('')
@@ -61,6 +66,7 @@ export default function ScheduleForm() {
   // «Repetir aquí»: la conversación pone el modelo, el modo y los permisos.
   const here = draft.kind === 'agent' && runsHere(draft)
   const quiet = quietReminder(draft)
+  const runsTurn = draft.kind === 'agent' || (draft.kind === 'command' && command.on_result === 'agent')
 
   const save = async () => {
     const problem = draftProblem(draft, t)
@@ -77,6 +83,8 @@ export default function ScheduleForm() {
         const onResult = command.on_result ?? 'notify_failure'
         if (onResult !== 'agent') payload.notify = ON_RESULT_NOTIFY[onResult]
       } else delete payload.command
+      // Only a task that runs a turn has a previous result to be given.
+      if (!runsTurn) delete payload.use_last_result
       if (payload.session_id && !here) payload.target = 'new_session'
       // Aquí no se ven el proyecto, el modelo, los permisos ni las skills: no
       // se manda lo que quedó de antes en el borrador.
@@ -193,6 +201,17 @@ export default function ScheduleForm() {
           )}
 
           <ScheduleSpecField spec={spec} onChange={setSpec} />
+          {can.schedule_times_v1 && <SchedulePreviewTimes spec={spec} engine={open.engine} />}
+
+          {runsTurn && can.schedule_continuity_v1 && (
+            <label className="flex items-start gap-3 text-sm text-[var(--text)]">
+              <span className="min-w-0 flex-1">
+                <span className="block">{t('schedules.form.lastResult')}</span>
+                <span className="block text-xs text-[var(--text-subtle)]">{t('schedules.form.lastResultHint')}</span>
+              </span>
+              <Switch aria-label={t('schedules.form.lastResult')} checked={draft.use_last_result === true} onCheckedChange={(use_last_result) => update({ use_last_result })} />
+            </label>
+          )}
 
           {draft.kind !== 'command' ? (
             <NotifyField value={draft.notify ?? 'all'} onChange={(notify) => update({ notify })} />

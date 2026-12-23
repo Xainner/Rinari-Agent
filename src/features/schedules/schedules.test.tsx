@@ -1086,3 +1086,31 @@ describe('the task screen with a Rinari that says more', () => {
     expect(engineApi.scheduleSeen).not.toHaveBeenCalled()
   })
 })
+
+describe('the form with a Rinari that previews and keeps results', () => {
+  beforeEach(() => { engineCan.value = { schedule_times_v1: true, schedule_continuity_v1: true } })
+  afterEach(() => { engineCan.value = {} })
+
+  it('shows the next times or why not, and sends «use the previous result»', async () => {
+    vi.mocked(engineApi.schedulePreview).mockResolvedValue({ next_runs: [{ at: 1_790_000_000, local: '2026-09-21T08:00:00+00:00' }], timezone: { name: 'x', utc_offset: '+00:00' } })
+    useScheduleForm.getState().openEdit(task(), 'srv')
+    wrap(<ScheduleForm />)
+    expect((await screen.findByTestId('schedule-preview')).textContent).toContain('Próximas: ')
+    expect(engineApi.schedulePreview).toHaveBeenLastCalledWith({ kind: 'daily', time: '08:30' }, 'srv')
+    fireEvent.click(screen.getByRole('switch', { name: 'Tener en cuenta el resultado anterior' }))
+    vi.mocked(engineApi.schedulePreview).mockRejectedValue(new Error('That date never comes.'))
+    fireEvent.change(screen.getByLabelText(t('schedules.form.time')), { target: { value: '09:45' } })
+    expect((await screen.findByRole('alert')).textContent).toBe('That date never comes.')
+    fireEvent.click(screen.getByRole('button', { name: t('schedules.form.save') }))
+    await waitFor(() => expect(engineApi.scheduleUpdate).toHaveBeenCalledWith('sch_1', expect.objectContaining({ use_last_result: true }), 'srv'))
+  })
+
+  it('an older Rinari is asked nothing and offers no switch', async () => {
+    engineCan.value = {}
+    useScheduleForm.getState().openEdit(task())
+    wrap(<ScheduleForm />)
+    await new Promise((resolve) => setTimeout(resolve, 450))
+    expect(engineApi.schedulePreview).not.toHaveBeenCalled()
+    expect(screen.queryByRole('switch', { name: 'Tener en cuenta el resultado anterior' })).toBeNull()
+  })
+})

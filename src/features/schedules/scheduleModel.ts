@@ -141,6 +141,7 @@ export function draftFromTask(task: ScheduledTask): ScheduledTaskInput {
     ...(task.target === 'this_conversation' && task.session_id ? { target: task.target, session_id: task.session_id } : {}),
     // Without it, editing showed «Cada vuelta» for a muted task (22-oct).
     ...(task.notify ? { notify: task.notify } : {}),
+    ...(task.use_last_result !== undefined ? { use_last_result: task.use_last_result } : {}),
   }
 }
 

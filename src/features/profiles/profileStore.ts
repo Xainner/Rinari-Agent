@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { contextEngine } from '../../platform/environments'
+import { contextEngine, LOCAL_ENGINE } from '../../platform/environments'
 import { engineApi, type ProfileBundle } from '../../services/engine'
 
 /** Engine events that change which profile is active or what belongs to each. */
@@ -12,6 +12,11 @@ interface ProfileState {
   engine: string | null
   profiles: ProfileBundle[]
   loaded: boolean
+  /**
+   * What this computer answered last. Boards follows it, whatever environment
+   * Normal is using.
+   */
+  local: { activeId: string | null; profiles: ProfileBundle[] } | null
   /** Bumps whenever what each profile holds may have changed (refetch lists). */
   revision: number
   load(): Promise<void>
@@ -30,14 +35,23 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
   profiles: [],
   loaded: false,
   revision: 0,
+  local: null,
   load: async () => {
     const engine = contextEngine()
+    const answerHere = (result: { profiles: ProfileBundle[]; active_id?: string }) =>
+      set({ local: { profiles: result.profiles, activeId: result.active_id ?? null } })
+    // With a server in use its answer says nothing of this computer's.
+    const here = engine === LOCAL_ENGINE ? null : engineApi.bundleList(LOCAL_ENGINE).then(answerHere, () => undefined)
     try {
       const result = await engineApi.bundleList()
+      if (engine === LOCAL_ENGINE) answerHere(result)
       set({ profiles: result.profiles, activeId: result.active_id ?? null, engine, loaded: true })
     } catch {
-      set({ loaded: true })
+      // No answer is not «no profiles»: what was known stays. A server that did
+      // not answer must not pass for this computer either.
+      if (engine !== LOCAL_ENGINE && get().engine === null) set({ engine })
     }
+    await here
   },
   activate: async (id) => {
     const engine = contextEngine()
@@ -48,6 +62,7 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
       activeId: result.active_id,
       engine,
       profiles: state.profiles.map((profile) => ({ ...profile, active: profile.id === result.active_id })),
+      local: engine === LOCAL_ENGINE && state.local ? { ...state.local, activeId: result.active_id } : state.local,
       revision: state.revision + 1,
     }))
     void get().load()

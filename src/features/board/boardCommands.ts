@@ -5,10 +5,9 @@ import { useBoardStore, type CollapsibleStatus } from '../../stores/board'
 import { unreadTurnIds, useBoardAttentionStore } from '../../stores/boardAttention'
 import { useBoardStatusStore } from '../../stores/boardStatus'
 import { useUIStore } from '../../stores/ui'
-import { useProfileStore } from '../profiles/profileStore'
 import { switchToProfileOf } from '../profiles/useProfileWorkspace'
 import { readAllUnread } from '../notifications/readMarks'
-import { focusedPane, paneProfile, visiblePanes } from './profilePanes'
+import { focusedPane, paneProfile, visiblePanes, boardProfile } from './profilePanes'
 
 /**
  * Comandos del board con destino estable (los stores). Toolbar, menú, paleta y
@@ -103,7 +102,7 @@ export interface AskedPanes {
 }
 
 export function askedPanes(): AskedPanes {
-  return { profileId: useProfileStore.getState().activeId, paneIds: visiblePanes().map((pane) => pane.paneId) }
+  return { profileId: boardProfile(), paneIds: visiblePanes().map((pane) => pane.paneId) }
 }
 
 /**
@@ -112,7 +111,7 @@ export function askedPanes(): AskedPanes {
  * and says so (`false`): that board is not the one the question was about.
  */
 export function removeAskedPanes(asked: AskedPanes): boolean {
-  if (useProfileStore.getState().activeId !== asked.profileId) return false
+  if (boardProfile() !== asked.profileId) return false
   const shown = new Set(visiblePanes().map((pane) => pane.paneId))
   useBoardStore.getState().removePanes(asked.paneIds.filter((paneId) => shown.has(paneId)))
   return true

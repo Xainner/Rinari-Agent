@@ -83,7 +83,9 @@ Project headers collapse their sessions. Composer selectors close upon selection
 - **Un board por perfil.** El store guarda los paneles de todos los perfiles;
   `profilePanes` decide cuáles se ven y en qué orden, dentro y fuera de React, y
   el store se lo pregunta antes de tocar más de un panel. Barra, comandos,
-  atajos, campana, foco y contadores actúan solo sobre los visibles; las
+  atajos, campana, foco y contadores actúan solo sobre los visibles. Manda el
+  perfil activo de este equipo, no el del servidor que use Normal; un panel de un
+  perfil que ya no existe se muestra con el predeterminado; las
   sesiones que se siguen (`BoardActivityController`) son las de todos. Cada
   perfil conserva su foco y su modo foco (`selections`). Cada panel guarda su
   perfil y el entorno de su conversación: al abrir, el board sabe de quién es

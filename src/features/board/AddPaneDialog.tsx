@@ -19,7 +19,7 @@ import { useBoardStore } from '../../stores/board'
 import { useProfilePanes } from './profilePanes'
 import { panesOnFolderOf } from './sharedFolder'
 import { useProjectExpansionStore } from '../../stores/projectExpansion'
-import { inProfile, useProfileStore } from '../profiles/profileStore'
+import { onBoardOf, useBoardProfile } from './profilePanes'
 import { useCreateProjectStore } from '../projects/createProjectStore'
 import { useEnvironments } from '../../stores/environments'
 import { SearchClearButton } from '../../components/ui/SearchField'
@@ -62,9 +62,9 @@ export default function AddPaneDialog({ open, onOpenChange, onAdded, onAddDraft 
 
   const shown = useProfilePanes()
   const onBoard = useMemo(() => new Set(shown.map((pane) => pane.sessionId)), [shown])
-  const activeProfileId = useProfileStore((state) => state.activeId)
+  const activeProfileId = useBoardProfile()
   const visibleProjects = useMemo(
-    () => data.projects.filter((project) => !project.archived && inProfile(project, activeProfileId)),
+    () => data.projects.filter((project) => !project.archived && onBoardOf(project.rinari_profile_id, activeProfileId)),
     [data.projects, activeProfileId],
   )
   const projects = useMemo(() => {
@@ -77,7 +77,7 @@ export default function AddPaneDialog({ open, onOpenChange, onAdded, onAddDraft 
     const needle = query.trim().toLocaleLowerCase()
     // The ones of the sidebar: one that was interrupted is there too, to go on with it.
     return data.sessions.filter((session) =>
-      inProfile(session, activeProfileId) &&
+      onBoardOf(session.rinari_profile_id, activeProfileId) &&
       (!needle || (session.title ?? '').toLocaleLowerCase().includes(needle)),
     )
   }, [data.sessions, query, activeProfileId])

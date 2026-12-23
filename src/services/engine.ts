@@ -2494,7 +2494,9 @@ export const engineApi = {
     platform().command<{ session_id: string; removed: number }>("queue_clear", { session_id }),
   queueResume: (session_id: string) =>
     platform().command<{ session_id: string; resumed: number }>("queue_resume", { session_id }),
-  bundleList: () => platform().command<{ profiles: ProfileBundle[]; active_id?: string }>("bundle_list"),
+  bundleList: (engine?: string) => engine
+    ? platform().command<{ profiles: ProfileBundle[]; active_id?: string }>("bundle_list", undefined, { engine })
+    : platform().command<{ profiles: ProfileBundle[]; active_id?: string }>("bundle_list"),
   bundleActive: () => platform().command<{ active_id: string; profile: ProfileBundle }>('bundle_active'),
   /** Switch the workspace: new work goes there and the lists show its work. */
   bundleActivate: (id: string) =>

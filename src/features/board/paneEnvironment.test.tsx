@@ -23,11 +23,12 @@ import { useComposerStore } from '../../stores/composer'
 import { resetSessionDockForTests, useSessionDockStore } from '../../stores/sessionDock'
 import { resetEnvironmentCatalogsForTests } from '../engine/environmentCatalog'
 import { useCreateProjectStore } from '../projects/createProjectStore'
+import { folderKey } from '../projects/workRoot'
 import { resetPendingQuestionsForTests } from '../questions/usePendingQuestions'
 import { chooseOption } from '../../test/select'
 import BoardView from './BoardView'
 import { resetPanePreparationForTests } from './panePreparation'
-import { BoardHarness, engineFixture, projectFixture, sessionFixture } from './testUtils'
+import { BoardHarness, engineFixture, gitStatusFixture, projectFixture, sessionFixture } from './testUtils'
 
 const environment = (engine: string, state: EnvironmentView['state'], name: string | null = null): EnvironmentView => ({
   engine, name, machineName: null, kind: engine === 'local' ? 'local' : 'remote', state, environmentId: null, capabilities: {},
@@ -224,6 +225,19 @@ it('«Abrir carpeta…» asks for a folder of where the conversation will be', a
   await user.click(screen.getByRole('button', { name: 'Usar esta carpeta' }))
   await waitFor(() => expect(useCreateProjectStore.getState()).toMatchObject({ open: true, paths: ['/srv/web'], options: { engine: 'srv_1' } }))
   expect(asked('project_folders_validate')).toEqual(['srv_1'])
+})
+
+it('the same path in this computer and in a server is not a shared folder, and each has its own changes', async () => {
+  rememberSessionEngine('ses_far', 'srv_1')
+  useBoardStore.getState().hydrate({ ...defaultBoard(), panes: [{ paneId: 'near', sessionId: 'ses_a' }, { paneId: 'far', sessionId: 'ses_far', engine: 'srv_1' }] })
+  const engine = fixture({
+    sessions: [sessionFixture('ses_a', 'Cerca', 'proj_a'), sessionFixture('ses_far', 'Lejos', 'proj_far', { project_root: '/repo/proj_a' })],
+    projectStatusByRoot: { '/repo/proj_a': gitStatusFixture('/repo/proj_a'), [folderKey('/repo/proj_a', 'srv_1')]: gitStatusFixture('/repo/proj_a', 'dev', 1) },
+  })
+  render(<BoardHarness engine={engine}><BoardView /></BoardHarness>)
+  expect(screen.queryByText('Proyecto compartido')).toBeNull()
+  expect(pane('far').getByText('Revisar cambios')).toBeTruthy()
+  expect(pane('near').queryByText('Revisar cambios')).toBeNull()
 })
 
 it('nothing that the side panel or the summary of a pane shows is asked anywhere else', async () => {

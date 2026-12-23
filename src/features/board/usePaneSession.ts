@@ -18,7 +18,7 @@ import {
 import { unreadTurnIds, useBoardAttentionStore } from '../../stores/boardAttention'
 import { useSessionReads } from '../../stores/sessionReads'
 import { useProjectRootWatch } from '../projects/useProjectRootWatch'
-import { workRoot } from '../projects/workRoot'
+import { folderKey, workRoot } from '../projects/workRoot'
 import { readAllUnread } from '../notifications/readMarks'
 import { useKnownPendingQuestions } from '../questions/usePendingQuestions'
 import { selectReasoning, useSessionUiStore } from '../../stores/sessionUi'
@@ -127,8 +127,9 @@ export function usePaneSession(sessionId: string): PaneSession {
     if (record.project_id) return data.projects.find((item) => item.id === record.project_id) ?? null
     return data.projects.find((item) => item.root === record.project_root) ?? null
   }, [data.projects, record])
-  const gitStatus = gitRoot ? (data.projectStatusByRoot[gitRoot] ?? null) : null
-  const gitError = gitRoot ? (data.projectStatusErrorByRoot[gitRoot] ?? null) : null
+  const folder = gitRoot ? folderKey(gitRoot, engineOfSession(sessionId)) : null
+  const gitStatus = folder ? (data.projectStatusByRoot[folder] ?? null) : null
+  const gitError = folder ? (data.projectStatusErrorByRoot[folder] ?? null) : null
   const catalog = useEnvironmentCatalog(engineOfSession(sessionId))
   const activeModel = useMemo(() => selectSessionModel(catalog.models, record), [catalog.models, record])
 

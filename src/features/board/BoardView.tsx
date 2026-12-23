@@ -2,7 +2,8 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type Mutab
 import { toast } from 'sonner'
 import { useI18n } from '../../i18n'
 import type { SessionSummary } from '../../services/engine'
-import { workRoot } from '../projects/workRoot'
+import { engineOfSession } from '../../platform/environments'
+import { folderKey, workRoot } from '../projects/workRoot'
 import { ResizeHandle } from '../../components/ui/resize-handle'
 import { useDragResize } from '../../hooks/useDragResize'
 import { useEngineCommands, useEngineData } from '../engine/EngineContext'
@@ -51,9 +52,10 @@ export function collapsedVariantFor(panes: BoardPane[], fitToView: boolean, avai
   return expanded + strips + columns * COLUMN_WIDTH <= available ? 'column' : 'strip'
 }
 
-function canonicalRoot(session: SessionSummary | undefined): string | null {
-  if (!session || session.kind !== 'PROJECT') return null
-  return workRoot(session)
+/** The folder where a conversation of a project works: the same path of two environments is two of them. */
+function workFolder(session: SessionSummary | undefined): string | null {
+  const root = session?.kind === 'PROJECT' ? workRoot(session) : null
+  return session && root ? folderKey(root, engineOfSession(session.id)) : null
 }
 
 /** Separador entre paneles: ajusta siempre el panel expandido a su izquierda. */
@@ -266,14 +268,14 @@ export default function BoardView({ actionsRef }: { actionsRef?: MutableRefObjec
     return () => window.clearTimeout(timer)
   }, [pointed])
 
-  // -- raíces compartidas ---------------------------------------------------
+  // -- carpetas compartidas -------------------------------------------------
   const sharedRoots = useMemo(() => {
     const counts = new Map<string, number>()
     for (const pane of panes) {
-      const root = canonicalRoot(data.sessionsById[pane.sessionId])
-      if (root) counts.set(root, (counts.get(root) ?? 0) + 1)
+      const folder = workFolder(data.sessionsById[pane.sessionId])
+      if (folder) counts.set(folder, (counts.get(folder) ?? 0) + 1)
     }
-    return new Set([...counts.entries()].filter(([, count]) => count > 1).map(([root]) => root))
+    return new Set([...counts.entries()].filter(([, count]) => count > 1).map(([folder]) => folder))
   }, [panes, data.sessionsById])
 
   const openSingle = useCallback((sessionId: string) => {
@@ -304,14 +306,14 @@ export default function BoardView({ actionsRef }: { actionsRef?: MutableRefObjec
           <>
             <div ref={paneRowRef} className="board-pane-row">
               {panes.map((pane, index) => {
-                const root = canonicalRoot(data.sessionsById[pane.sessionId])
+                const folder = workFolder(data.sessionsById[pane.sessionId])
                 return (
                   <Fragment key={pane.paneId}>
                     <SessionPane
                       pane={pane}
                       focused={pane.paneId === focusedPaneId}
                       pointed={pane.paneId === pointed?.paneId}
-                      sharedRoot={root !== null && sharedRoots.has(root)}
+                      sharedRoot={folder !== null && sharedRoots.has(folder)}
                       canMoveLeft={index > 0}
                       canMoveRight={index < panes.length - 1}
                       onFocus={focusPane}

@@ -1919,9 +1919,10 @@ export const engineApi = {
     platform().command<{ sources: McpImportSource[], candidates: McpImportCandidate[] }>("mcp_import_scan", { ...input }),
   mcpImportApply: (input: { keys: string[]; names?: Record<string, string>; sources?: string[]; json?: unknown }) =>
     platform().command<McpImportResult>("mcp_import_apply", { ...input }),
-  mcpProjectOffersList: (path: string) => platform().command<McpProjectOffers>("mcp_project_offers_list", { path }),
-  mcpProjectOffersDecide: (path: string, decisions: Array<{ key: string; accept: boolean; name?: string }>) =>
-    platform().command<McpImportResult & { project: string }>("mcp_project_offers_decide", { path, decisions }),
+  mcpProjectOffersList: (path: string, engine?: string) =>
+    platform().command<McpProjectOffers>("mcp_project_offers_list", { path }, engine ? { engine } : undefined),
+  mcpProjectOffersDecide: (path: string, decisions: Array<{ key: string; accept: boolean; name?: string }>, engine?: string) =>
+    platform().command<McpImportResult & { project: string }>("mcp_project_offers_decide", { path, decisions }, engine ? { engine } : undefined),
   soulSettingsGet: () =>
     platform().command<{ settings: { character_intensity: 'minimal' | 'balanced' | 'full'; options: string[]; default: string } }>("soul_settings_get"),
   soulSettingsSet: (character_intensity: 'minimal' | 'balanced' | 'full') =>
@@ -2636,12 +2637,12 @@ export const engineApi = {
   },
   projectGet: (projectId: string) =>
     platform().command<{ project: ProjectSummary }>('project_get', { project_id: projectId }),
-  projectAdd: (path: string, name?: string, description?: string) =>
+  projectAdd: (path: string, name?: string, description?: string, engine?: string) =>
     platform().command<{ project: ProjectSummary; created: boolean }>('project_add', {
       path,
       name: name ?? null,
       description: description ?? null,
-    }),
+    }, engine ? { engine } : undefined),
   projectUpdate: (
     projectId: string,
     patch: ProjectPatch,
@@ -2669,20 +2670,21 @@ export const engineApi = {
       sessions_deleted: number;
       filesystem_deleted: false;
     }>('project_delete', { project_id: projectId }),
-  projectOpen: (path: string) =>
+  projectOpen: (path: string, engine?: string) =>
     platform().command<{ project: ProjectSummary; session: SessionSummary; created: boolean }>(
       "project_open",
       { path },
+      engine ? { engine } : undefined,
     ),
   projectStatus: (path: string, engine?: string) =>
     platform().command<ProjectStatus>("project_status", { path }, engine ? { engine } : undefined),
-  projectIntelligence: (path: string) =>
-    platform().command<ProjectIntelligence>("project_intelligence", { path }),
-  projectTrust: (path: string) =>
+  projectIntelligence: (path: string, engine?: string) =>
+    platform().command<ProjectIntelligence>("project_intelligence", { path }, engine ? { engine } : undefined),
+  projectTrust: (path: string, engine?: string) =>
     platform().command<{
       project: { root: string };
       trust: { state: string; canonical_path: string; fingerprint: string | null; trusted_at: string };
-    }>("project_trust", { path }),
+    }>("project_trust", { path }, engine ? { engine } : undefined),
   closeSession: (reference: string) =>
     platform().command<{ session: SessionSummary }>("session_close", { reference }),
   deleteSession: (reference: string, cascade?: boolean) =>

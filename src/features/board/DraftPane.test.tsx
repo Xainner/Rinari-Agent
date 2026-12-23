@@ -6,6 +6,8 @@ installMockPlatform()
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
+const toastWarning = vi.hoisted(() => vi.fn())
+vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { warning: toastWarning, error: vi.fn(), success: vi.fn(), info: vi.fn() }) }))
 vi.mock('../../services/desktop', () => ({
   desktopApi: { questions: vi.fn(async () => ({ questions: [] })), readFile: vi.fn(), answer: vi.fn() },
 }))
@@ -13,6 +15,7 @@ vi.mock('../../services/desktop', () => ({
 import { BOARD_STORAGE_KEY, CLOSED_DRAFTS_MAX, defaultBoard, flushBoardPersistence, normalizeBoard, paneDraftKey, useBoardStore } from '../../stores/board'
 import { useComposerStore } from '../../stores/composer'
 import { resetSessionDockForTests } from '../../stores/sessionDock'
+import { useProfileStore } from '../profiles/profileStore'
 import { resetPendingQuestionsForTests } from '../questions/usePendingQuestions'
 import BoardView from './BoardView'
 import { BoardHarness, engineFixture, projectFixture, sessionFixture } from './testUtils'
@@ -83,6 +86,26 @@ it('a pane whose model could not be set drops it and shows the model its convers
   fireEvent.keyDown(box, { key: 'Enter' })
   await waitFor(() => expect(useBoardStore.getState().panes[0].draft).toMatchObject({ sessionId: 'ses_new', model: null }))
   await waitFor(() => expect(within(region).getByTitle('Elegir modelo').textContent).toContain('Global'))
+})
+
+it('the warning of a shared folder names the panes on screen, not the ones of another profile', async () => {
+  const engine = engineFixture({
+    projects: [projectFixture('proj_a', 'Backend API', { rinari_profile_id: 'work' })],
+    sessions: [
+      sessionFixture('ses_a', 'Aqui', 'proj_a', { rinari_profile_id: 'work' }),
+      sessionFixture('ses_b', 'Personal', 'proj_a', { rinari_profile_id: 'home' }),
+    ],
+  })
+  useProfileStore.setState({ activeId: 'work' })
+  useBoardStore.getState().addPane('ses_a')
+  useBoardStore.getState().addPane('ses_b')
+  useBoardStore.getState().addDraftPane(null)
+  render(<BoardHarness engine={engine}><BoardView /></BoardHarness>)
+  fireEvent.click(within(screen.getByRole('region', { name: 'Nueva conversación' })).getByTestId('composer-project-chip'))
+  fireEvent.click((await screen.findAllByTestId('composer-project-option')).find((option) => option.textContent?.includes('Backend API'))!)
+  await waitFor(() => expect(toastWarning).toHaveBeenCalledTimes(1))
+  expect(toastWarning.mock.calls[0][1].description).toContain('ya está abierto en: Aqui.')
+  act(() => useProfileStore.setState({ activeId: null }))
 })
 
 it('asking again for an empty draft of the same destination focuses it instead of adding another', () => {

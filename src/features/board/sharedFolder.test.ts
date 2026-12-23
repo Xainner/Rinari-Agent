@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import type { BoardPane } from '../../stores/board'
+import { rememberSessionEngine, resetEnvironmentsForTests } from '../../platform/environments'
 import { panesOnFolderOf } from './sharedFolder'
 import { projectFixture, sessionFixture } from './testUtils'
 
@@ -22,4 +23,15 @@ it('two panes share a folder by where they really write, not by their project', 
   ]
   expect(panesOnFolderOf(project, panes, Object.fromEntries(sessions.map((session) => [session.id, session])), 'Conversación nueva'))
     .toEqual(['En la carpeta', 'Por un enlace', 'De visita', 'Conversación nueva'])
+})
+
+it('the same path of another environment is another folder', () => {
+  const project = projectFixture('proj_a', 'Backend API')
+  const sessions = [sessionFixture('ses_here', 'Aqui', 'proj_a'), sessionFixture('ses_far', 'Alla', 'proj_far', { project_root: '/repo/proj_a' })]
+  const byId = Object.fromEntries(sessions.map((session) => [session.id, session]))
+  const panes = sessions.map((session) => pane(session.id))
+  expect(panesOnFolderOf(project, panes, byId, 'Conversación nueva')).toEqual(['Aqui', 'Alla'])
+  rememberSessionEngine('ses_far', 'srv_1')
+  expect(panesOnFolderOf(project, panes, byId, 'Conversación nueva')).toEqual(['Aqui'])
+  resetEnvironmentsForTests()
 })

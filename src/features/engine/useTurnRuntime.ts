@@ -108,7 +108,7 @@ export function useTurnRuntime(options: { onSessionsChanged: () => void }) {
       // El aviso de «Rinari retomó…» lo da el notificador, con las reglas de los demás (#24).
       if (event.event === 'session.resume.updated') applyResumeEvent(event.payload)
       if (event.event === 'browser.external.changed') applyExternalBrowserEvent(event.payload)
-      if (event.event === 'project.trust.changed') applyTrustChangedEvent(event.payload)
+      if (event.event === 'project.trust.changed') applyTrustChangedEvent(event.payload, event.engine)
       applyFollowupEvent(event.event, event.payload)
       applyChildEvent(event.event, event.payload)
       if (event.event === 'session.renamed') markRenamedFromEvent(event.payload)

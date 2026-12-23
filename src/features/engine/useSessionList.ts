@@ -516,7 +516,7 @@ export function useSessionList(options: {
         const root = opened.session.project_root
         if (root && trustAsked.current.has(root)) continue
         const project = opened.session.project_id ?? opened.session.project_root ?? id
-        warnUntrustedOnce(project, root, opened.trust_state, `project-trust-${project}`)
+        warnUntrustedOnce(project, root, opened.trust_state, `project-trust-${project}`, engineOfSession(id))
         continue
       }
       if (warning.startsWith('[git-branch]') && opened.branch_change) {

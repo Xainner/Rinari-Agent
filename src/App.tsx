@@ -6,6 +6,7 @@ import { platform } from './platform'
 import { followNoticeSwitch, refreshNotificationSupport } from './services/notifications'
 import { toast } from 'sonner'
 import { warnUntrusted } from './features/projects/trustWarning'
+import { folderKey } from './features/projects/workRoot'
 import { ProjectOffersPrompt } from './features/connectors/ProjectOffersPrompt'
 import { listenConnectorEvents } from './features/connectors/connectorStore'
 import { IdCard, X } from 'lucide-react'
@@ -207,7 +208,7 @@ function App() {
     await session.refreshSessions()
     await session.refreshProjects()
     await session.selectSession(opened.session.id)
-    void engineApi.projectIntelligence(root)
+    void engineApi.projectIntelligence(root, LOCAL_ENGINE)
       .then(async (intel) => {
         if (intel.instructions.trusted) return
         const state = intel.instructions.trust_state
@@ -1392,9 +1393,9 @@ function App() {
               return (projectId !== null && s.project_id === projectId) || s.project_root === projectRoot
             })}
             activeId={session.activeSession}
-            status={session.projectStatusByRoot[projectRoot] ?? null}
-            statusError={session.projectStatusErrorByRoot[projectRoot] ?? null}
-            intel={session.projectIntelByRoot[projectRoot] ?? null}
+            status={session.projectStatusByRoot[folderKey(projectRoot)] ?? null}
+            statusError={session.projectStatusErrorByRoot[folderKey(projectRoot)] ?? null}
+            intel={session.projectIntelByRoot[folderKey(projectRoot)] ?? null}
             onBack={goChat}
             onSelectSession={(id) => {
               void session.selectSession(id)
@@ -1406,7 +1407,7 @@ function App() {
             }}
             onEnsure={() => {
               void session.loadProjectStatus(projectRoot)
-              if (!session.projectIntelByRoot[projectRoot]) {
+              if (!session.projectIntelByRoot[folderKey(projectRoot)]) {
                 void session.loadProjectIntelligence(projectRoot)
               }
             }}

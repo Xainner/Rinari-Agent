@@ -22,7 +22,7 @@ import { showUsageReport } from '../usage/usageReport'
 import { useAgentRunningCount } from '../terminal/agentTab'
 import { useFileWorkspace } from '../files/FileWorkspace'
 import { branchChangeText } from '../engine/useSessionList'
-import { workRoot } from '../projects/workRoot'
+import { folderKey, workRoot } from '../projects/workRoot'
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover'
 import type { TurnTimeline } from '../activity/types'
 import { compareUrl, useConversationSummary, useRepoStatus } from './summaryData'
@@ -115,7 +115,7 @@ function Panel({ sessionId, record, timelines, onClose }: { sessionId: string; r
   const root = record?.project_root ?? null
   const work = workRoot(record)
   const folder = work ?? record?.current_cwd ?? null
-  const gitStatus = work ? data?.projectStatusByRoot[work] ?? null : null
+  const gitStatus = work ? data?.projectStatusByRoot[folderKey(work, engineOfSession(sessionId))] ?? null : null
   const git = gitStatus?.status?.available ? gitStatus.status : null
   const branchNotice = useBranchNoticeStore((state) => state.bySession[sessionId])
   // The models are the ones of where it lives: until it has said them, its id is no name to show.

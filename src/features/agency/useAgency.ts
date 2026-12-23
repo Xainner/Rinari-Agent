@@ -53,6 +53,8 @@ export function useAgency(enabled: boolean, teamsEnabled = false, haltEnabled = 
   const [halted, setHalted] = useState(false)
   const [listed, setListed] = useState(contextEngine)
   const listedRef = useRef(listed)
+  // The environment whose list is on screen.
+  const shownRef = useRef(listed)
   // Numbered: an older answer arriving late never overwrites a newer one that
   // was shown. If the newest fails, the last good one of the same profile stays.
   const seq = useRef(0)
@@ -80,6 +82,7 @@ export function useAgency(enabled: boolean, teamsEnabled = false, haltEnabled = 
       applied.current = mine
       // An answer from the environment just left does not make its events count again.
       if (from === contextEngine()) listedRef.current = from
+      shownRef.current = from
       setListed(from)
       // `agency_audit_v1` says it in the status too; either one is enough.
       setHalted(Boolean(settings?.stopped_profiles?.includes(profile)) || current?.stopped === true)
@@ -96,6 +99,9 @@ export function useAgency(enabled: boolean, teamsEnabled = false, haltEnabled = 
       ]), from)
     } catch {
       // El Engine puede estar reiniciando: se conserva lo último que se supo.
+      // If the environment in use is the one that cannot be read (off, or an
+      // older Rinari), what stays on screen keeps hearing its own events.
+      if (mine === seq.current && from === contextEngine()) listedRef.current = shownRef.current
     } finally {
       if (mine === seq.current || mine === applied.current) setLoaded(true)
     }

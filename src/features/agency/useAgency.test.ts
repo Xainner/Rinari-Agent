@@ -111,3 +111,20 @@ it('a chat of this computer keeps its agent and its name while a server is liste
   })
   resetEnvironmentsForTests()
 })
+
+it('the list on screen is still read again when the environment in use cannot be', async () => {
+  api.agencyAgents.mockReset()
+  api.agencyAgents.mockImplementation(async (_options: unknown, engine: string) => {
+    if (engine === 'srv') throw new Error('offline')
+    return { agents: [writer] }
+  })
+  const { result } = renderHook(() => useAgency(true))
+  await waitFor(() => expect(result.current).toMatchObject({ engine: 'local' }))
+  // A chat of a server that is off (or has an older Rinari) is open.
+  await act(async () => setContextEngine('srv'))
+  const before = api.agencyAgents.mock.calls.length
+  act(() => events.emit({ event: 'agency.agent.changed', engine: 'local', payload: {} }))
+  await waitFor(() => expect(api.agencyAgents.mock.calls.length).toBe(before + 1))
+  expect(api.agencyAgents).toHaveBeenLastCalledWith(undefined, 'local')
+  resetEnvironmentsForTests()
+})

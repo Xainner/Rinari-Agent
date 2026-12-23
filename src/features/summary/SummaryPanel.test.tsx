@@ -103,7 +103,8 @@ it('the model and the scheduled tasks are the ones of where the conversation liv
   render(<I18nProvider lang="es"><SummaryPanel sessionId="ses_a" record={sessionFixture('ses_a', 'Charla', 'proj_a')} onClose={vi.fn()} /></I18nProvider>)
   // Until it has said its models, the id of one is no name to show.
   await waitFor(() => expect(scheduleList).toHaveBeenCalledWith('srv'))
-  expect(modelList).toHaveBeenLastCalledWith(undefined, undefined, 'srv')
+  // Nothing of it is known yet, so it is asked for whole.
+  expect(modelList).toHaveBeenLastCalledWith(undefined, undefined, 'srv', undefined)
   expect(screen.queryByText('m1')).toBeNull()
   await act(async () => answer({ models: [{ id: 'm1', alias: 'qwen', provider: 'ollama' }] }))
   expect(await screen.findByText('qwen')).toBeTruthy()

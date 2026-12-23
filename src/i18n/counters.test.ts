@@ -10,10 +10,12 @@ const COUNTS = new Set(['n', 'count', 'total', 'messages', 'checkpoints', 'artif
 /** «1 agentes», «1 more files»: in English a word may come between the number and the plural. */
 const PLURAL_OF_ONE = {
   es: /(?<!\S)1 (?!(?:más|mientras|tokens)\b)\p{L}+s\b/u,
-  en: /(?<!\S)1 (?!(?:with|of|tokens)\b)(?:\p{L}+ )?(?!(?:is|has|needs|uses|matches|process|dangerous|tokens)\b)\p{L}+s\b/u,
+  en: /(?<!\S)1 (?!(?:with|of|tokens)\b)(?:\p{L}+ )?(?!(?:is|was|has|needs|uses|matches|process|dangerous|tokens)\b)\p{L}+s\b/u,
 }
 /** The code picks another text for one, and that one is not called `<key>One`. */
 const OTHER_FOR_ONE: Record<string, string> = {
+  'connectors.tools.leftOut.no_name.many': 'connectors.tools.leftOut.no_name.one',
+  'connectors.tools.leftOut.repeated_name.many': 'connectors.tools.leftOut.repeated_name.one',
   'indicators.pendingMany': 'indicators.pendingOne',
   'present.pages': 'present.pageOne',
   'processes.needsAttentionPlural': 'processes.needsAttention',

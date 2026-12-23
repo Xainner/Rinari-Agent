@@ -1,6 +1,6 @@
 import { useCallback, useSyncExternalStore } from 'react'
 import { onEngineEvent, type EngineEventMsg } from '../../services/engine'
-import { LOCAL_ENGINE, homeOfSession } from '../../platform/environments'
+import { LOCAL_ENGINE, homeOfSession, onSessionEngine } from '../../platform/environments'
 import { environmentOf, onEnvironmentReady } from '../../stores/environments'
 
 /**
@@ -25,6 +25,10 @@ interface Entry<T> {
   listeners: Set<() => void>
   /** The last time it was asked: an answer to an earlier one arrives late. */
   asked: number
+  /** An answer is on its way. */
+  waiting: boolean
+  /** The environment it was last meant for. */
+  home: string
 }
 
 const sessionOf = (event: EngineEventMsg): unknown => event.payload.session_id
@@ -46,17 +50,24 @@ export function sessionResource<T>({ ask, touchedBy, onFailure, home: homeOf = h
   function refresh(sessionId: string): void {
     const entry = entries.get(sessionId)
     const engine = homeOf(sessionId)
+    if (!entry) return
+    entry.home = engine
     // A server that does not answer now is asked when it is back.
-    if (!entry || (engine !== LOCAL_ENGINE && !isReady(engine))) return
+    if (engine !== LOCAL_ENGINE && !isReady(engine)) return
+    entry.waiting = true
     const asked = ++entry.asked
     const current = () => entries.get(sessionId) === entry && entry.asked === asked
     ask(sessionId).then((value) => {
-      if (!current() || Object.is(entry.value, value)) return
+      if (!current()) return
+      entry.waiting = false
+      if (Object.is(entry.value, value)) return
       entry.value = value
       for (const listener of [...entry.listeners]) listener()
     }).catch((error) => {
+      if (!current()) return
+      entry.waiting = false
       // Asked before its Rinari was ready, it is asked again when it is.
-      if (current() && isReady(engine)) onFailure?.(error)
+      if (isReady(engine)) onFailure?.(error)
     })
   }
 
@@ -73,8 +84,13 @@ export function sessionResource<T>({ ask, touchedBy, onFailure, home: homeOf = h
     const unwatch = onEnvironmentReady((engine) => {
       for (const sessionId of [...entries.keys()]) if (homeOf(sessionId) === engine) refresh(sessionId)
     })
+    // Learnt after it was asked (a list that arrives late): asked where it is.
+    const unmoved = onSessionEngine(() => {
+      for (const [sessionId, entry] of [...entries]) if (homeOf(sessionId) !== entry.home) refresh(sessionId)
+    })
     return () => {
       stopped = true
+      unmoved()
       unlisten?.()
       unwatch()
     }
@@ -84,9 +100,12 @@ export function sessionResource<T>({ ask, touchedBy, onFailure, home: homeOf = h
     if (!sessionId) return () => {}
     let entry = entries.get(sessionId)
     if (!entry) {
-      entry = { value: undefined, listeners: new Set(), asked: 0 }
+      entry = { value: undefined, listeners: new Set(), asked: 0, waiting: false, home: homeOf(sessionId) }
       entries.set(sessionId, entry)
       stop ??= listen()
+      refresh(sessionId)
+    } else if (entry.value === undefined && !entry.waiting) {
+      // The last ask got nothing: whoever arrives now tries again.
       refresh(sessionId)
     }
     const { listeners } = entry

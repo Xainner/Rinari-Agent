@@ -62,8 +62,21 @@ export function setContextEngine(engine: string | null | undefined): void {
  * entornos; una raíz igual en dos entornos queda con el último que la listó.
  */
 export function rememberSessionEngine(id: string | null | undefined, engine: string | null | undefined): void {
-  if (!id) return
-  sessionEngines.set(id, engine || LOCAL_ENGINE)
+  if (id) assign(id, engine || LOCAL_ENGINE)
+}
+
+const moved = new Set<() => void>()
+
+/** Told when it is learnt, or changes, where something lives: what was asked elsewhere is asked again. */
+export function onSessionEngine(listener: () => void): () => void {
+  moved.add(listener)
+  return () => moved.delete(listener)
+}
+
+function assign(id: string, engine: string): void {
+  if (sessionEngines.get(id) === engine) return
+  sessionEngines.set(id, engine)
+  for (const listener of [...moved]) listener()
 }
 
 /**
@@ -80,7 +93,7 @@ export function rememberEventEngine(event: { engine?: unknown; payload?: unknown
   const nested = payload.session && typeof payload.session === 'object' ? (payload.session as Record<string, unknown>).id : null
   const listed = Array.isArray(payload.items) ? payload.items.map((item) => (item as { session_id?: unknown } | null)?.session_id) : []
   for (const id of [payload.session_id, nested, ...listed]) {
-    if (typeof id === 'string' && id && !sessionEngines.has(id)) sessionEngines.set(id, engine)
+    if (typeof id === 'string' && id && !sessionEngines.has(id)) assign(id, engine)
   }
 }
 

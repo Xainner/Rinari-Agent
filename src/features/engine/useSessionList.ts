@@ -483,10 +483,18 @@ export function useSessionList(options: {
     return loadSessionHistory(id)
   }, [loadSessionHistory])
 
+  // A conversation is read from its own Rinari: a server's does not wait for
+  // this computer's, nor is it asked while that server is away.
+  const activeHome = activeSession === '' ? LOCAL_ENGINE : homeOfSession(activeSession)
+  const activeReady = useEnvironments((state) => {
+    const server = activeHome === LOCAL_ENGINE ? undefined : state.environments.find((item) => item.engine === activeHome)
+    return server ? server.state === 'ready' : engineReady
+  })
+
   // Al abrir una conversación ya leída: si cambió mientras no se miraba, se
   // relee sin esqueleto. Lo vivo sigue ganando a lo que llega tarde.
   useEffect(() => {
-    if (!engineReady || activeSession === '') return
+    if (!activeReady || activeSession === '') return
     if (!historyLoaded.current.has(activeSession) || historyInFlight.current.has(activeSession)) return
     const seen = historyMark.current.get(activeSession)
     const now = sessionsByIdRef.current[activeSession]?.last_active_at ?? ''
@@ -508,16 +516,16 @@ export function useSessionList(options: {
     // Las demás no están vacías: están por leer (los paneles de Boards las piden otra vez).
     setHistoryPhases((current) => {
       const next = { ...current }
-      for (const id of forgotten) if (id !== activeSessionRef.current) next[id] = 'unloaded'
+      for (const id of forgotten) next[id] = 'unloaded'
       return next
     })
     setHistoryEpoch((value) => value + 1)
   }, [dropHistoryOf])
 
   useEffect(() => {
-    if (!engineReady || activeSession === '') return
+    if (!activeReady || activeSession === '') return
     void loadSessionHistory(activeSession, { quiet: historyEpoch > 0 && historyPhasesRef.current[activeSession] === 'loaded' })
-  }, [engineReady, activeSession, engineGeneration, historyEpoch, loadSessionHistory])
+  }, [activeReady, activeSession, engineGeneration, historyEpoch, loadSessionHistory])
 
   // Folders whose trust is being asked right now: the dialog explains it, and
   // the warning only makes sense if the answer is "later".

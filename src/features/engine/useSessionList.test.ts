@@ -397,6 +397,30 @@ describe('useSessionList session visibility', () => {
     resetEnvironmentsForTests()
   })
 
+  it('the open conversation of a server is read when that server is ready, whatever this computer does', async () => {
+    const { result } = setup()
+    const server = (state: EnvironmentView['state']): EnvironmentView => ({ engine: 'srv_1', name: 'Taller', machineName: null, kind: 'remote', state, environmentId: null, capabilities: {} })
+    const local = useEnvironments.getState().environments
+    useEnvironments.setState({ environments: [...local, server('ready')] })
+    rememberSessionEngine('far', 'srv_1')
+    // This computer's Rinari is not ready (`setup`).
+    await act(async () => { result.current.setActiveSession('far') })
+    expect(sessionHistory.mock.calls.map(([id]) => id)).toEqual(['far'])
+    expect(result.current.historyPhases.far).toBe('loaded')
+
+    // Its server comes back: unread until it is read again, never shown as empty.
+    sessionHistory.mockClear()
+    act(() => useEnvironments.setState({ environments: [...local, server('failed')] }))
+    act(() => result.current.forgetHistoryOf('srv_1'))
+    expect(result.current.historyPhases.far).toBe('unloaded')
+    expect(sessionHistory).not.toHaveBeenCalled()
+    await act(async () => { useEnvironments.setState({ environments: [...local, server('ready')] }) })
+    expect(sessionHistory.mock.calls.map(([id]) => id)).toEqual(['far'])
+    expect(result.current.historyPhases.far).toBe('loaded')
+    useEnvironments.setState({ environments: local })
+    resetEnvironmentsForTests()
+  })
+
   it('this computer starting again forgets what was read of it, not what lives in a server', async () => {
     const { result, rerender } = setup()
     for (const id of ['far', 'late']) rememberSessionEngine(id, 'srv_1')

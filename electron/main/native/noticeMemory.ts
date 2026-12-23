@@ -31,7 +31,7 @@ export interface NoticeMemory {
 }
 
 const ACTIONS: readonly NotificationActionId[] = ['open', 'review-plan', 'send-reply']
-const REFERENCES = ['sessionId', 'turnId', 'proposalId', 'taskId', 'name', 'engine'] as const
+const REFERENCES = ['sessionId', 'turnId', 'requestId', 'proposalId', 'taskId', 'name', 'engine'] as const
 
 /** An entry of the file, or nothing if it is not one. */
 function read(value: unknown): KeptNotice[] {

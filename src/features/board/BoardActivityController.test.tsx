@@ -19,6 +19,7 @@ import { engineApi } from '../../services/engine'
 import { notificationSupport } from '../../services/notifications'
 import { useSessionPendingStore } from '../notifications/attentionIndicators'
 import { resetSessionDirectoryForTests } from '../notifications/sessionDirectory'
+import { useUIStore } from '../../stores/ui'
 import { useProfileStore } from '../profiles/profileStore'
 import BoardActivityController from './BoardActivityController'
 import { pendingReveal, settleReveal } from './boardCommands'
@@ -368,4 +369,22 @@ it('plan 0.4.6 RC-17: what Rinari on a server used here is not an unread result'
     dispatch(event('turn.completed', { turn_id: 't_errand', session_id: 'ses_a', content: 'listo' }))
   })
   expect(unreadTurnIds(useBoardAttentionStore.getState().sessions.ses_a)).toEqual(['t_errand'])
+})
+
+it('in Boards, clicking a system notice goes to the pane and to what it asked about', async () => {
+  const selectSession = vi.fn(async () => {})
+  const engine = engineFixture({ sessions, historyInfo: { ses_a: { total: 0, hasMore: false } }, selectSession } as never)
+  useUIStore.getState().goBoard()
+  render(<BoardHarness engine={engine}><BoardActivityController /></BoardHarness>)
+  await act(async () => { await Promise.resolve() })
+  try {
+    act(() => { mockPlatform.bridge.activateNotification({ sessionId: 'ses_a', turnId: 't1', requestId: 'apr_1' }) })
+    await waitFor(() => expect(pendingReveal('ses_a')).toMatchObject({ turnId: 't1', requestId: 'apr_1' }))
+    expect(useUIStore.getState().view).toBe('board')
+    expect(useBoardStore.getState().panes.map((pane) => pane.sessionId)).toEqual(['ses_a'])
+    expect(selectSession).not.toHaveBeenCalled()
+  } finally {
+    settleReveal('ses_a')
+    useUIStore.getState().goChat()
+  }
 })

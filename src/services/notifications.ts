@@ -138,7 +138,7 @@ function onceReachable({ engine, sessionId }: NotificationTarget, run: () => voi
  * conversation, with nothing else, when who sent it was the window before.
  */
 function opensPlace(target: NotificationTarget): boolean {
-  return Boolean(target.kind || (target.earlier && target.sessionId && !target.turnId && !target.proposalId))
+  return Boolean(target.kind || (target.earlier && target.sessionId && !target.turnId && !target.requestId && !target.proposalId))
 }
 
 /** «Responder» desde la notificación del sistema (#64). */

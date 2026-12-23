@@ -435,6 +435,8 @@ export interface NotificationTarget {
   kind?: NotificationPlace
   sessionId?: string
   turnId?: string
+  /** The permission or the question it is about. */
+  requestId?: string
   /** Una respuesta que Presencia propuso (plan 0.4.6 §11.2). */
   proposalId?: string
   /** The scheduled task (`schedules`). */

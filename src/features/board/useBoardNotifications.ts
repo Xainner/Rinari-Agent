@@ -142,7 +142,7 @@ export function useBoardNotifications(options: UseBoardNotificationsOptions): vo
     // notice up, the app gives it, if there is still something to tell: the
     // same notice again, without that channel (`canSend`).
     const notify = (kind: BoardEventKind, target: ConversationTarget, outcome: NotifyOutcome, detail: string | null, canSend = notificationSupport.canSend) => {
-      const { sessionId, turnId } = target
+      const { sessionId, turnId, requestId } = target
       const decision = channels(kind, targetVisible(sessionId), canSend)
       const name = label(sessionId)
       if (decision.system) {
@@ -150,7 +150,7 @@ export function useBoardNotifications(options: UseBoardNotificationsOptions): vo
         // «Abrir» (o «Revisar plan») y «Responder»; una aprobación se ve entera en la app, no se aprueba aquí.
         void sendSystemNotification({
           ...text,
-          target: { sessionId, turnId },
+          target: { sessionId, turnId, requestId },
           actions: [outcome === 'plan' ? { id: 'review-plan', label: t('notify.reviewPlan') } : { id: 'open', label: t('notify.open') }],
           ...(kind === 'terminal' ? { reply: { placeholder: t('notify.replyPlaceholder') } } : {}),
         }).then((shown) => { if (!shown && stillWaits(kind, target)) notify(kind, target, outcome, detail, false) })

@@ -36,6 +36,7 @@ import { isDirectUse } from '../environments/directUse'
 import { useWindowTitle } from '../../hooks/useWindowTitle'
 import { projectDisplayName } from '../projects/workspaceModel'
 import { useI18n } from '../../i18n'
+import { openOnBoard } from './boardCommands'
 import { useBoardNotifications, type ConversationTarget } from './useBoardNotifications'
 import { usePanePreparation } from './panePreparation'
 import { useCallback } from 'react'
@@ -274,7 +275,12 @@ export default function BoardActivityController() {
       active: data.activeSession || null,
       listed: data.sessionsById,
       select,
-      choose: (sessionId) => { select(sessionId); useUIStore.getState().goChat() },
+      // In Boards the conversation gets (or has) its pane; Normal keeps its own.
+      choose: (sessionId) => {
+        if (useUIStore.getState().view === 'board') { openOnBoard(sessionId); return }
+        select(sessionId)
+        useUIStore.getState().goChat()
+      },
       use: (engine) => { commands.openDraft(); useEnvironments.getState().setDraftEngine(engine) },
     })
   }, [commands, data.sessionsById, data.activeSession])
@@ -307,8 +313,8 @@ export default function BoardActivityController() {
     // Conversaciones con un «Responder» que no salió y cuyo aviso aún no se pulsó.
     const returned = new Set<string>()
     const keep = (unsubscribe: () => void) => { if (disposed) unsubscribe(); else stops.push(unsubscribe) }
-    void onNotificationActivated(({ sessionId, turnId, proposalId, engine }) => {
-      if (sessionId && turnId) openRef.current({ sessionId, turnId, engine })
+    void onNotificationActivated(({ sessionId, turnId, requestId, proposalId, engine }) => {
+      if (sessionId && (turnId || requestId)) openRef.current({ sessionId, turnId, requestId, engine })
       else if (sessionId && !proposalId && returned.delete(sessionId)) openRef.current({ sessionId, engine })
     }).then(keep).catch(() => undefined)
     void onNotificationReplied(({ target, text }) => {

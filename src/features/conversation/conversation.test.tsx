@@ -86,7 +86,7 @@ describe('Ajustes › Conversación', () => {
     engine(false)
     render(<I18nProvider lang="es"><ConversationSettings models={MODELS} /></I18nProvider>)
     await screen.findByTestId('conversation-unsupported')
-    expect(screen.getByText(/Actualiza Rinari/)).toBeTruthy()
+    expect(screen.getByText(/Actualízala para usarla/)).toBeTruthy()
   })
 
   it('empieza apagada, enciende y sin conexión ofrece crearla en Proveedores', async () => {

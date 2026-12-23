@@ -1464,6 +1464,7 @@ export const es = {
   'serverFolder.desc': 'Rinari trabaja en tu servidor: escribe la ruta de una carpeta del servidor.',
   'serverFolder.label': 'Ruta en el servidor',
   'serverFolder.confirm': 'Usar esta carpeta',
+  'notifications.environmentUnknown': 'No se puede abrir todavía: el servidor no está conectado. Vuelve a intentarlo cuando se conecte.',
   'error.REMOTE_UNPAIRED': 'Este equipo ya no está emparejado con el servidor. Vuelve a emparejarlo en Ajustes → Servidor.',
   'error.ENGINE_UNKNOWN': 'Este equipo ya no está emparejado con el servidor. Vuelve a emparejarlo en Ajustes → Servidor.',
   'error.REMOTE_LOCAL_FOLDER': 'Las carpetas de este equipo no llegan al servidor: elige una carpeta del servidor.',

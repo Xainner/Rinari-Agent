@@ -122,7 +122,13 @@ const CONNECTING_MS = 8_000
 /** Where a notice says it lives is known from now on, and waited for while it connects. */
 function onceReachable({ engine, sessionId }: NotificationTarget, run: () => void): void {
   if (sessionId && engine && engineOfSession(sessionId) === null) rememberSessionEngine(sessionId, engine)
-  const connecting = () => CONNECTING.has(environmentOf(engine)?.state ?? '')
+  // A PC behind a server is only known once that server connected: unknown is not gone until then.
+  const behindServer = !environmentOf(engine) && useEnvironments.getState().environments
+    .some((item) => item.kind === 'remote' && !item.via && CONNECTING.has(item.state))
+  const connecting = () => {
+    const environment = environmentOf(engine)
+    return environment ? CONNECTING.has(environment.state) : behindServer
+  }
   if (!engine || engine === LOCAL_ENGINE || !connecting()) return run()
   const go = () => {
     clearTimeout(limit)

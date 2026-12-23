@@ -86,6 +86,18 @@ describe('where a click on a notice goes', () => {
     expect(others).toEqual(own)
   })
 
+  it('one of a PC behind a server waits while that server connects', () => {
+    vi.useFakeTimers()
+    const far = { kind: 'session' as const, sessionId: 'ses_pc', engine: 'pc_1' }
+    environments('starting')
+    platform.bridge.activateNotification(far)
+    environments('ready')
+    expect(places).toEqual([])
+    // The server says which PCs it offers only after connecting.
+    useEnvironments.setState({ environments: [...useEnvironments.getState().environments, environment('pc_1', 'ready')] })
+    expect(places).toEqual([far])
+  })
+
   it('one from a server that is still connecting waits for it, but not for ever', () => {
     vi.useFakeTimers()
     const far = { kind: 'session' as const, sessionId: 'ses_far', engine: 'srv' }

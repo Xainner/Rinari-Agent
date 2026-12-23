@@ -70,8 +70,10 @@ export function openTarget(target: NotificationTarget, { active, listed, select,
   const late = () => click !== clicks
   const engine = 'engine' in target ? target.engine : undefined
   if (engine && !environmentOf(engine)) {
-    // It lives in a server this computer is no longer paired with.
-    say('error.REMOTE_UNPAIRED')
+    // It lives in a server this computer is no longer paired with. A PC behind
+    // a server that is not connected is not known either: that says nothing.
+    const unseen = useEnvironments.getState().environments.some((item) => item.kind === 'remote' && !item.via && item.state !== 'ready')
+    say(unseen ? 'notifications.environmentUnknown' : 'error.REMOTE_UNPAIRED')
     if (target.kind === 'session' || target.kind === 'agency-rules' || target.kind === 'agency-office') ui.goBackToWork()
     else if (target.kind === 'schedules') ui.goSchedules()
     else ui.goSettings(target.kind === 'connector' ? 'mcp' : 'skills')

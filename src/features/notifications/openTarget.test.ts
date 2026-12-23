@@ -119,6 +119,13 @@ it('of a server no longer paired it says that, on the closest place there is', a
   expect(told()).toEqual([gone, gone, gone])
 })
 
+it('a PC behind a server that is not connected is not called unpaired', async () => {
+  useEnvironments.setState({ environments: [environment('local'), { ...environment('srv'), state: 'failed' } as EnvironmentView] })
+  await open({ kind: 'session', sessionId: 'ses_pc', engine: 'pc_1' })
+  expect(told()).toEqual(['No se puede abrir todavía: el servidor no está conectado. Vuelve a intentarlo cuando se conecte.'])
+  expect(choose).not.toHaveBeenCalled()
+})
+
 it('an office opens in the environment of its team, and Rinari knows which conversation was open', async () => {
   await open({ kind: 'agency-office', teamId: 'team_1', engine: 'srv' })
   expect(use).toHaveBeenLastCalledWith('srv')

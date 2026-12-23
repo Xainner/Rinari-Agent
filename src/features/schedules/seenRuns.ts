@@ -6,6 +6,7 @@ import { engineApi } from '../../services/engine'
  */
 const KEY = 'rinari.schedules.seenOwed.v1'
 const LIMIT = 200
+const NOTHING_TO_HEAR = new Set(['NOT_FOUND', 'UNKNOWN_METHOD', 'UNKNOWN_COMMAND'])
 
 type Owed = Array<[engine: string, runId: string]>
 
@@ -38,8 +39,8 @@ export async function sayRunSeen(engine: string, runId: string): Promise<boolean
   try {
     await engineApi.scheduleSeen(runId, engine)
   } catch (error) {
-    // One that is gone has nothing left to hear.
-    if ((error as { code?: string } | null)?.code !== 'NOT_FOUND') return false
+    // One that is gone, or a Rinari that does not know of this, has nothing left to hear.
+    if (!NOTHING_TO_HEAR.has((error as { code?: string } | null)?.code ?? '')) return false
   }
   keep(without(engine, runId))
   return true

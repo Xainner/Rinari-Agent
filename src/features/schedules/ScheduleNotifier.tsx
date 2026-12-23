@@ -11,7 +11,7 @@ import { notificationPrefs } from '../../stores/notificationPrefs'
 import { useUIStore } from '../../stores/ui'
 import { collectMissedRuns, runEntryId, taskRuns, wasMissed, type MissedRun } from './missedRuns'
 import { reasonText, summaryText } from './runReason'
-import { flushSeen } from './seenRuns'
+import { flushSeen, sayRunSeen } from './seenRuns'
 import { RUN_STATUS_KEYS, SCHEDULES_CHANGED_EVENT, describeSchedule, formatWhen, runOutcome, useScheduleForm, type RunOutcome } from './scheduleModel'
 import { scheduleProfileOf, type ScheduleOwnerHint } from './scheduleProfile'
 import { LOCAL_ENGINE } from '../../platform/environments'
@@ -423,12 +423,14 @@ export default function ScheduleNotifier({ onOpenSession }: { onOpenSession: (se
       const title = tr('schedules.runFinished', { name, status: RUN_STATUS_KEYS[outcome] ? tr(RUN_STATUS_KEYS[outcome]) : status })
       const problem = said ?? outcome !== 'completed'
       if (runNotifies(notifyLevel, problem)) {
+        const runId = typeof payload.run_id === 'string' ? payload.run_id : undefined
+        // Opening it from the toast is being shown that run, as from its system notice.
+        const view = openAction && runId ? { ...openAction, onClick: () => { void sayRunSeen(engine, runId); openAction.onClick() } } : openAction
         // Una vuelta que salió bien ofrece «Silenciar» si la tarea avisa de todo.
         if (prefs.toasts) {
-          if (!problem) toast.success(title, { id: runToast, description: detail, action: openAction, cancel: notifyLevel === 'all' ? silence : undefined })
-          else toast.error(title, { id: runToast, description: detail, action: openAction })
+          if (!problem) toast.success(title, { id: runToast, description: detail, action: view, cancel: notifyLevel === 'all' ? silence : undefined })
+          else toast.error(title, { id: runToast, description: detail, action: view })
         }
-        const runId = typeof payload.run_id === 'string' ? payload.run_id : undefined
         if (windowAway()) notify(title, detail, { discreet: title, target: runTarget.kind === 'session' && runId ? { ...runTarget, runId } : runTarget })
       } else if (!problem) {
         // Callada y bien: solo su historial, sin entrada en la campana.

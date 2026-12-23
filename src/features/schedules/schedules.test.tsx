@@ -60,7 +60,7 @@ import ScheduleForm from './ScheduleForm'
 import ScheduleNotifier from './ScheduleNotifier'
 import SchedulesView from './SchedulesView'
 import { resetMissedRunsForTests } from './missedRuns'
-import { sayRunSeen } from './seenRuns'
+import { isSeenOwed, sayRunSeen } from './seenRuns'
 import { refreshWindowAttentionForTests } from '../../hooks/useWindowAttention'
 import { describeSchedule, draftProblem, emptyDraft, formatWhen, runOutcome, runTone, useScheduleForm } from './scheduleModel'
 import { reloadNotificationCenterForTests, resetNotificationCenterForTests, useNotificationCenter } from '../../stores/notificationCenter'
@@ -1309,4 +1309,22 @@ it('a delivery that is corrected keeps a reminder\u2019s text, and good news lea
   expect(row().body).toContain('\u00abRiega las plantas\u00bb')
   expect(row().scheduleRun).toEqual({ engine: 'local', taskId: 'sch_1', runId: 'run_d' })
   vi.restoreAllMocks()
+})
+
+it('«Abrir conversación» on the toast of a run counts as seen, as its system notice does', async () => {
+  const open = vi.fn()
+  wrap(<ScheduleNotifier onOpenSession={open} />)
+  await waitFor(() => expect(emit).toBeTypeOf('function'))
+  act(() => emit({ type: 'event', engine: 'srv', event: 'schedule.run.completed', payload: { task_id: 'sch_1', run_id: 'run_t', name: 'Resumen', kind: 'agent', status: 'failed', problem: true, session_id: 'ses_run', reason: 'loop' } } as never))
+  await waitFor(() => expect(toasts.calls.at(-1)?.options?.action).toBeTruthy())
+  expect(engineApi.scheduleSeen).not.toHaveBeenCalled()
+  act(() => toasts.calls.at(-1)!.options!.action!.onClick())
+  expect(engineApi.scheduleSeen).toHaveBeenCalledWith('run_t', 'srv')
+  expect(open).toHaveBeenCalledWith('ses_run', 'srv')
+})
+
+it('a Rinari that does not know «seen» is owed nothing', async () => {
+  vi.mocked(engineApi.scheduleSeen).mockRejectedValueOnce(Object.assign(new Error('unknown method'), { code: 'UNKNOWN_METHOD' }))
+  await sayRunSeen('local', 'run_old')
+  expect(isSeenOwed('local', 'run_old')).toBe(false)
 })

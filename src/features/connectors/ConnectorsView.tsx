@@ -109,7 +109,7 @@ export default function ConnectorsView({ onChanged, engineCapabilities }: { onCh
   }
 
   const actions: ConnectorActions = {
-    signIn: (item) => openSignIn(item.server.name, item.name),
+    signIn: (item) => openSignIn(item.server.name, item.name, item.engine),
     reconnect: (item) => void run(() => engineApi.mcpReconnect(item.server.name, item.engine)),
     test: (item) => void test(item),
     toggle: (item) => void run(() => engineApi.mcpSetEnabled(item.server.name, !item.server.enabled, serverWhere(item.server, caps.scoped), item.engine)),
@@ -174,12 +174,13 @@ export default function ConnectorsView({ onChanged, engineCapabilities }: { onCh
 
       <CatalogDialog
         open={catalogOpen}
+        engine={engine}
         onClose={() => setCatalogOpen(false)}
         onManual={() => { setCatalogOpen(false); setEditing('new') }}
         onAdded={(server, next, label) => {
           setCatalogOpen(false)
           void changed()
-          if (next === 'sign_in') openSignIn(server.name, label)
+          if (next === 'sign_in') openSignIn(server.name, label, engine)
           else toast.success(t('connectors.addedConnecting', { name: label }))
         }}
       />
@@ -194,7 +195,7 @@ export default function ConnectorsView({ onChanged, engineCapabilities }: { onCh
           setEditing(null)
           if (result) setResults((current) => ({ ...current, [serverKey(server)]: result }))
           void changed()
-          if (signIn) openSignIn(server.name, server.name)
+          if (signIn) openSignIn(server.name, server.name, engine)
         }}
       />
 

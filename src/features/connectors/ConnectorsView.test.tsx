@@ -246,7 +246,7 @@ it('adds from the catalog and goes straight to sign in when nothing else is need
   await user.click(await within(catalog).findByRole('button', { name: /Notion/ }))
   expect(within(catalog).getByText(/Ya lo tienes como notion/)).toBeTruthy()
   await user.click(within(catalog).getByRole('button', { name: 'Agregar e iniciar sesión' }))
-  expect(add).toHaveBeenCalledWith({ id: 'notion' })
+  expect(add).toHaveBeenCalledWith({ id: 'notion' }, 'local')
   expect(await screen.findByTestId('connector-signin')).toBeTruthy()
 })
 
@@ -281,7 +281,7 @@ it('guides Google step by step once it is out of preview, and asks only for the 
   await user.type(within(catalog).getByLabelText('Client Secret'), 'GOCSPX-secret')
   await user.type(within(catalog).getByLabelText(/Puerto de redirección/), '8765')
   await user.click(submit)
-  expect(add).toHaveBeenCalledWith({ id: 'google-gmail', client_id: 'id-123.apps.googleusercontent.com', client_secret: 'GOCSPX-secret', redirect_port: 8765 })
+  expect(add).toHaveBeenCalledWith({ id: 'google-gmail', client_id: 'id-123.apps.googleusercontent.com', client_secret: 'GOCSPX-secret', redirect_port: 8765 }, 'local')
 })
 
 it('without the new capabilities it offers only what works: the manual form, no import', async () => {
@@ -439,4 +439,23 @@ it('one that stopped retrying says so, and its list of tools says what it is mis
   expect(notes.textContent).toContain('Lista incompleta')
   expect(notes.textContent).toContain('1 herramienta quedó fuera porque no tiene nombre.')
   expect(notes.textContent).toContain('2 herramientas quedaron fuera por tener nombres repetidos (find).')
+})
+
+it('the Settings environment is where the catalog adds and where the sign-in is asked', async () => {
+  const { useEnvironments } = await import('../../stores/environments')
+  useEnvironments.setState({ settingsEngine: 'srv' })
+  const add = vi.spyOn(engineApi, 'mcpCatalogAdd').mockResolvedValue({ server: { ...notion, name: 'notion-2' }, entry_id: 'notion', next: 'sign_in' })
+  vi.spyOn(engineApi, 'mcpAuthStart').mockReturnValue(new Promise(() => {}))
+  try {
+    mount()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Agregar conector' }))
+    const catalog = await screen.findByTestId('connector-catalog')
+    await user.click(await within(catalog).findByRole('button', { name: /Notion/ }))
+    await user.click(within(catalog).getByRole('button', { name: 'Agregar e iniciar sesión' }))
+    expect(add).toHaveBeenCalledWith({ id: 'notion' }, 'srv')
+    await waitFor(() => expect(useSignIn.getState().engine).toBe('srv'))
+  } finally {
+    useEnvironments.setState({ settingsEngine: null })
+  }
 })

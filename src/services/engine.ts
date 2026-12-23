@@ -534,7 +534,17 @@ export interface ProjectIntelligence {
   };
 }
 
+/** What a deletion did with files on disk (`session_delete_files_v1`). */
+export interface DeletedFiles {
+  removed: number;
+  /** Could not be removed now: the Engine tries again later. */
+  pending: number;
+  /** Where files stayed; `in_use`: something else works there. */
+  kept: Array<{ path: string; in_use: boolean }>;
+}
+
 export interface SessionDeleteResult {
+  files?: DeletedFiles;
   deleted: { id: string };
   cascade: {
     queue_dropped: number;
@@ -2181,7 +2191,7 @@ export const engineApi = {
     platform().command<{ agent: AgencyAgent }>('agency_agent_unarchive', { agent_id: agentId }),
   /** Solo un agente archivado: se lleva sus conversaciones, reglas y memoria. */
   agencyDeleteAgent: (agentId: string) =>
-    platform().command<{ deleted: string; deleted_sessions: number; deleted_rules: number }>('agency_agent_delete', { agent_id: agentId }),
+    platform().command<{ deleted: string; deleted_sessions: number; deleted_rules: number; files?: DeletedFiles }>('agency_agent_delete', { agent_id: agentId }),
   /** Equipos listos para empezar (10.4). */
   /** Las plantillas de equipo del Engine, en el idioma de la app (el Engine cae al inglés). */
   agencyTemplates: (language?: string) =>
@@ -2291,7 +2301,7 @@ export const engineApi = {
     platform().command<{ team: AgencyTeam; restored_errands: number; resumed_rules: number }>('agency_team_resume', { team_id: teamId }),
   /** Solo un equipo archivado: se lleva sus conversaciones, reglas y memoria. */
   agencyDeleteTeam: (teamId: string) =>
-    platform().command<{ deleted: string; deleted_sessions: number; deleted_rules: number }>('agency_team_delete', { team_id: teamId }),
+    platform().command<{ deleted: string; deleted_sessions: number; deleted_rules: number; files?: DeletedFiles }>('agency_team_delete', { team_id: teamId }),
   /** El equipo en una llamada (fase 4): miembros, rutinas, flujos, pizarra, actividad y gasto. */
   agencyTeamOverview: (teamId: string) =>
     platform().command<TeamOverview>('agency_team_overview', { team_id: teamId }),
@@ -2718,6 +2728,7 @@ export const engineApi = {
     platform().command<{
       deleted: { id: string; root: string };
       sessions_deleted: number;
+      files?: DeletedFiles;
       filesystem_deleted: false;
     }>('project_delete', { project_id: projectId }),
   projectOpen: (path: string, engine?: string) =>
@@ -2737,10 +2748,12 @@ export const engineApi = {
     }>("project_trust", { path }, engine ? { engine } : undefined),
   closeSession: (reference: string) =>
     platform().command<{ session: SessionSummary }>("session_close", { reference }),
-  deleteSession: (reference: string, cascade?: boolean) =>
+  deleteSession: (reference: string, cascade?: boolean, deleteFiles?: boolean) =>
     platform().command<SessionDeleteResult>("session_delete", {
       reference,
       cascade: cascade ?? null,
+      // Only an Engine that knows the parameter is asked with it.
+      ...(deleteFiles === undefined ? {} : { deleteFiles }),
     }),
 
   providerList: (engine?: string) =>

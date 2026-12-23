@@ -750,13 +750,13 @@ export function useSessionList(options: {
 
   /** Eliminación permanente con cascada explícita del engine. */
   const deleteSession = useCallback(
-    async (id: string, cascade: boolean): Promise<SessionDeleteResult | null> => {
+    async (id: string, cascade: boolean, deleteFiles?: boolean): Promise<SessionDeleteResult | null> => {
       // La vista suelta la conversación antes de borrarla: si no, el anillo y
       // el composer la volvían a pedir y el Engine respondía NOT_FOUND (#91).
       const wasActive = activeSession === id
       if (wasActive) setActiveSession('')
       try {
-        const result = await engineApi.deleteSession(id, cascade)
+        const result = await engineApi.deleteSession(id, cascade, deleteFiles)
         useActivityDisclosure.getState().forgetSession(id)
         // Sus recibos «sin leer» ya no se podrían limpiar (#84).
         useBoardAttentionStore.getState().forgetSession(id)

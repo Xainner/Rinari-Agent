@@ -495,6 +495,41 @@ describe('conversaciones fijadas', () => {
   })
 })
 
+describe('AppSidebar delete dialog', () => {
+  async function openDelete(overrides: Partial<AppSidebarProps>) {
+    const props = renderSidebar(overrides)
+    await userEvent.click(screen.getAllByRole('button', { name: 'Opciones de sesión' })[0])
+    await userEvent.click(screen.getByRole('menuitem', { name: /^Eliminar$/ }))
+    return props
+  }
+
+  it('says what happens to the files, and sends exactly that', async () => {
+    const props = await openDelete({ supports: () => true })
+    const dialog = screen.getByRole('alertdialog')
+    expect(dialog.textContent).toContain('los archivos de su carpeta se conservan')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Eliminar' }))
+    expect(props.onDeleteSession).toHaveBeenCalledWith('chat', false, false)
+  })
+
+  it('with the switch on, its folder goes too', async () => {
+    const props = await openDelete({ supports: () => true })
+    const dialog = screen.getByRole('alertdialog')
+    await userEvent.click(within(dialog).getByRole('switch'))
+    expect(dialog.textContent).toContain('la carpeta que Rinari creó para este chat, con sus archivos')
+    expect(dialog.textContent).toContain('Eliminar también checkpoints, artefactos y archivos')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Eliminar' }))
+    expect(props.onDeleteSession).toHaveBeenCalledWith('chat', true, true)
+  })
+
+  it('with a Rinari that does not know of files, speaks as before', async () => {
+    const props = await openDelete({ supports: () => false })
+    const dialog = screen.getByRole('alertdialog')
+    expect(dialog.textContent).not.toContain('archivos')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Eliminar' }))
+    expect(props.onDeleteSession).toHaveBeenCalledWith('chat', false)
+  })
+})
+
 describe('AppSidebar destinations', () => {
   it('shows Tareas programadas only when the Engine offers them', async () => {
     renderSidebar()

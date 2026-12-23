@@ -285,7 +285,7 @@ export const COMMAND_MAP: Record<string, CommandTranslation> = {
   "session_close": {"method":"session.close","params":[{"key":"ref","from":"reference","optional":false}]},
   "session_continued": {"method":"session.continued","params":[{"key":"session_id","from":"session_id","optional":false},{"key":"to","from":"to","optional":false}]},
   "session_create": {"method":"session.create","params":[{"key":"cwd","from":"cwd","optional":true},{"key":"chat","from":"chat","optional":false,"fallback":false},{"key":"title","from":"title","optional":true},{"key":"mode","from":"mode","optional":true},{"key":"permission_profile","from":null,"optional":true}],"manual":true},
-  "session_delete": {"method":"session.delete","params":[{"key":"ref","from":"reference","optional":false},{"key":"cascade","from":"cascade","optional":false,"fallback":false}]},
+  "session_delete": {"method":"session.delete","params":[{"key":"ref","from":"reference","optional":false},{"key":"cascade","from":"cascade","optional":false,"fallback":false},{"key":"delete_files","from":"deleteFiles","optional":true}]},
   "session_events": {"method":"session.events","params":[{"key":"ref","from":"reference","optional":false},{"key":"after_seq","from":"after_seq","optional":true},{"key":"limit","from":"limit","optional":true}]},
   "session_export": {"method":"session.export","params":[{"key":"session_id","from":"session_id","optional":false},{"key":"check","from":"check","optional":true}]},
   "session_fork": {"method":"session.fork","params":[{"key":"ref","from":"reference","optional":false},{"key":"title","from":"title","optional":false},{"key":"until_turn_id","from":"until_turn_id","optional":true}]},

@@ -72,6 +72,7 @@ import { engineOfLink, linkName } from './features/environments/continueElsewher
 import { LOCAL_ENGINE, engineOfSession, homeOfSession, rememberSessionEngine } from './platform/environments'
 import { projectPage } from './features/projects/projectPage'
 import { knownCapabilities } from './features/engine/capabilities'
+import { describeDeletedFiles } from './features/engine/deletedFiles'
 import { useEnvironments } from './stores/environments'
 import type { ContinuedView } from './components/app-shell/ChatHeader'
 import type { ContinuedLink } from './types/protocol.generated'
@@ -265,7 +266,7 @@ function App() {
     const deleted = await session.deleteProject(id)
     if (deleted === null) return
     await session.refreshSessions()
-    toast.success(translate(lang, 'project.deleted'))
+    toast.success(translate(lang, 'project.deleted'), { description: describeDeletedFiles(lang, deleted.files) })
   }
 
   function confirmArchiveProject(): Promise<boolean> {
@@ -277,10 +278,11 @@ function App() {
     })
   }
 
-  async function handleDeleteSession(id: string, cascade: boolean): Promise<void> {
-    const result = await session.deleteSession(id, cascade)
+  async function handleDeleteSession(id: string, cascade: boolean, deleteFiles?: boolean): Promise<void> {
+    const result = await session.deleteSession(id, cascade, deleteFiles)
     if (!result) return
     const c = result.cascade
+    const description = describeDeletedFiles(lang, result.files, deleteFiles)
     if (cascade && c.queue_dropped + c.checkpoints_removed + c.artifacts_removed > 0) {
       toast.success(
         translate(lang, 'sidebar.deletedCascade', {
@@ -288,9 +290,10 @@ function App() {
           checkpoints: c.checkpoints_removed,
           artifacts: c.artifacts_removed,
         }),
+        { description },
       )
     } else {
-      toast.success(translate(lang, 'sidebar.deleted'))
+      toast.success(translate(lang, 'sidebar.deleted'), { description })
     }
     void session.refreshProjects()
   }
@@ -1172,7 +1175,7 @@ function App() {
             onArchiveSession={(id) => void session.archiveSession(id)}
             onRestoreSession={(id) => void session.restoreSession(id).then(() => goChat())}
             onForkSession={(id) => void session.forkSession(id).then((created) => created && goChat())}
-            onDeleteSession={(id, cascade) => void handleDeleteSession(id, cascade)}
+            onDeleteSession={(id, cascade, deleteFiles) => void handleDeleteSession(id, cascade, deleteFiles)}
             onUpdateProject={(id, changes) => void session.updateProject(id, changes)}
             onArchiveProject={(id) => {
               void confirmArchiveProject().then((ok) => { if (ok) void session.removeProject(id, 'archive') })

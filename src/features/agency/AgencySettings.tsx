@@ -4,11 +4,12 @@ import { toast } from 'sonner'
 import { useI18n, type I18nKey } from '../../i18n'
 import { cn } from '../../lib/utils'
 import { Select } from '../../components/ui/select'
-import { commandMessage, engineApi, onEngineEvent, type McpServer, type ModelSummary, type ProviderSummary } from '../../services/engine'
+import { commandMessage, engineApi, onEngineEvent, type McpServer, type ModelSummary, type ProviderSummary, type DeletedFiles } from '../../services/engine'
 import ModelPicker from '../../components/composer/ModelPicker'
 import EffortPicker from '../../components/composer/EffortPicker'
 import type { ReasoningEffort } from '../../lib/reasoning'
 import { useUIStore } from '../../stores/ui'
+import { describeDeletedFiles } from '../engine/deletedFiles'
 import { memoryApi } from '../../services/memory'
 import type { MemoryRecord } from '../memory/types'
 import { CatalogDialog } from '../connectors/CatalogDialog'
@@ -78,7 +79,7 @@ function AgentPersonalitySettings({ agent }: { agent: AgencyAgent }) {
  * conversaciones, reglas y memoria.
  */
 function ArchivedAgents({ teamsEnabled }: { teamsEnabled: boolean }) {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const { reload: reloadAgency } = useAgencyData()
   const { ask, dialog } = useConfirm()
   const [archived, setArchived] = useState<AgencyAgent[] | null>(null)
@@ -105,12 +106,15 @@ function ArchivedAgents({ teamsEnabled }: { teamsEnabled: boolean }) {
     void load()
   }, [load])
 
-  const act = async (key: string, work: () => Promise<unknown>, done: string) => {
+  const act = async (key: string, work: () => Promise<{ files?: DeletedFiles } | unknown>, done: string) => {
     if (busy) return
     setBusy(key)
     try {
-      await work()
-      toast.success(done)
+      const result = await work()
+      // A deletion says where files stayed; restoring says nothing of files.
+      const files = (result as { files?: DeletedFiles } | null | undefined)?.files
+      const description = describeDeletedFiles(lang, files)
+      toast.success(done, description ? { description } : undefined)
       await load()
       void reloadAgency()
     } catch (error) {

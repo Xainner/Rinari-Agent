@@ -2041,6 +2041,11 @@
           "name": "cascade",
           "type": "Option<bool>",
           "optional": true
+        },
+        {
+          "name": "deleteFiles",
+          "type": "Option<bool>",
+          "optional": true
         }
       ],
       "returns": "Result<serde_json::Value, CommandError>",
@@ -2057,6 +2062,11 @@
           "from": "cascade",
           "optional": false,
           "default": "false"
+        },
+        {
+          "key": "delete_files",
+          "from": "deleteFiles",
+          "optional": true
         }
       ],
       "passthrough": null,

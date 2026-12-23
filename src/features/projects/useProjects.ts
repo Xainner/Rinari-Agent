@@ -7,6 +7,7 @@ import {
   type ProjectPatch,
   type ProjectStatus,
   type ProjectSummary,
+  type DeletedFiles,
 } from '../../services/engine'
 import { sortProjects } from './workspaceModel'
 import { translate } from '../../i18n'
@@ -123,11 +124,11 @@ export function useProjects(options: { engineReady: boolean }) {
   }, [refreshProjects])
 
   /** Borrado definitivo de un proyecto ya archivado (el Engine lo exige). */
-  const deleteProject = useCallback(async (projectId: string): Promise<number | null> => {
+  const deleteProject = useCallback(async (projectId: string): Promise<{ files?: DeletedFiles } | null> => {
     try {
       const result = await engineApi.projectDelete(projectId)
       await refreshProjects()
-      return result.sessions_deleted
+      return { files: result.files }
     } catch (err) {
       toast.error(commandMessage(err))
       return null

@@ -133,7 +133,8 @@ export interface AppSidebarProps {
   onArchiveSession: (id: string) => void
   onRestoreSession: (id: string) => void
   onForkSession: (id: string) => void
-  onDeleteSession: (id: string, cascade: boolean) => void
+  /** `deleteFiles` only comes with a Rinari that knows it (`session_delete_files_v1`). */
+  onDeleteSession: (id: string, cascade: boolean, deleteFiles?: boolean) => void
   onUpdateProject: (id: string, changes: { pinned?: boolean; archived?: boolean }) => void
   onArchiveProject: (id: string) => void
   /** Borrado definitivo de un archivado; ausente si el Engine no anuncia `project_delete_v1`. */
@@ -332,9 +333,13 @@ export function AppSidebar({
     return profileArchivedSessions.filter((session) => session.title?.toLocaleLowerCase().includes(needle))
   }, [profileArchivedSessions, query])
 
+  // The one switch removes its records and its files, and the text says so;
+  // a Rinari without the capability is not told about files.
+  const namesFiles = deleteTarget !== null && supports?.('session_delete_files_v1', deleteTarget.engine) === true
   const confirmDelete = () => {
     if (!deleteTarget) return
-    onDeleteSession(deleteTarget.id, cascade)
+    if (namesFiles) onDeleteSession(deleteTarget.id, cascade, cascade)
+    else onDeleteSession(deleteTarget.id, cascade)
     setDeleteTarget(null)
     setCascade(false)
   }
@@ -907,11 +912,13 @@ export function AppSidebar({
           <AlertDialogHeader>
             <AlertDialogTitle>{t('sidebar.deleteTitle')}</AlertDialogTitle>
             <AlertDialogDescription>
-              {t('sidebar.deleteDesc', { title: deleteTarget ? sessionLabel(deleteTarget, t('sidebar.newChat')) : '' })}
+              {t(!namesFiles ? 'sidebar.deleteDesc' : cascade ? 'sidebar.deleteDescWithFiles' : 'sidebar.deleteDescKeepFiles', {
+                title: deleteTarget ? sessionLabel(deleteTarget, t('sidebar.newChat')) : '',
+              })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--border)] px-3 py-2.5">
-            <span className="text-sm text-[var(--text)]">{t('sidebar.deleteCascade')}</span>
+            <span className="text-sm text-[var(--text)]">{t(namesFiles ? 'sidebar.deleteWithFiles' : 'sidebar.deleteCascade')}</span>
             <Switch checked={cascade} onCheckedChange={setCascade} />
           </label>
           <AlertDialogFooter>

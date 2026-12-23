@@ -2,6 +2,7 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { toast } from 'sonner'
 import { I18nProvider } from '../../i18n'
 import { engineApi, type ProfileBundle, type ProjectSummary, type SessionSummary } from '../../services/engine'
 import { AppSidebar, type AppSidebarProps } from '../../components/app-shell/AppSidebar'
@@ -264,6 +265,23 @@ describe('pending in other profiles (#34)', () => {
     await act(async () => { await switchToProfileOf(undefined) })
     expect(activate).not.toHaveBeenCalled()
     expect(openDraft).not.toHaveBeenCalled()
+  })
+
+  it('«View» after a move activates the profile where what moved lives', async () => {
+    const activate = vi.spyOn(engineApi, 'bundleActivate').mockResolvedValue({ active_id: 'trabajo', previous_id: 'default', profile: profiles[1] })
+    vi.spyOn(engineApi, 'sessionMoveProfile').mockResolvedValue({} as never)
+    const success = vi.spyOn(toast, 'success')
+    useProfileStore.setState({ activeId: 'default', engine: 'local', profiles })
+    let moves!: ReturnType<typeof useProfileMoves>
+    function Probe() {
+      moves = useProfileMoves([])
+      return null
+    }
+    render(<I18nProvider lang="es"><Probe /></I18nProvider>)
+    await act(async () => { moves.moveSession({ id: 'far', project_id: null, engine: 'srv' } as never, 'trabajo') })
+    const action = (success.mock.calls.at(-1)![1] as { action: { onClick: () => void } }).action
+    await act(async () => { action.onClick() })
+    expect(activate).toHaveBeenCalledWith('trabajo', 'srv')
   })
 
   it('the window coming back never replaces the open conversation with a draft; a move does', async () => {

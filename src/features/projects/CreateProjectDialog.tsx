@@ -143,7 +143,8 @@ export function CreateProjectDialog({ onCreated }: { onCreated: (project: Projec
         open: options.openSession ?? false,
         engine,
       })
-      if (target && target !== activeId) await activate(target)
+      // Where the project was created, which may not be the environment in use.
+      if (target) await (engine ? activate(target, engine) : target !== activeId && activate(target))
       // Like every other creation surface: the new project shows in the sidebar, open and unfiltered.
       useProjectExpansionStore.getState().reveal(result.project.id)
       toast.success(t('createProject.created', { name: result.project.name }))

@@ -229,7 +229,7 @@ export default function BoardView({ actionsRef }: { actionsRef?: MutableRefObjec
       }
       if (outcome.removed.length === 0) return
       dropped += outcome.removed.length
-      toast.info(dropped === 1 ? t('board.panesDroppedOne') : t('board.panesDropped', { n: dropped }), { id: 'board-panes-dropped' })
+      toast.info(t('board.panesDropped', { n: dropped }), { id: 'board-panes-dropped' })
     }
     const known: Record<string, SessionResolution> = {}
     for (const pane of useBoardStore.getState().panes) {

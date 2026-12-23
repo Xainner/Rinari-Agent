@@ -26,14 +26,13 @@ const OTHER_FOR_ONE: Record<string, string> = {
 }
 /** Only shown for two or more. */
 const NEVER_ONE = new Set([
-  'activity.parallelActions', 'connectors.import.sourceMissingIn', 'conversation.minutes', 'conversation.seconds',
+  'activity.parallelActions', 'board.softLimit', 'board.toast.grouped', 'connectors.import.sourceMissingIn', 'conversation.minutes', 'conversation.seconds',
   'flow.stage.sessions', 'goal.reason.stalled', 'models.showAll', 'notify.grouped', 'presence.away.full', 'schedules.missedMany',
 ])
 
 it.each([['es', es], ['en', en]] as const)('no text in %s says «1» with a plural', (lang, texts) => {
   const found = (Object.entries(texts) as [I18nKey, string][]).flatMap(([key, text]) => {
-    // Boards picks its own texts for one.
-    if (key.startsWith('board.') || NEVER_ONE.has(key) || `${key}One` in texts || OTHER_FOR_ONE[key]! in texts) return []
+    if (NEVER_ONE.has(key) || `${key}One` in texts || OTHER_FOR_ONE[key]! in texts) return []
     const vars = Object.fromEntries([...text.matchAll(/\{(\w+)/g)].map(([, name]) => [name!, COUNTS.has(name!) ? 1 : '…']))
     const shown = translate(lang, key, vars)
     return PLURAL_OF_ONE[lang].test(shown) ? [`${key}: ${shown}`] : []

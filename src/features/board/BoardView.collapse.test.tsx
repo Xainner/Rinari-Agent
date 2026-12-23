@@ -120,7 +120,7 @@ it('collapses a pane into a 48px strip without its chat, and expands it back fro
   act(() => {
     engine.runtime.getState().dispatch(event('turn.completed', { turn_id: 't1', session_id: 'ses_b', content: 'ok' }))
   })
-  expect(within(screen.getByRole('region', { name: 'Docs' })).getByRole('status', { name: '1 resultados sin leer' })).toBeTruthy()
+  expect(within(screen.getByRole('region', { name: 'Docs' })).getByRole('status', { name: '1 resultado sin leer' })).toBeTruthy()
   await user.click(within(screen.getByRole('region', { name: 'Docs' })).getByRole('button', { name: 'Expandir «Docs»' }))
   const expanded = screen.getByRole('region', { name: 'Docs' })
   expect(expanded.dataset.collapsed).toBeUndefined()

@@ -94,8 +94,7 @@ export function paneStatusHint(
   else if (status.kind === 'unconfirmed') said = t('board.status.unconfirmedHint')
   else if (status.kind === 'offline' || status.kind === 'unavailable') said = ('message' in availability && availability.message) || (status.kind === 'offline' ? name : t('history.loadFailed'))
   else if (verdict) said = `${name} · ${verdictLabel(verdict, t)}`
-  if (!status.queued) return said
-  return `${said} · ${status.queued === 1 ? t('board.status.queuedOne') : t('board.status.queued', { n: status.queued })}`
+  return status.queued ? `${said} · ${t('board.status.queued', { n: status.queued })}` : said
 }
 
 /** What waits for your answer and can be answered now, in this pane. */

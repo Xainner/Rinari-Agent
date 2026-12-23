@@ -900,7 +900,7 @@ function App() {
           const result = collapseFinishedPanes()
           if (result.outcome === 'focus-mode') toast.info(translate(lang, 'board.toolbar.collapseFinishedFocusMode'))
           else if (result.outcome === 'nothing') toast.info(translate(lang, 'board.toolbar.nothingToCollapse'))
-          else toast.success(result.count === 1 ? translate(lang, 'board.toolbar.collapsedFinishedOne') : translate(lang, 'board.toolbar.collapsedFinished', { n: result.count }))
+          else toast.success(translate(lang, 'board.toolbar.collapsedFinished', { n: result.count }))
           break
         }
         case 'toggle-focus-mode': goBoard(); toggleFocusMode(); break

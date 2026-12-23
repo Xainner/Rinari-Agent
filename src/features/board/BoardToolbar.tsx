@@ -51,7 +51,7 @@ function BoardToolbar({ onAddPane }: BoardToolbarProps) {
     const result = collapseFinishedPanes()
     if (result.outcome === 'focus-mode') toast.info(t('board.toolbar.collapseFinishedFocusMode'))
     else if (result.outcome === 'nothing') toast.info(t('board.toolbar.nothingToCollapse'))
-    else toast.success(result.count === 1 ? t('board.toolbar.collapsedFinishedOne') : t('board.toolbar.collapsedFinished', { n: result.count }))
+    else toast.success(t('board.toolbar.collapsedFinished', { n: result.count }))
   }
 
   // Vaciar el board no toca las conversaciones, pero la disposición no se
@@ -60,9 +60,8 @@ function BoardToolbar({ onAddPane }: BoardToolbarProps) {
   // can change (the CLI switches it too), with the dialog open.
   async function removeAll() {
     const asked = askedPanes()
-    const n = asked.paneIds.length
     const ok = await confirm.ask({
-      title: n === 1 ? t('board.toolbar.removeAllConfirmTitleOne') : t('board.toolbar.removeAllConfirmTitle', { n }),
+      title: t('board.toolbar.removeAllConfirmTitle', { n: asked.paneIds.length }),
       body: t('board.toolbar.removeAllConfirmBody'),
       confirmLabel: t('board.toolbar.removeAll'),
       cancelLabel: t('common.cancel'),
@@ -73,9 +72,9 @@ function BoardToolbar({ onAddPane }: BoardToolbarProps) {
   return (
     <div className="board-toolbar" role="toolbar" aria-label={t('board.toolbar.label')} data-testid="board-toolbar">
       <div className="board-toolbar-counts">
-        <span className="board-toolbar-count">{paneCount === 1 ? t('board.toolbar.countOne') : t('board.toolbar.count', { n: paneCount })}</span>
+        <span className="board-toolbar-count">{t('board.toolbar.count', { n: paneCount })}</span>
         {counts.workingPaneCount > 0 && <span className="board-toolbar-count is-working" data-testid="count-working">{t('board.toolbar.working', { n: counts.workingPaneCount })}</span>}
-        {counts.needsYouPaneCount > 0 && <span className="board-toolbar-count is-needs-you" data-testid="count-needs-you">{counts.needsYouPaneCount === 1 ? t('board.toolbar.needsYouOne') : t('board.toolbar.needsYou', { n: counts.needsYouPaneCount })}</span>}
+        {counts.needsYouPaneCount > 0 && <span className="board-toolbar-count is-needs-you" data-testid="count-needs-you">{t('board.toolbar.needsYou', { n: counts.needsYouPaneCount })}</span>}
         {counts.unreadResultPaneCount > 0 && <span className="board-toolbar-count is-unread" data-testid="count-unread">{t('board.toolbar.unread', { n: counts.unreadResultPaneCount })}</span>}
       </div>
       <div className="board-toolbar-actions">

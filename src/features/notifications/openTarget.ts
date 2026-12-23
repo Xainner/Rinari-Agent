@@ -1,6 +1,6 @@
 import { toast } from 'sonner'
 import { translate, type I18nKey } from '../../i18n'
-import { contextEngine, engineOfSession, rememberSessionEngine } from '../../platform/environments'
+import { contextEngine, engineOfSession, homeOfSession, rememberSessionEngine } from '../../platform/environments'
 import { commandMessage, engineApi, isCommandError, type SessionSummary } from '../../services/engine'
 import { useAgencyStore } from '../../stores/agency'
 import { environmentOf, useEnvironments } from '../../stores/environments'
@@ -46,6 +46,13 @@ async function teamIsGone(teamId: string, engine: string | undefined): Promise<b
   } catch (error) {
     return isCommandError(error) && error.code === 'NOT_FOUND'
   }
+}
+
+/** The environment of the work behind: Settings edits another one only while it is on screen. */
+function workEngine(active: string | null, listed: Conversations['listed']): string {
+  const { settingsEngine, draftEngine, defaultEngine } = useEnvironments.getState()
+  if (!settingsEngine) return contextEngine()
+  return active ? (listed[active]?.engine ?? homeOfSession(active)) : (draftEngine ?? defaultEngine)
 }
 
 /**
@@ -95,7 +102,7 @@ export function openTarget(target: NotificationTarget, { active, listed, select,
       const agency = useAgencyStore.getState()
       if (agency.space !== 'agency') agency.rememberRinari(active)
       // An office names no conversation: what it asks goes to the environment in use.
-      if (engine && engine !== contextEngine()) {
+      if (engine && engine !== workEngine(active, listed)) {
         const was = useEnvironments.getState().draftEngine
         use(engine)
         useAgencyStore.getState().borrowEnvironment(was, engine)

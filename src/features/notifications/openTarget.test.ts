@@ -153,6 +153,13 @@ it('leaving the Agency gives the composer back the environment an office took', 
   use.mockImplementation((engine: string) => setContextEngine(engine))
 })
 
+it('from a server\'s Settings its office opens on that server, not on the computer behind', async () => {
+  useUIStore.getState().goSettings('providers', 'srv')
+  setContextEngine('srv')
+  await open({ kind: 'agency-office', teamId: 'team_1', engine: 'srv' })
+  expect(use).toHaveBeenLastCalledWith('srv')
+})
+
 it('a team that is gone says so, and no empty office opens', async () => {
   platform.invoke.mockRejectedValue({ code: 'NOT_FOUND', message: 'unknown team' })
   await open({ kind: 'agency-office', teamId: 'team_gone', engine: 'srv' })

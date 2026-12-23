@@ -61,6 +61,7 @@ import ScheduleNotifier from './ScheduleNotifier'
 import SchedulesView from './SchedulesView'
 import { resetMissedRunsForTests } from './missedRuns'
 import { sayRunSeen } from './seenRuns'
+import { refreshWindowAttentionForTests } from '../../hooks/useWindowAttention'
 import { describeSchedule, draftProblem, emptyDraft, formatWhen, runOutcome, runTone, useScheduleForm } from './scheduleModel'
 import { reloadNotificationCenterForTests, resetNotificationCenterForTests, useNotificationCenter } from '../../stores/notificationCenter'
 import { resetNotificationPrefsForTests } from '../../stores/notificationPrefs'
@@ -1011,8 +1012,23 @@ describe('a Rinari that says what is a problem and what was not seen', () => {
 
 describe('the task screen with a Rinari that says more', () => {
   const all = { schedule_delivery_v1: true, schedule_times_v1: true, schedule_history_v1: true, schedule_continuity_v1: true }
-  beforeEach(() => { engineCan.value = all })
-  afterEach(() => { engineCan.value = {} })
+  /** Which history rows are on screen: jsdom lays nothing out. */
+  let onScreen: (row: Element) => boolean = () => true
+  beforeEach(() => {
+    engineCan.value = all
+    onScreen = () => true
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(private tell: (entries: unknown[]) => void) {}
+      observe(row: Element) {
+        const seen = onScreen(row)
+        this.tell([{ isIntersecting: seen, intersectionRatio: seen ? 1 : 0, intersectionRect: { height: 0 }, boundingClientRect: { height: 40 } }])
+      }
+      disconnect() {}
+    })
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    refreshWindowAttentionForTests()
+  })
+  afterEach(() => { engineCan.value = {}; vi.unstubAllGlobals(); vi.restoreAllMocks() })
   const at = (id: string, over: Partial<ScheduledRun> = {}) => run({ id, delivery: 'not_needed', ...over })
 
   it('says why it is off, what runs now and how the last ones went', async () => {
@@ -1060,6 +1076,45 @@ describe('the task screen with a Rinari that says more', () => {
     // A delivery that moves on its own shows without reading again.
     act(() => emit({ type: 'event', event: 'schedule.delivery.updated', payload: { task_id: 'sch_1', run_id: 'run_u', status: 'completed', delivery: 'delivered', deliveries: [{ destination: 'agent:a1', kind: 'agent', status: 'pending', attempts: 2 }] } } as never))
     await waitFor(() => expect(details.getByText('Otro agente: Entregando')).toBeTruthy())
+  })
+
+  it('counts a run as seen only when its row was on screen with the window in front', async () => {
+    const above = at('run_top', { status: 'failed', unseen: true, problem: true, summary: 'arriba' })
+    const below = at('run_below', { status: 'failed', unseen: true, problem: true, summary: 'abajo' })
+    vi.mocked(engineApi.scheduleGet).mockResolvedValue({ task: task(), runs: [above, below] })
+    onScreen = (row) => row.textContent!.includes('arriba')
+    vi.mocked(document.hasFocus).mockReturnValue(false)
+    refreshWindowAttentionForTests()
+    wrap(<SchedulesView onOpenSession={() => {}} />)
+    await screen.findByText('abajo')
+    await new Promise((resolve) => setTimeout(resolve, 700))
+    expect(engineApi.scheduleSeen).not.toHaveBeenCalled()
+    vi.mocked(document.hasFocus).mockReturnValue(true)
+    act(() => { window.dispatchEvent(new Event('focus')) })
+    await waitFor(() => expect(engineApi.scheduleSeen).toHaveBeenCalledWith('run_top', 'local'), { timeout: 2000 })
+    expect(engineApi.scheduleSeen).toHaveBeenCalledTimes(1)
+  })
+
+  it('a delivery that fails again on screen is said seen again', async () => {
+    const lost = at('run_u', { unseen: true, problem: true, delivery: 'failed', deliveries: [{ destination: 'agent:a1', kind: 'agent', status: 'failed', attempts: 1 }] })
+    vi.mocked(engineApi.scheduleGet).mockResolvedValue({ task: task(), runs: [lost] })
+    wrap(<SchedulesView onOpenSession={() => {}} />)
+    await waitFor(() => expect(engineApi.scheduleSeen).toHaveBeenCalledTimes(1), { timeout: 2000 })
+    act(() => emit({ type: 'event', event: 'schedule.delivery.updated', payload: { task_id: 'sch_1', run_id: 'run_u', status: 'completed', problem: true, delivery: 'failed', deliveries: lost.deliveries } } as never))
+    await waitFor(() => expect(engineApi.scheduleSeen).toHaveBeenCalledTimes(2), { timeout: 2000 })
+  })
+
+  it('a double click on «Ver más» adds the page once', async () => {
+    const first = Array.from({ length: 20 }, (_, index) => at(`run_${index}`, { summary: `n${index}` }))
+    vi.mocked(engineApi.scheduleGet).mockResolvedValue({ task: task(), runs: first })
+    vi.mocked(engineApi.scheduleRuns).mockResolvedValue({ runs: [at('run_old', { summary: 'la más vieja' })], next_cursor: null })
+    wrap(<SchedulesView onOpenSession={() => {}} />)
+    const more = await screen.findByRole('button', { name: 'Ver más' })
+    fireEvent.click(more)
+    fireEvent.click(more)
+    await screen.findByText('la más vieja')
+    await act(async () => {})
+    expect(screen.getAllByText('la más vieja')).toHaveLength(1)
   })
 
   it('goes back through the history in parts', async () => {

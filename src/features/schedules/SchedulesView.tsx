@@ -34,6 +34,8 @@ import {
   useScheduleForm,
 } from './scheduleModel'
 import { reasonText, runText } from './runReason'
+import RunRow from './RunRow'
+import { sayRunSeen } from './seenRuns'
 import RunDetails from './RunDetails'
 import { useCapabilities } from '../engine/capabilities'
 import { LOCAL_ENGINE } from '../../platform/environments'
@@ -173,7 +175,8 @@ function Schedules({ engine, onOpenSession }: SchedulesProps & { engine: string 
       const added = page.runs.filter((run) => !known.has(run.id))
       // The first part is what is already on screen: go on to the next.
       if (added.length === 0 && next && from === undefined) return await older(taskId, next)
-      setRead((last) => (last?.taskId === taskId ? { ...last, runs: [...(last.runs ?? []), ...added], cursor: next } : last))
+      // Asked twice before the first answer, the same part arrives twice.
+      setRead((last) => (last?.taskId === taskId ? { ...last, runs: withOlder(last.runs ?? [], added), cursor: next } : last))
     } catch (err) {
       toast.error(commandMessage(err))
     }
@@ -183,22 +186,13 @@ function Schedules({ engine, onOpenSession }: SchedulesProps & { engine: string 
     setRead((last) => (last?.runs ? { ...last, runs: last.runs.map((run) => (run.id === runId ? { ...run, ...patch } : run)) } : last))
   }, [])
 
-  // Being on screen is being shown: only then is the Engine told (`schedule.seen`).
-  const told = useRef(new Set<string>())
-  useEffect(() => {
-    if (!can.schedule_history_v1 || !history?.runs) return
-    const tell = () => {
-      if (document.hidden) return
-      for (const run of history.runs ?? []) {
-        if (!run.unseen || told.current.has(run.id)) continue
-        told.current.add(run.id)
-        void engineApi.scheduleSeen(run.id, engine).catch(() => told.current.delete(run.id))
-      }
-    }
-    tell()
-    document.addEventListener('visibilitychange', tell)
-    return () => document.removeEventListener('visibilitychange', tell)
-  }, [history, engine, can.schedule_history_v1])
+  // Only a row that was on screen tells the Engine (`schedule.seen`). One it
+  // marks unseen again (a delivery that failed once more) is told again.
+  const shown = (runId: string) => {
+    if (!can.schedule_history_v1) return
+    replaceRun(runId, { unseen: false })
+    void sayRunSeen(engine, runId)
+  }
 
   // The task a notice was about. Gone, the list is what is left of it.
   const focus = useUIStore((state) => state.scheduleFocus)
@@ -228,7 +222,8 @@ function Schedules({ engine, onOpenSession }: SchedulesProps & { engine: string 
     void onEngineEvent((event) => {
       if (event.event === 'schedule.delivery.updated' && (event.engine ?? LOCAL_ENGINE) === engine) {
         const { run_id: runId, status, reason, problem, delivery, deliveries } = event.payload as Partial<ScheduledRun> & { run_id?: string }
-        if (runId) replaceRun(runId, { status, reason: reason ?? null, problem, delivery, deliveries })
+        // A problem is unseen again for its Engine.
+        if (runId) replaceRun(runId, { status, reason: reason ?? null, problem, delivery, deliveries, ...(problem ? { unseen: true } : {}) })
       }
       if (event.event.startsWith('schedule.') && event.event !== 'schedule.proposed') refresh()
     }).then((unlisten) => {
@@ -436,7 +431,7 @@ function Schedules({ engine, onOpenSession }: SchedulesProps & { engine: string 
               ) : (
                 <ul className="mt-2 divide-y divide-[var(--border)]">
                   {history.runs.map((run) => (
-                    <li key={run.id} className="flex items-start gap-3 py-2.5 text-sm">
+                    <RunRow key={run.id} unseen={run.unseen === true} onShown={() => shown(run.id)} className="flex items-start gap-3 py-2.5 text-sm">
                       <span className="w-40 shrink-0 text-xs text-[var(--text-subtle)]">
                         {formatWhen(run.started_at ?? run.scheduled_for, locale, selected.schedule)}
                         {run.trigger === 'manual' && <span className="block">{t('schedules.manual')}</span>}
@@ -461,7 +456,7 @@ function Schedules({ engine, onOpenSession }: SchedulesProps & { engine: string 
                           {t('schedules.openSession')} <ExternalLink size={11} aria-hidden="true" />
                         </button>
                       )}
-                    </li>
+                    </RunRow>
                   ))}
                 </ul>
               )}

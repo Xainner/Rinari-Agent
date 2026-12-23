@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, ChevronDown, RefreshCw, Search } from 'lucide-react'
+import { Check, ChevronDown, RefreshCw, Search, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { useI18n } from '../../i18n'
 import { commandMessage, type ModelRefreshResult, type ModelSummary, type ProviderSummary } from '../../services/engine'
@@ -7,7 +7,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
 import { brandForProvider } from '../../lib/providerBrand'
 import ProviderLogo from '../ProviderLogo'
 import { cn } from '../../lib/utils'
-import { isChatModel, modelDisplayName, modelTechnicalId } from '../../lib/modelDisplay'
+import { isChatModel, modelDisplayName, modelTechnicalId, providerDisplayName } from '../../lib/modelDisplay'
+import { isUnlisted, offersModel, type ModelUse } from '../../lib/modelOffer'
 import { SearchClearButton } from '../ui/SearchField'
 
 export interface ModelPickerProps {
@@ -30,6 +31,8 @@ export interface ModelPickerProps {
   missingLabel?: string
   /** Cada incremento abre el selector (comando `/model`). */
   openSignal?: number
+  /** What the model is picked for. */
+  use?: ModelUse
 }
 
 const FREE_SUFFIX = '\u0000free'
@@ -73,10 +76,11 @@ export default function ModelPicker({
   compact = false,
   openSignal,
   missingLabel,
+  use = 'chat',
 }: ModelPickerProps) {
   const { t } = useI18n()
   // Embeddings, voz, imagen o tiempo real no se ofrecen para conversar; el elegido se ve siempre.
-  const models = catalog.filter((model) => isChatModel(model) || model.id === activeModel?.id || model.alias === activeAlias)
+  const models = catalog.filter((model) => offersModel(model, use, isChatModel(model)) || model.id === activeModel?.id || (!activeModel && model.alias === activeAlias))
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   useEffect(() => {
@@ -110,11 +114,15 @@ export default function ModelPicker({
   // A provider's free models form their own group (plan 0.4.0 #13): «OpenCode Go (gratis)».
   const other = t('composer.otherProvider')
   const groupOf = (model: ModelSummary) => `${model.provider ?? other}${isFreeModel(model) ? FREE_SUFFIX : ''}`
-  const groupLabel = (group: string) =>
-    group.endsWith(FREE_SUFFIX) ? t('composer.providerFree', { name: group.slice(0, -FREE_SUFFIX.length) }) : group
-  const providerGroups = [...new Set(models.map(groupOf))]
   const providerRecord = (alias: string | null | undefined) =>
     providers?.find((provider) => provider.alias === alias)
+  const groupLabel = (group: string) => {
+    const alias = baseProvider(group)
+    const record = providerRecord(alias)
+    const name = record ? providerDisplayName(record) : alias
+    return group === alias ? name : t('composer.providerFree', { name })
+  }
+  const providerGroups = [...new Set(models.map(groupOf))]
   const selectedModel = activeModel ?? models.find((model) => model.alias === activeAlias)
   const activeProvider =
     selectedModel?.provider ?? null
@@ -122,9 +130,11 @@ export default function ModelPicker({
   const activeBrand = brandForProvider(activeRecord ?? { alias: activeProvider })
   const normalizedQuery = query.trim().toLowerCase()
   const matchingModels = normalizedQuery
-    ? models.filter((model) => [model.alias, model.provider, model.provider_model_id, modelDisplayName(model), modelTechnicalId(model)].filter(Boolean).join(' ').toLowerCase().includes(normalizedQuery))
+    ? models.filter((model) => [model.alias, model.provider, groupLabel(groupOf(model)), model.provider_model_id, modelDisplayName(model), modelTechnicalId(model)].filter(Boolean).join(' ').toLowerCase().includes(normalizedQuery))
     : models
   const activeEntry = activeModel ?? models.find((model) => model.alias === activeAlias)
+  // Chosen and gone from its provider's list: kept as it is, and said.
+  const gone = activeEntry ? isUnlisted(models.find((model) => model.id === activeEntry.id) ?? activeEntry) : false
   const label = (activeEntry ? modelDisplayName(activeEntry) : activeAlias) ?? missingLabel ?? t('composer.noModel')
 
   return (
@@ -133,7 +143,7 @@ export default function ModelPicker({
         <button
           type="button"
           disabled={disabled}
-          title={t('composer.chooseModel')}
+          title={gone ? `${label}: ${t('models.unlisted')}` : t('composer.chooseModel')}
           className={cn(
             'inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg-subtle)] text-xs text-[var(--text-muted)] transition-colors hover:border-[var(--accent)]/40 hover:text-[var(--text)] disabled:opacity-40',
             compact ? 'max-w-[180px] px-2.5 py-1' : 'max-w-[220px] px-3 py-1.5',
@@ -142,6 +152,7 @@ export default function ModelPicker({
         >
           <ProviderLogo brand={activeBrand} size={14} />
           <span className="truncate">{label}</span>
+          {gone && <TriangleAlert size={12} role="img" aria-label={t('models.unlisted')} className="shrink-0 text-[var(--warning)]" />}
         </button>
       </PopoverTrigger>
       <PopoverContent
@@ -192,6 +203,7 @@ export default function ModelPicker({
                   <span className="block truncate text-[13px] font-medium text-[var(--text)]">
                     {modelDisplayName(model)}
                     {unsupportedModel(model) && <span className="r-chip model-unsupported">{t('composer.unsupportedModel')}</span>}
+                    {isUnlisted(model) && <span className="r-chip model-unsupported" data-tone="warning">{t('models.unlisted.short')}</span>}
                   </span>
                   <span
                     className="block truncate font-mono text-[11px] text-[var(--text-subtle)]"

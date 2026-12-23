@@ -9,9 +9,10 @@ import SoundSettings from './SoundSettings'
 /**
  * Ajustes → Notificaciones (plan 0.4.0 #33, #64): dónde avisa Rinari (dentro
  * de la app y en el sistema, con o sin el contenido), de qué avisa (cuando te
- * necesita y cuando termina un plan) y sus sonidos. Valen para todas las
- * conversaciones, no solo las de Boards. Una vista previa muestra cómo se lee
- * la notificación del sistema con la privacidad elegida.
+ * necesita y cuando termina un plan) y sus sonidos. Valen para todo lo que
+ * avisa: las conversaciones, las tareas programadas, los conectores y
+ * Presencia. Una vista previa muestra cómo se lee la notificación del sistema
+ * con la privacidad elegida.
  */
 export default function NotificationSettings() {
   const { t } = useI18n()

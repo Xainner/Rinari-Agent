@@ -5,11 +5,14 @@ import { useI18n } from '../../i18n'
 import { cn } from '../../lib/utils'
 import { commandMessage, engineApi, type ArtifactSummary, type ScheduledTask, type SessionSummary } from '../../services/engine'
 import type { ContextStatus } from '../../types/protocol.generated'
+import { LOCAL_ENGINE, engineOfSession, homeOfSession } from '../../platform/environments'
 import { useSessionDockStore } from '../../stores/sessionDock'
 import { useBranchNoticeStore } from '../../stores/branchNotice'
 import { useUIStore } from '../../stores/ui'
 import { useChecklistStore } from '../checklist/checklistStore'
 import { useOptionalEngineData, useOptionalRuntimeStore } from '../engine/EngineContext'
+import { useCapabilities } from '../engine/capabilities'
+import { useEnvironmentCatalog } from '../engine/environmentCatalog'
 import type { RuntimeStore } from '../engine/runtimeStore'
 import { useSessionTimelines } from '../engine/sessionSelectors'
 import { sessionAgents } from '../agents/AgentsPanel'
@@ -20,7 +23,7 @@ import { showUsageReport } from '../usage/usageReport'
 import { useAgentRunningCount } from '../terminal/agentTab'
 import { useFileWorkspace } from '../files/FileWorkspace'
 import { branchChangeText } from '../engine/useSessionList'
-import { workRoot } from '../projects/workRoot'
+import { folderKey, workRoot } from '../projects/workRoot'
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover'
 import type { TurnTimeline } from '../activity/types'
 import { compareUrl, useConversationSummary, useRepoStatus } from './summaryData'
@@ -113,24 +116,27 @@ function Panel({ sessionId, record, timelines, onClose }: { sessionId: string; r
   const root = record?.project_root ?? null
   const work = workRoot(record)
   const folder = work ?? record?.current_cwd ?? null
-  const gitStatus = work ? data?.projectStatusByRoot[work] ?? null : null
+  const gitStatus = work ? data?.projectStatusByRoot[folderKey(work, engineOfSession(sessionId))] ?? null : null
   const git = gitStatus?.status?.available ? gitStatus.status : null
   const branchNotice = useBranchNoticeStore((state) => state.bySession[sessionId])
-  const model = record ? data?.models.find((item) => item.id === record.model_id)?.alias ?? record.model_id : null
+  // The models are the ones of where it lives: until it has said them, its id is no name to show.
+  const catalog = useEnvironmentCatalog(engineOfSession(sessionId))
+  const model = record ? catalog.models.find((item) => item.id === record.model_id)?.alias ?? (catalog.known ? record.model_id : null) : null
   const checklist = useChecklistStore((state) => state.bySession[sessionId]?.checklist ?? null)
   const turns = useMemo(() => Object.values(timelines).sort((a, b) => b.startedAt - a.startedAt), [timelines])
   const plans = turns.filter((turn) => turn.mode === 'plan' && turn.status === 'completed')
   const lastChanges = turns.map((turn) => ({ turn, set: presentedChangeSets(turn).latest })).find((entry) => entry.set)
   const agents = sessionAgents(timelines)
-  const running = useAgentRunningCount(data?.status?.capabilities?.desktop_terminal_v1 ? sessionId : '')
+  const capabilities = useCapabilities(engineOfSession(sessionId))
+  const running = useAgentRunningCount(capabilities.desktop_terminal_v1 ? sessionId : '')
   const busy = data?.busySessionIds?.has?.(sessionId) ?? false
   const [context, setContext] = useState<ContextStatus | null>(null)
   const [artifacts, setArtifacts] = useState<ArtifactSummary[]>([])
   const [schedules, setSchedules] = useState<ScheduledTask[]>([])
-  const schedulesEnabled = data?.status?.capabilities?.scheduled_tasks_v1 === true
+  const schedulesEnabled = capabilities.scheduled_tasks_v1 === true
   // Lo que junta el Engine (#82): fuentes, resultados, conectores, trabajo de fondo y el repo con sus PR.
-  const summary = useConversationSummary(sessionId, data?.status?.capabilities?.session_summary_v1 === true)
-  const { status: repo } = useRepoStatus(sessionId, data?.status?.capabilities?.repo_status_v1 === true && Boolean(root))
+  const summary = useConversationSummary(sessionId, capabilities.session_summary_v1 === true)
+  const { status: repo } = useRepoStatus(sessionId, capabilities.repo_status_v1 === true && Boolean(root))
   const [prOpen, setPrOpen] = useState(false)
   const [allSources, setAllSources] = useState(false)
   const openInPanel = leaving((url: string) => openInConversationBrowser(sessionId, url, () => platform().opener.openUrl(url)))
@@ -141,7 +147,7 @@ function Panel({ sessionId, record, timelines, onClose }: { sessionId: string; r
     engineApi.contextStatus({ session_id: sessionId }).then((next) => { if (alive) setContext(next) }).catch(() => { if (alive) setContext(null) })
     engineApi.artifactList(sessionId).then((result) => { if (alive) setArtifacts(result.artifacts) }).catch(() => { if (alive) setArtifacts([]) })
     if (schedulesEnabled && record?.project_id) {
-      engineApi.scheduleList().then((result) => { if (alive) setSchedules(result.tasks.filter((task) => task.project_id === record.project_id && task.enabled)) }).catch(() => { if (alive) setSchedules([]) })
+      engineApi.scheduleList(engineOfSession(sessionId) ?? undefined).then((result) => { if (alive) setSchedules(result.tasks.filter((task) => task.project_id === record.project_id && task.enabled)) }).catch(() => { if (alive) setSchedules([]) })
     } else setSchedules([])
     return () => { alive = false }
   }, [sessionId, busy, schedulesEnabled, record?.project_id])
@@ -151,7 +157,7 @@ function Panel({ sessionId, record, timelines, onClose }: { sessionId: string; r
   const cards: Partial<Record<SummaryCardId, ReactNode>> = {}
   cards.env = (
     <SummaryCard id="env" icon={<FolderOpen size={14} />} title={t('summary.env.title')} meta={project?.name ?? (record?.kind === 'PROJECT' ? null : t('summary.env.noProject'))}
-      onOpen={root ? () => goProject(root) : undefined} openLabel={t('summary.env.openProject')} prefs={prefs} onPrefs={update}>
+      onOpen={root ? () => goProject(root, record?.project_id ?? data?.projects.find((item) => item.root === root && (item.engine ?? LOCAL_ENGINE) === homeOfSession(sessionId))?.id ?? null) : undefined} openLabel={t('summary.env.openProject')} prefs={prefs} onPrefs={update}>
       <dl className="summary-facts">
         {folder && <div><dt>{t('summary.env.folder')}</dt><dd className="is-mono" title={folder}>{folder}</dd></div>}
         <div><dt>{t('summary.env.branch')}</dt><dd>{(repo?.branch ?? git?.branch) ? <><GitBranch size={11} aria-hidden="true" /> <span className="is-mono">{repo?.branch ?? git?.branch}</span>{repo && (repo.ahead || repo.behind) ? <span className="summary-sync"> ↑{repo.ahead ?? 0} ↓{repo.behind ?? 0}</span> : null}{(repo?.dirty ?? git?.dirty) ? ` · ${t('summary.env.dirty', { n: repo?.changed ?? git?.files.length ?? 0 })}` : ''}</> : (repo && !repo.available) || (gitStatus?.status && !gitStatus.status.available) ? t('summary.env.noGit') : '—'}</dd></div>
@@ -162,7 +168,7 @@ function Panel({ sessionId, record, timelines, onClose }: { sessionId: string; r
       {folder && files && (
         <div className="summary-actions">
           <button type="button" className="btn btn-quiet btn-xs" onClick={() => files.reveal(folder)}><FolderOpen size={12} aria-hidden="true" /> {t('summary.env.openFolder')}</button>
-          {data?.status?.capabilities?.desktop_terminal_v1 && (
+          {capabilities.desktop_terminal_v1 && (
             <button type="button" className="btn btn-quiet btn-xs" onClick={() => openView(sessionId, 'terminal')}><SquareTerminal size={12} aria-hidden="true" /> {t('summary.env.openTerminal')}</button>
           )}
         </div>
@@ -207,6 +213,7 @@ function Panel({ sessionId, record, timelines, onClose }: { sessionId: string; r
         {set && lastChanges && (
           <ChangeSetList
             item={set}
+            sessionId={sessionId}
             turnActive={TURN_ACTIVE.has(lastChanges.turn.status)}
             heading={t(set.files.length === 1 ? 'summary.changes.turnOne' : 'summary.changes.turn', { n: set.files.length })}
             onReview={(path) => reviewTurn(sessionId, lastChanges.turn.turnId, path)}
@@ -288,7 +295,7 @@ function Panel({ sessionId, record, timelines, onClose }: { sessionId: string; r
               const state = connectorSummaryState(server)
               return (
                 <li key={server.name} data-live={state === 'connected' || undefined} data-off={state !== 'connected' || undefined} data-state={state}>
-                  <button type="button" className="summary-link" aria-label={t('summary.connectors.open', { name: server.name })} onClick={() => openConnector(server.name)}>{server.name}</button>
+                  <button type="button" className="summary-link" aria-label={t('summary.connectors.open', { name: server.name })} onClick={() => openConnector(server.name, engineOfSession(sessionId))}>{server.name}</button>
                   {state !== 'connected' && <span className="summary-line-inline"> · {t(STATE_LABEL[state])}</span>}
                 </li>
               )

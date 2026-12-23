@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { I18nProvider } from '../../i18n'
 import { engineApi, type SessionSummary } from '../../services/engine'
+import { rememberSessionEngine, resetEnvironmentsForTests } from '../../platform/environments'
 import type { FollowupSuggestion } from '../../types/protocol.generated'
 const engineCommands: { current: null | { isBusy: (id: string) => boolean; sendTo: (id: string, text: string) => Promise<boolean>; steerTo: (id: string, text: string) => Promise<boolean> } } = { current: null }
 vi.mock('../engine/EngineContext', () => ({ useOptionalEngineCommands: () => engineCommands.current }))
@@ -24,10 +25,12 @@ function mount(compact = false) {
 }
 
 beforeEach(() => {
+  // Its conversation is of a server, as in a pane of Boards: a note is answered there.
+  rememberSessionEngine('s1', 'srv_1')
   useFollowupStore.setState({ bySession: {}, loaded: {}, live: {} })
   vi.spyOn(engineApi, 'followupList').mockResolvedValue({ suggestions: [] })
 })
-afterEach(() => { cleanup(); vi.restoreAllMocks(); engineCommands.current = null })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); resetEnvironmentsForTests(); engineCommands.current = null })
 
 describe('followup store', () => {
   it('keeps only pending notes and ignores malformed events', () => {
@@ -76,7 +79,7 @@ describe('StickyNote', () => {
     const card = await screen.findByTestId('followup-note')
     expect(card.classList.contains('is-arriving')).toBe(false)
     await userEvent.click(screen.getByRole('button', { name: /Hacer en otra conversación/ }))
-    expect(accept).toHaveBeenCalledWith('b')
+    expect(accept).toHaveBeenCalledWith('b', undefined, 'srv_1')
     await waitFor(() => expect(screen.getByTestId('followup-note').textContent).toContain('Idea a'))
   })
 
@@ -97,7 +100,7 @@ describe('StickyNote', () => {
     await userEvent.click(screen.getByRole('button', { name: /Hacer aquí/ }))
     expect(sendTo).toHaveBeenCalledWith('s1', 'Escribe pruebas para el parser y comprueba que pasan')
     expect(steerTo).not.toHaveBeenCalled()
-    expect(accept).toHaveBeenCalledWith('a', { here: true })
+    expect(accept).toHaveBeenCalledWith('a', { here: true }, 'srv_1')
     await waitFor(() => expect(screen.queryByTestId('followup-note')).toBeNull())
   })
 
@@ -134,7 +137,7 @@ describe('StickyNote', () => {
     mount()
     await screen.findByTestId('followup-note')
     await userEvent.click(screen.getByRole('button', { name: 'Descartar la nota' }))
-    expect(dismiss).toHaveBeenCalledWith('a')
+    expect(dismiss).toHaveBeenCalledWith('a', 'srv_1')
     await waitFor(() => expect(screen.queryByTestId('followup-note')).toBeNull())
   })
 

@@ -59,29 +59,45 @@ Project headers collapse their sessions. Composer selectors close upon selection
 - Una conversación de la barra lateral se arrastra al board (B.4.2): una guía
   marca dónde cae, entre dos paneles o al final; si ya estaba, se mueve ahí.
 - Estado por sesión: el runtime del motor vive en un store con selectores por
-  sesión (`sessionSelectors`), cada Composer trabaja sobre su propia clave de
+  sesión (`sessionSelectors`). Los turnos se agrupan por conversación una vez
+  por cambio (`turnsBySession`) y solo la que cambió estrena grupo: una palabra
+  de una no hace trabajar a las demás, y lo que llega de varias en el mismo
+  cuadro se publica junto. Cada Composer trabaja sobre su propia clave de
   borrador y el razonamiento de la siguiente petición se guarda por sesión
   (`rinari.sessionUi.v1`). La vista Normal (`SingleSessionView`) y los paneles
   del board consumen las mismas primitivas (`sendTo`, `useModelFor`, `setModeFor`…).
 
 # Boards: paneles, restauración y dock
 
-- Un board persistido (`rinari.board.v1`, schema interno 4) con N paneles en
+- Un board persistido (`rinari.board.v1`, schema interno 5) con N paneles en
   columnas con scroll horizontal. Cada panel referencia exactamente una sesión;
-  una misma sesión no se añade dos veces (un segundo intento la enfoca). Se
+  una misma sesión no se añade dos veces: un segundo intento, venga del diálogo,
+  de la barra lateral o de arrastrarla, lleva a su panel (lo despliega, lo
+  enfoca y lo trae a la vista) y lo dice (`openOnBoard`). Se
   persisten orden, anchos de panel, foco, límite suave y preferencias deseadas;
   nunca busy, grants, mensajes ni resultados. El dock ya no es un campo del
   panel: es el layout **por sesión** de `sessionDock` (abajo); el schema 2 lo
   guardaba por panel y se migra al cargar sin reescribir layouts existentes.
   Un layout de una versión futura no se reescribe. Las escrituras se agrupan
   (250 ms) y se vuelcan al ocultar la ventana.
+- **Un board por perfil.** El store guarda los paneles de todos los perfiles;
+  `profilePanes` decide cuáles se ven y en qué orden, dentro y fuera de React, y
+  el store se lo pregunta antes de tocar más de un panel. Barra, comandos,
+  atajos, campana, foco y contadores actúan solo sobre los visibles. Manda el
+  perfil activo de este equipo, no el del servidor que use Normal; un panel de un
+  perfil que ya no existe se muestra con el predeterminado; las
+  sesiones que se siguen (`BoardActivityController`) son las de todos. Cada
+  perfil conserva su foco y su modo foco (`selections`). Cada panel guarda su
+  perfil y el entorno de su conversación: al abrir, el board sabe de quién es
+  antes de que lleguen las listas, y un panel solo se retira por «no existe» si
+  lo dice el entorno donde vive (`resolveSession`).
 - **Ajustar a la vista** reparte el espacio real entre los paneles expandidos,
   descontando los paneles plegados (columnas de 200 px o tiras de 48 px). El layout flex
   responde al tamaño del contenedor, la barra lateral y el zoom; no guarda
   mediciones ni cambia el foco, los borradores o las preferencias del dock.
   Mientras está activo se retiran los separadores manuales. Al apagarlo se
   recuperan los anchos guardados (480–1600 px); el reparto puede superar ese
-  máximo. El modo persiste en schema 4 y los layouts anteriores abren en manual.
+  máximo. El modo persiste desde el schema 4.
   Si no caben todos a una densidad compacta de 320 px, aparece un aviso y scroll
   solo en la fila de paneles; «Añadir panel» sigue en la barra.
   Colapsar todo y el modo foco conservan la preferencia de ajuste.
@@ -96,11 +112,23 @@ Project headers collapse their sessions. Composer selectors close upon selection
   una raíz ya presente pide confirmación y marca ambos paneles como «Proyecto
   compartido»: el aviso no aísla las escrituras.
 - Al entrar en Boards las sesiones se resuelven de forma autoritativa por id
-  (`session.get` solo para las que no están en el listado reciente) y de una en
-  una contra el motor. Se retiran únicamente las confirmadas cerradas,
-  archivadas o eliminadas, con aviso; un error temporal conserva el panel con
-  «Reintentar». Cerrar una sesión desde el sidebar se refleja por el mismo
-  reconcile.
+  (`session.get` solo para las que no están en el listado reciente). Se retiran
+  únicamente las confirmadas cerradas, archivadas o eliminadas, con aviso; un
+  error temporal conserva el panel con «Reintentar». Cerrar una sesión desde el
+  sidebar se refleja por el mismo reconcile.
+- Los paneles se preparan de dos en dos **por entorno** (`panePreparation`):
+  ningún entorno espera a otro. Primero el enfocado, después los que te
+  necesitan, los abiertos y los plegados. Uno que tarda más de cuatro segundos
+  sigue cargando, pero cede su lugar al siguiente; uno que se quita no empieza
+  lo que tenía pendiente. Que un entorno arranque o se reinicie vuelve a
+  preparar lo suyo y nada de los demás.
+- **Cada panel trabaja en su entorno**, no en el que Normal tiene abierto: el de
+  su conversación o, si aún es un borrador, el de su proyecto o el último
+  elegido. De ahí salen sus modelos y los ajustes que abre
+  (`useEnvironmentCatalog`), su terminal, archivos y procesos, el estado y la
+  confianza de su carpeta (`folderKey`: dos entornos pueden tener la misma ruta)
+  y lo que se ofrece hacer (`useCapabilities`: un servidor puede tener otra
+  versión, y trabajar mientras el Engine de este equipo arranca).
 - **Un solo lugar editable por sesión.** Modelo, modo (PLAN/BUILD/REVIEW),
   razonamiento y permisos de la siguiente petición se editan únicamente en el
   `Composer` de esa sesión, en Normal y en Boards. El header del panel muestra
@@ -113,6 +141,9 @@ Project headers collapse their sessions. Composer selectors close upon selection
   atribución de un turno ya iniciado.
 - Cada panel monta su propio `Composer` (clave de borrador = sesión, sin tocar
   el espejo de Normal) y el mismo `SessionWorkspace` que la vista Normal.
+- Quitar un panel que aún es un borrador guarda lo escrito (`closedDrafts`): al
+  añadir otra conversación nueva con el mismo destino vuelve con su texto y los
+  adjuntos que sigan existiendo. Nada se envía solo.
 - Quitar un panel conserva sesión, turno, borrador y layout del dock; «Quitar y
   cerrar sesión» espera la confirmación del motor y no retira el panel ante un
   error. No hay overlays globales: navegador y archivos viven en el dock de su
@@ -176,10 +207,22 @@ confirmación de «Acceso completo» sale sobre ese panel (C14).
 # Boards: estado por panel y resultados sin leer
 
 - Cada panel deriva un estado (`selectors: derivePaneStatus`) con precedencia
-  fija: `loading`/`unavailable` › `cancelling` › `needs_you` (aprobaciones o
-  preguntas pendientes) › `working` › `failed` / `stopped` / `done` /
-  `cancelled` › `idle`. El header lo muestra como píldora con texto e icono; el
-  color no afirma calidad del código, solo el estado del turno.
+  fija: sin conexión con su entorno (`unconfirmed` si había un turno en marcha,
+  `offline` si no) › `cancelling` › `needs_you` (aprobaciones o preguntas
+  pendientes) › `working` › `unavailable` (no se pudo abrir) › `failed` /
+  `stopped` / `done` / `cancelled` › `idle`, o `loading` mientras aún se lee. El
+  header lo muestra como píldora con texto e icono; el color no afirma calidad
+  del código, solo el estado del turno.
+- **Una sola lectura.** Panel abierto, columna, tira, vistazo, barra y campana
+  salen de esa proyección (`paneState` pone las palabras y la cara,
+  `paneDigest` lo que la columna cuenta del turno): no pueden decir cosas
+  distintas. Lo que no se sabe se dice como tal: sin conexión, un turno en
+  marcha queda «Sin confirmar», nunca fallido; terminar no es estar verificado,
+  y unas pruebas sin resultado siguen «en curso».
+- **Detener nombra el turno** que estaba en marcha (`turn_cancel {turn_id}`,
+  opcional para el Engine): si termina antes de que llegue la petición, el
+  siguiente mensaje de la cola no se detiene en su lugar. Un permiso que ese
+  turno esperaba queda cerrado mientras se detiene.
 - "No leído" es una dimensión independiente: `working + NEW` coexisten. Vive en
   `src/stores/boardAttention.ts` (`rinari.board.attention.v1`, por perfil local
   y sesión) como recibos por turno (`baseline` / `unread` / `seen`) sin
@@ -276,21 +319,29 @@ Validación: `src/stores/board.test.ts` (§7.6), `BoardView.collapse.test.tsx`.
   avisar), agrupación de ráfagas en 500 ms («N paneles finalizaron»),
   supresión cuando el usuario ya atiende esa sesión, e intervenciones por id
   de aprobación/pregunta. Historial, remount y reconexión no producen avisos.
+  Con la ventana detrás avisa el sistema; si no confirma que lo mostró, lo da
+  la app, salvo que entretanto se leyera o se contestara.
   «Ir al panel» usa `revealBoardAttention`: comprueba pertenencia, va a
-  Boards, expande/enfoca y muestra el turno; la lectura solo se aplica cuando
-  el bloque queda visible. Política pura en `services/notificationPolicy.ts`.
+  Boards, expande/enfoca y muestra lo que señala el aviso; la lectura solo se
+  aplica cuando el bloque queda visible. Política pura en
+  `services/notificationPolicy.ts`.
+- **Ir a un turno, un permiso o una pregunta** (`requestTurnReveal`, en
+  `boardCommands`): una petición pendiente por conversación, que `ChatView`
+  cumple y que solo se borra cuando eso está en pantalla. Vale igual para una
+  vista ya montada que para un panel plegado, otro perfil o la vista Normal que
+  aún está cambiando. Lo que espera respuesta va antes que un resultado viejo;
+  se busca por su id, abre la pregunta minimizada y lleva el foco a la tarjeta,
+  nunca a una de sus respuestas. Si las preguntas aún no se conocen, espera; si
+  el turno está en una página anterior, se piden de una en una; si ya se
+  contestó en otra ventana, queda el turno. Escribir algo nuevo la descarta.
 - Canales: header/tira siempre; barra superior con contador de **sesiones**
   (unión, no suma) y lista de pendientes (`BoardAttentionMenu`) visible en
   Normal/Ajustes; sidebar con señal por sesión (intervención › fallo ›
   resultado sin leer); título nativo `(<N>) Rinari Agent` con un único
   escritor (`useWindowTitle`, permiso `core:window:allow-set-title`).
-- Notificaciones del sistema: el adaptador declara `canSend=false` porque este
-  build no incluye `tauri-plugin-notification` (dependencia nueva, PR aparte
-  con autorización). El ajuste aparece como «no disponible»; la política
-  nunca elige ese canal. No se declara activación por clic sin backend
-  validado.
-- Ajustes › General › Avisos del board: emergentes, intervención,
-  notificaciones del sistema (y detalles), persistidos en `rinari.board.v1`.
+- Notificaciones del sistema: `services/notifications.ts` pregunta al host si
+  puede mostrarlas y solo cuenta como mostrada la que el sistema confirma. Los
+  interruptores están en Ajustes › Notificaciones y valen para toda la app.
 
 Validación: `features/activity/TurnResult.test.tsx` (UX-03/04/05),
 `features/board/useResultVisibility.test.tsx` (UX-10, centinela de 1 px),

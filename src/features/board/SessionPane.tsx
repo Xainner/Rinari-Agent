@@ -6,12 +6,14 @@ import { useI18n } from '../../i18n'
 import ChatView from '../../components/ChatView'
 import QueueBar from '../../components/chat/QueueBar'
 import { useEngineCommands, useEngineData } from '../engine/EngineContext'
+import { shownAlias } from '../engine/environmentCatalog'
 import { isDraftPane, useBoardStore, type BoardPane } from '../../stores/board'
 import { useProfilePanes } from './profilePanes'
 import { useSessionDockStore } from '../../stores/sessionDock'
 import { cn } from '../../lib/utils'
 import CollapsedPaneStrip, { COLUMN_WIDTH, STRIP_WIDTH } from './CollapsedPaneStrip'
 import PaneHeader from './PaneHeader'
+import { paneTitle } from './paneState'
 import SessionWorkspace from '../session/SessionWorkspace'
 import { usePaneSession } from './usePaneSession'
 import { ReadTrackingContext } from './useResultVisibility'
@@ -22,6 +24,8 @@ import { useRinariMention } from '../presence/useRinariMention'
 export interface SessionPaneProps {
   pane: BoardPane
   focused: boolean
+  /** Someone was just taken to it: its edge lights up for a moment. */
+  pointed?: boolean
   sharedRoot: boolean
   canMoveLeft: boolean
   canMoveRight: boolean
@@ -42,7 +46,7 @@ export interface SessionPaneProps {
 function SessionPane(props: SessionPaneProps) {
   // Un borrador no tiene sesión: ninguno de los hooks de sesión debe correr.
   if (isDraftPane(props.pane)) {
-    return <DraftPane pane={props.pane} focused={props.focused} onFocus={props.onFocus} onRemove={props.onRemove} onOpenProviders={props.onOpenProviders} />
+    return <DraftPane pane={props.pane} focused={props.focused} pointed={props.pointed} onFocus={props.onFocus} onRemove={props.onRemove} onOpenProviders={props.onOpenProviders} />
   }
   return <LiveSessionPane {...props} />
 }
@@ -50,6 +54,7 @@ function SessionPane(props: SessionPaneProps) {
 function LiveSessionPane({
   pane,
   focused,
+  pointed,
   sharedRoot,
   canMoveLeft,
   canMoveRight,
@@ -63,8 +68,8 @@ function LiveSessionPane({
   const commands = useEngineCommands()
   const data = useEngineData()
   const { ask: confirm, dialog: confirmDialog } = useConfirm()
-  const steering = data.status?.capabilities.turn_steering_v1 === true
   const session = usePaneSession(pane.sessionId)
+  const steering = session.capabilities.turn_steering_v1 === true
   const onRinari = useRinariMention(pane.sessionId)
   const dockVisible = useSessionDockStore((state) => state.layoutFor(pane.sessionId).visible)
   const setDockVisible = useSessionDockStore((state) => state.setVisible)
@@ -114,7 +119,7 @@ function LiveSessionPane({
     if (!neighbour) return
     movePane(pane.paneId, useBoardStore.getState().panes.findIndex((item) => item.paneId === neighbour.paneId))
   }
-  const title = session.record?.title || t('sidebar.newChat')
+  const title = paneTitle(session.record, t)
   const availability = session.availability
 
   if (pane.collapsed) {
@@ -124,7 +129,6 @@ function LiveSessionPane({
         paneId={pane.paneId}
         session={session}
         focused={focused}
-        providers={data.providers}
         variant={collapsedVariant}
         onExpand={() => expandPane(pane.paneId, { focus: true })}
         onOpenSingle={() => onOpenSingle(pane.sessionId)}
@@ -140,8 +144,9 @@ function LiveSessionPane({
       aria-label={title}
       data-pane-id={pane.paneId}
       data-focused={focused || undefined}
+      data-pointed={pointed || undefined}
       data-status={session.status.kind}
-      data-unread={session.status.unreadResultCount > 0 || undefined}
+      data-unread={session.status.unread || undefined}
       className={cn('session-pane', focused && 'is-focused')}
       ref={measure}
       data-motion={fold.motion ?? undefined}
@@ -164,7 +169,12 @@ function LiveSessionPane({
         onRemove={() => onRemove(pane.paneId)}
         onCollapse={() => setCollapsed(pane.paneId, true)}
       />
-      {paneError && (
+      {availability.state === 'offline' && (
+        <div role="status" className="pane-notice">
+          <span className="min-w-0 flex-1 truncate">{availability.message}</span>
+        </div>
+      )}
+      {paneError && availability.state !== 'offline' && (
         <div role="alert" className="pane-notice">
           <span className="min-w-0 flex-1 truncate">{paneError}</span>
           <button type="button" className="pane-notice-action" onClick={session.retryPreparation}>{t('board.pane.retry')}</button>
@@ -176,7 +186,7 @@ function LiveSessionPane({
           <span>{t('board.pane.loading')}</span>
         </div>
       )}
-      {availability.state !== 'loading' && availability.state !== 'ready' && !paneError && (
+      {availability.state !== 'loading' && availability.state !== 'ready' && availability.state !== 'offline' && !paneError && (
         <div role="alert" className="pane-notice">
           <span className="min-w-0 flex-1 truncate">
             {t(`board.pane.unavailable.${availability.state}` as 'board.pane.unavailable.closed')}{availability.message ? ` · ${availability.message}` : ''}
@@ -193,8 +203,8 @@ function LiveSessionPane({
           density="pane"
           focused={focused}
           sharedRoot={sharedRoot}
-          browserEnabled={data.status?.capabilities.browser_view_v1 === true}
-          terminalEnabled={data.status?.capabilities.desktop_terminal_v1 === true}
+          browserEnabled={session.capabilities.browser_view_v1 === true}
+          terminalEnabled={session.capabilities.desktop_terminal_v1 === true}
           engineGeneration={data.engineGeneration}
           busy={session.busy}
         >
@@ -205,7 +215,7 @@ function LiveSessionPane({
                 medición del tablero. */}
             <ZoneBoundary zone="board-pane">
             <ChatView
-              processesInPanel={data.status?.capabilities.desktop_terminal_v1 === true}
+              processesInPanel={session.capabilities.desktop_terminal_v1 === true}
               homeContext={{
                 projectName: session.project?.name ?? session.projectRoot,
                 changedFiles: session.gitStatus?.status.available ? session.gitStatus.status.files.length : null,
@@ -214,7 +224,7 @@ function LiveSessionPane({
               messages={session.messages}
               sessionId={pane.sessionId}
               isStreaming={session.busy}
-              engineReady={data.ready}
+              engineReady={session.connected}
               onSend={session.send}
               onUiCommand={(name, text) => runUiCommand(name, text, {
                 sessionId: pane.sessionId,
@@ -231,13 +241,13 @@ function LiveSessionPane({
               onSteer={steering ? (text, files, now) => commands.steerTo(pane.sessionId, text, files, now) : undefined}
               onQueue={steering ? (text, files) => commands.queueTo(pane.sessionId, text, files) : undefined}
               onOpenProviders={onOpenProviders}
-              models={data.models}
-              providers={data.providers}
-              activeAlias={session.activeModel?.alias ?? null}
+              models={session.catalog.models}
+              providers={session.catalog.providers}
+              activeAlias={shownAlias(session.activeModel, session.catalog)}
               activeModel={session.activeModel}
               onUseModel={session.useModel}
-              onDiscoverModels={() => void commands.discoverCatalog()}
-              onRefreshModels={commands.refreshModels}
+              onDiscoverModels={session.catalog.discover}
+              onRefreshModels={session.catalog.refresh}
               sessionMode={session.record?.mode ?? null}
               onModeChange={session.setMode}
               reasoningEffort={session.reasoningEffort}
@@ -246,7 +256,7 @@ function LiveSessionPane({
               onResolveApproval={session.resolveApproval}
               permissionProfile={session.record?.permission_profile ?? 'workspace'}
               effectivePermissionProfile={session.record?.effective_permission_profile ?? 'workspace'}
-              permissionProfilesV2={data.status?.capabilities.permission_profiles_v2 === true}
+              permissionProfilesV2={session.capabilities.permission_profiles_v2 === true}
               onPermissionChange={session.setPermission}
               onSearchFiles={session.searchFiles}
               historyNote={data.historyInfo[pane.sessionId] ?? null}

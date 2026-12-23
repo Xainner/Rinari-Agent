@@ -26,6 +26,8 @@ const SESSION_ARGS = [
   'root',
   'project_root',
 ] as const
+/** A file that a conversation keeps says which one in its address: `artifact://<session>/…`. */
+const sessionOfArtifact = (uri: unknown) => (typeof uri === 'string' ? /^artifact:\/\/([^/]+)\//.exec(uri)?.[1] : undefined)
 /** Ids que main ya sabe enrutar por lo que vio: el renderer no los adivina. */
 const ROUTED_BY_MAIN = ['approval_id', 'question_id'] as const
 
@@ -60,28 +62,48 @@ export function setContextEngine(engine: string | null | undefined): void {
  * entornos; una raíz igual en dos entornos queda con el último que la listó.
  */
 export function rememberSessionEngine(id: string | null | undefined, engine: string | null | undefined): void {
-  if (!id) return
-  sessionEngines.set(id, engine || LOCAL_ENGINE)
+  if (id) assign(id, engine || LOCAL_ENGINE)
+}
+
+const moved = new Set<() => void>()
+
+/** Told when it is learnt, or changes, where something lives: what was asked elsewhere is asked again. */
+export function onSessionEngine(listener: () => void): () => void {
+  moved.add(listener)
+  return () => moved.delete(listener)
+}
+
+function assign(id: string, engine: string): void {
+  if (sessionEngines.get(id) === engine) return
+  sessionEngines.set(id, engine)
+  for (const listener of [...moved]) listener()
 }
 
 /**
  * Un evento de un entorno: la conversación que nombra es de allí. Las que
  * nacen dentro de un Engine (encargos de otro entorno, hijas, tareas) llegan
  * por un evento antes que por una lista; sin esto, una llamada suya iría al
- * entorno de contexto. Lo que ya se sabe por una lista no cambia.
+ * entorno de contexto. Lo que ya se sabe por una lista no cambia. An event that
+ * lists several (`session.unread.changed`) names them in `items`.
  */
 export function rememberEventEngine(event: { engine?: unknown; payload?: unknown } | null | undefined): void {
   const engine = typeof event?.engine === 'string' && event.engine ? event.engine : null
   const payload = event?.payload && typeof event.payload === 'object' ? event.payload as Record<string, unknown> : null
   if (!engine || !payload) return
   const nested = payload.session && typeof payload.session === 'object' ? (payload.session as Record<string, unknown>).id : null
-  for (const id of [payload.session_id, nested]) {
-    if (typeof id === 'string' && id && !sessionEngines.has(id)) sessionEngines.set(id, engine)
+  const listed = Array.isArray(payload.items) ? payload.items.map((item) => (item as { session_id?: unknown } | null)?.session_id) : []
+  for (const id of [payload.session_id, nested, ...listed]) {
+    if (typeof id === 'string' && id && !sessionEngines.has(id)) assign(id, engine)
   }
 }
 
 export function engineOfSession(sessionId: string | null | undefined): string | null {
   return sessionId ? (sessionEngines.get(sessionId) ?? null) : null
+}
+
+/** Who answers for a conversation: one that nobody knows yet is taken for this computer's, as Main does. */
+export function homeOfSession(sessionId: string): string {
+  return engineOfSession(sessionId) ?? LOCAL_ENGINE
 }
 
 /**
@@ -109,8 +131,7 @@ export function forgetEngine(engine: string): void {
 export function engineForCall(args: Record<string, unknown> | undefined, explicit?: string | null): string | undefined {
   if (explicit) return explicit
   if (args) {
-    for (const key of SESSION_ARGS) {
-      const value = args[key]
+    for (const value of [...SESSION_ARGS.map((key) => args[key]), sessionOfArtifact(args.uri)]) {
       if (typeof value === 'string') {
         const owner = sessionEngines.get(value)
         if (owner) return owner

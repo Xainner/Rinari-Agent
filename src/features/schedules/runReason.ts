@@ -89,6 +89,16 @@ const UNDELIVERED_WHY: readonly EnginePhrase[] = [
   [/^(?<name>.+) is no longer in (?<team>.+)$/, 'schedules.reason.undelivered.agent_left'],
 ]
 
+/**
+ * Whether a result did not reach the office or the teammate it was for. One
+ * that was posted did, even if it woke nobody: its text may hold words with
+ * «@» that name no one.
+ */
+export function wasUndelivered(reason: string | null | undefined): boolean {
+  const why = reason ?? ''
+  return UNDELIVERED.test(why) && !NOT_WOKEN.test(why)
+}
+
 /** Lo que el Engine añade detrás del motivo, entre paréntesis (o solo, si no hay otro). */
 const NOTES: readonly EnginePhrase[] = [
   [/^failed (?<value>\d+) times on this change of the folder: it waits for the next one$/, 'schedules.reason.gave_up'],

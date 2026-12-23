@@ -1,3 +1,4 @@
+import { isUnlisted, offersModel } from '../../lib/modelOffer'
 import { BellOff, BellRing, Bot, X } from 'lucide-react'
 import { Select } from '../../components/ui/select'
 import { useEffect, useState } from 'react'
@@ -9,8 +10,11 @@ import { commandMessage, engineApi, type ScheduleNotify, type ScheduleSpec, type
 import { useEngineData } from '../engine/EngineContext'
 import { FullAccessDialog } from '../permissions/FullAccessDialog'
 import { SCHEDULES_CHANGED_EVENT, draftProblem, emptyCommand, runsHere, useScheduleForm } from './scheduleModel'
+import SchedulePreviewTimes from './SchedulePreviewTimes'
+import { useCapabilities } from '../engine/capabilities'
+import { Switch } from '../../components/ui/switch'
 import ScheduleSpecField from './ScheduleSpecField'
-import NotifyField from './NotifyField'
+import NotifyField, { quietReminder } from './NotifyField'
 
 const KINDS = ['agent', 'command', 'reminder'] as const
 const KIND_KEYS = {
@@ -45,6 +49,8 @@ export default function ScheduleForm() {
   const [saving, setSaving] = useState(false)
   const [confirmFull, setConfirmFull] = useState(false)
 
+  const can = useCapabilities(open?.engine)
+
   useEffect(() => {
     setDraft(open ? open.draft : null)
     setError('')
@@ -60,6 +66,8 @@ export default function ScheduleForm() {
   const setCommand = (patch: Partial<typeof command>) => update({ command: { ...command, ...patch } })
   // «Repetir aquí»: la conversación pone el modelo, el modo y los permisos.
   const here = draft.kind === 'agent' && runsHere(draft)
+  const quiet = quietReminder(draft)
+  const runsTurn = draft.kind === 'agent' || (draft.kind === 'command' && command.on_result === 'agent')
 
   const save = async () => {
     const problem = draftProblem(draft, t)
@@ -76,12 +84,14 @@ export default function ScheduleForm() {
         const onResult = command.on_result ?? 'notify_failure'
         if (onResult !== 'agent') payload.notify = ON_RESULT_NOTIFY[onResult]
       } else delete payload.command
+      // Only a task that runs a turn has a previous result to be given.
+      if (!runsTurn) delete payload.use_last_result
       if (payload.session_id && !here) payload.target = 'new_session'
       // Aquí no se ven el proyecto, el modelo, los permisos ni las skills: no
       // se manda lo que quedó de antes en el borrador.
       if (here) Object.assign(payload, { project_id: null, model: null, permission_profile: null, skills: [], grants: [] })
-      if (open.taskId) await engineApi.scheduleUpdate(open.taskId, payload)
-      else await engineApi.scheduleCreate(payload)
+      if (open.taskId) await engineApi.scheduleUpdate(open.taskId, payload, open.engine)
+      else await engineApi.scheduleCreate(payload, open.engine)
       toast.success(open.taskId ? t('schedules.saved') : t('schedules.created', { name: payload.name }))
       window.dispatchEvent(new Event(SCHEDULES_CHANGED_EVENT))
       close()
@@ -192,12 +202,24 @@ export default function ScheduleForm() {
           )}
 
           <ScheduleSpecField spec={spec} onChange={setSpec} />
+          {can.schedule_times_v1 && <SchedulePreviewTimes spec={spec} engine={open.engine} />}
+
+          {runsTurn && can.schedule_continuity_v1 && (
+            <label className="flex items-start gap-3 text-sm text-[var(--text)]">
+              <span className="min-w-0 flex-1">
+                <span className="block">{t('schedules.form.lastResult')}</span>
+                <span className="block text-xs text-[var(--text-subtle)]">{t('schedules.form.lastResultHint')}</span>
+              </span>
+              <Switch aria-label={t('schedules.form.lastResult')} checked={draft.use_last_result === true} onCheckedChange={(use_last_result) => update({ use_last_result })} />
+            </label>
+          )}
 
           {draft.kind !== 'command' ? (
             <NotifyField value={draft.notify ?? 'all'} onChange={(notify) => update({ notify })} />
           ) : command.on_result === 'agent' && (
             <NotifyField value={draft.notify ?? 'all'} onChange={(notify) => update({ notify })} label={t('schedules.notify.agentLabel')} />
           )}
+          {quiet && <p className="field-hint" role="status">{t(quiet)}</p>}
 
           {draft.session_id && draft.kind === 'agent' && (
             <fieldset className="space-y-2" data-testid="schedule-target">
@@ -274,7 +296,10 @@ export default function ScheduleForm() {
                     value={draft.model ?? ''}
                     onChange={(alias) => update({ model: alias || null })}
                     // La tarea guarda el alias: dos modelos con el mismo alias son una sola opción.
-                    options={[{ value: '', label: t('schedules.form.defaultModel') }, ...[...new Set(data.models.filter((model) => model.saved !== false).map((model) => model.alias))].map((alias) => ({ value: alias, label: alias }))]}
+                    options={[{ value: '', label: t('schedules.form.defaultModel') }, ...[...new Set(data.models.filter((model) => model.saved !== false && (model.alias === draft.model || offersModel(model, 'chat'))).map((model) => model.alias))].map((alias) => ({
+                      value: alias,
+                      label: data.models.filter((model) => model.alias === alias).every(isUnlisted) ? `${alias} · ${t('models.unlisted.short')}` : alias,
+                    }))]}
                   />
                 </label>
               </div>

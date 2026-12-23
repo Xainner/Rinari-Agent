@@ -87,6 +87,44 @@ it('puts a provider\'s free models in their own group, named in each language (#
   }
 })
 
+const accounts = [
+  { id: 'p1', alias: 'openai', product_id: 'openai', product_name: 'OpenAI' },
+  { id: 'p2', alias: 'openai-work', product_id: 'openai', product_name: 'OpenAI' },
+  { id: 'p3', alias: 'opencode-go', product_id: 'opencode-go', product_name: 'OpenCode Go' },
+  { id: 'p4', alias: 'Lab', product_id: 'custom', product_name: 'Custom endpoint' },
+] as never
+const fromEach = [
+  { id: 'm1', alias: 'gpt-6', provider: 'openai', provider_id: 'p1', provider_model_id: 'gpt-6', saved: true },
+  { id: 'm2', alias: 'gpt-6', provider: 'openai-work', provider_id: 'p2', provider_model_id: 'gpt-6', saved: true },
+  { id: 'm3', alias: 'longcat', provider: 'opencode-go', provider_id: 'p3', provider_model_id: 'longcat-free', saved: true, capabilities: { pricing: 'free' } },
+  { id: 'm4', alias: 'local', provider: 'Lab', provider_id: 'p4', provider_model_id: 'local-1', saved: true },
+] as never
+
+it('names each group as its provider, and tells two accounts of the same one apart', async () => {
+  render(
+    <I18nProvider lang="es">
+      <ModelPicker models={fromEach} providers={accounts} activeAlias="local" onUseModel={vi.fn()} onDiscoverModels={vi.fn()} onOpenProviders={vi.fn()} />
+    </I18nProvider>,
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'local' }))
+  expect(screen.getAllByRole('heading').map((heading) => heading.textContent)).toEqual(['OpenAI', 'OpenAI · work', 'OpenCode Go (gratis)', 'Lab'])
+  expect(screen.getAllByRole('region').map((group) => group.getAttribute('aria-label'))).toEqual(['OpenAI', 'OpenAI · work', 'OpenCode Go (gratis)', 'Lab'])
+  // The alias stays under each model: it is what a command takes.
+  expect(screen.getByRole('region', { name: 'OpenAI · work' }).textContent).toContain('openai-work · gpt-6')
+})
+
+it('finds the models of a provider by the name it shows', async () => {
+  render(
+    <I18nProvider lang="es">
+      <ModelPicker models={fromEach} providers={accounts} activeAlias="local" onUseModel={vi.fn()} onDiscoverModels={vi.fn()} onOpenProviders={vi.fn()} />
+    </I18nProvider>,
+  )
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: 'local' }))
+  await user.type(screen.getByPlaceholderText('Buscar modelos…'), 'opencode go')
+  expect(screen.getAllByRole('region').map((group) => group.getAttribute('aria-label'))).toEqual(['OpenCode Go (gratis)'])
+})
+
 it('lists a model Rinari cannot speak to yet, without letting it be chosen (#94)', async () => {
   const onUseModel = vi.fn()
   const mixed = [
@@ -102,4 +140,18 @@ it('lists a model Rinari cannot speak to yet, without letting it be chosen (#94)
   const exotic = screen.getByRole('button', { name: /exotic/ }) as HTMLButtonElement
   expect(exotic.disabled).toBe(true)
   expect(exotic.textContent).toContain('No compatible todavía')
+})
+
+it('a model that left its list is not offered, and the chosen one stays where it is, marked', async () => {
+  const gone = (id: string) => ({ id, alias: id, provider: 'opencode-go', provider_id: 'p', provider_model_id: id, selectable: false, selection: { reason: 'unlisted', verified: false, actions: ['test'], uses: { chat: null } } })
+  render(
+    <I18nProvider lang="es">
+      <ModelPicker models={[gone('old'), gone('older'), ...(models as never[])] as never} activeAlias="old" onUseModel={vi.fn()} onDiscoverModels={vi.fn()} onOpenProviders={vi.fn()} />
+    </I18nProvider>,
+  )
+  const trigger = screen.getByRole('button', { name: /old/ })
+  expect(screen.getByRole('img', { name: 'Ya no está en la lista de su proveedor' })).toBeTruthy()
+  await userEvent.setup().click(trigger)
+  expect(screen.getByText('Ya no está en la lista')).toBeTruthy()
+  expect(screen.queryByText('older')).toBeNull()
 })

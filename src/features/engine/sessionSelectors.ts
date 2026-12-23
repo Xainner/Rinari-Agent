@@ -1,8 +1,13 @@
 import { useStore } from 'zustand'
 import type { ChatMessage, PendingApproval, TurnStopReason } from '../../types'
 import type { ModelSummary, SessionSummary } from '../../services/engine'
+import { unreadResults, type SessionAttention } from '../../stores/boardAttention'
+import type { ReadMarks } from '../../stores/sessionReads'
 import type { TurnTimeline, TurnTimelineState } from '../activity/types'
+import type { PaneAvailability } from '../board/panePreparation'
+import type { SessionConnection } from './findSession'
 import type { RuntimeStore } from './runtimeStore'
+import type { HistoryPhase } from './useSessionList'
 
 /**
  * Selectores por sesión sobre la proyección del runtime.
@@ -18,41 +23,51 @@ export const EMPTY_TIMELINES: Readonly<Record<string, TurnTimeline>> = Object.fr
 export const EMPTY_APPROVALS: readonly PendingApproval[] = Object.freeze([]) as readonly PendingApproval[]
 
 type TimelineSource = Pick<TurnTimelineState, 'timelines'>
+type Turns = Record<string, TurnTimeline>
 
-interface TimelineCacheEntry {
-  source: Record<string, TurnTimeline>
-  result: Record<string, TurnTimeline>
-}
+const grouped = new WeakMap<Turns, ReadonlyMap<string, Turns>>()
+let newest = { source: {} as Turns, size: 0, groups: new Map<string, Turns>() }
 
-const timelineCache = new Map<string, TimelineCacheEntry>()
-
-function sameTimelines(previous: Record<string, TurnTimeline>, next: Record<string, TurnTimeline>): boolean {
-  const previousKeys = Object.keys(previous)
-  const nextKeys = Object.keys(next)
-  if (previousKeys.length !== nextKeys.length) return false
-  for (const key of nextKeys) if (previous[key] !== next[key]) return false
-  return true
+/**
+ * The turns of the runtime by conversation. They are grouped once per change,
+ * and only the conversations that changed get a new group: the others keep
+ * theirs, so a word of one of them gives the rest nothing to work out.
+ */
+export function turnsBySession(source: Turns): ReadonlyMap<string, Turns> {
+  const known = grouped.get(source)
+  if (known) return known
+  const before = newest
+  const groups = new Map(before.groups)
+  const changed = new Set<string>()
+  const own = (sessionId: string): Turns => {
+    if (!changed.has(sessionId)) {
+      changed.add(sessionId)
+      groups.set(sessionId, { ...groups.get(sessionId) })
+    }
+    return groups.get(sessionId) as Turns
+  }
+  const drop = ({ sessionId, turnId }: TurnTimeline) => { delete own(sessionId)[turnId] }
+  let size = 0
+  let kept = 0
+  for (const turnId in source) {
+    const turn = source[turnId]
+    const previous = before.source[turnId]
+    size += 1
+    if (previous) kept += 1
+    if (turn === previous) continue
+    if (previous && previous.sessionId !== turn.sessionId) drop(previous)
+    own(turn.sessionId)[turnId] = turn
+  }
+  if (kept < before.size) for (const turnId in before.source) if (!(turnId in source)) drop(before.source[turnId])
+  for (const sessionId of changed) if (Object.keys(groups.get(sessionId) as Turns).length === 0) groups.delete(sessionId)
+  grouped.set(source, groups)
+  newest = { source, size, groups }
+  return groups
 }
 
 /** Timelines de una sesión, como mapa por `turnId`; referencia estable entre deltas ajenos. */
-export function selectSessionTimelines(
-  state: TimelineSource,
-  sessionId: string,
-): Record<string, TurnTimeline> {
-  if (!sessionId) return EMPTY_TIMELINES as Record<string, TurnTimeline>
-  const cached = timelineCache.get(sessionId)
-  if (cached && cached.source === state.timelines) return cached.result
-  const filtered: Record<string, TurnTimeline> = {}
-  for (const [turnId, turn] of Object.entries(state.timelines)) {
-    if (turn.sessionId === sessionId) filtered[turnId] = turn
-  }
-  const result = cached && sameTimelines(cached.result, filtered) ? cached.result : filtered
-  timelineCache.set(sessionId, { source: state.timelines, result })
-  return result
-}
-
-export function selectSessionTimelineList(state: TimelineSource, sessionId: string): TurnTimeline[] {
-  return Object.values(selectSessionTimelines(state, sessionId))
+export function selectSessionTimelines(state: TimelineSource, sessionId: string): Turns {
+  return turnsBySession(state.timelines).get(sessionId) ?? (EMPTY_TIMELINES as Turns)
 }
 
 export function selectThread(state: Pick<TurnTimelineState, 'threads'>, sessionId: string): ChatMessage[] {
@@ -87,22 +102,26 @@ export function selectSessionApprovals(
 /** ¿La sesión tiene algo que mostrar (mensajes o turnos)? Booleano estable. */
 export function selectHasContent(state: TurnTimelineState, sessionId: string): boolean {
   if (!sessionId) return false
-  if ((state.threads[sessionId]?.length ?? 0) > 0) return true
-  for (const turn of Object.values(state.timelines)) if (turn.sessionId === sessionId) return true
-  return false
+  return (state.threads[sessionId]?.length ?? 0) > 0 || turnsBySession(state.timelines).has(sessionId)
 }
 
 /**
- * Último turno de una sesión. Prefiere `turnIndex` autoritativo; sin él usa
- * `startedAt` con desempate estable por id. Los ids opacos no se comparan como
- * cronología.
+ * El último de estos turnos, entre los que `accept` admite. Prefiere
+ * `turnIndex` autoritativo; sin él usa `startedAt` con desempate estable por id.
+ * Los ids opacos no se comparan como cronología.
  */
-export function selectLatestTurn(state: TimelineSource, sessionId: string): TurnTimeline | null {
+export function newestTurn(turns: Readonly<Turns>, accept: (turn: TurnTimeline) => boolean = () => true): TurnTimeline | null {
   let latest: TurnTimeline | null = null
-  for (const turn of selectSessionTimelineList(state, sessionId)) {
-    if (latest === null || compareTurns(turn, latest) > 0) latest = turn
+  for (const turnId in turns) {
+    const turn = turns[turnId]
+    if (accept(turn) && (latest === null || compareTurns(turn, latest) > 0)) latest = turn
   }
   return latest
+}
+
+/** Último turno de una sesión. */
+export function selectLatestTurn(state: TimelineSource, sessionId: string): TurnTimeline | null {
+  return newestTurn(selectSessionTimelines(state, sessionId))
 }
 
 function compareTurns(a: TurnTimeline, b: TurnTimeline): number {
@@ -159,9 +178,10 @@ export function useAllApprovals(store: RuntimeStore): PendingApproval[] {
 
 export type TerminalOutcome = 'completed' | 'failed' | 'cancelled' | 'stopped'
 export type PaneStatusKind =
-  | 'loading' | 'unavailable' | 'needs_you' | 'working' | 'cancelling'
+  | 'loading' | 'unavailable' | 'offline' | 'unconfirmed' | 'needs_you' | 'working' | 'cancelling'
   | 'done' | 'failed' | 'cancelled' | 'stopped' | 'idle'
-export type PaneAvailabilityState = 'loading' | 'ready' | 'disconnected' | 'recovering' | 'error'
+/** Whether what is known of a conversation is all there is to know now. */
+export type PaneAvailabilityState = 'loading' | 'ready' | 'disconnected' | 'error'
 
 /**
  * Proyección compacta de una sesión para header, tira, toolbar, sidebar y
@@ -177,10 +197,14 @@ export interface PaneStatus {
   latestTerminalTurnId: string | null
   latestOutcome: TerminalOutcome | null
   unread: boolean
-  unreadResultCount: number
-  /** `null` = colección no reconciliada (no afirmar cero). */
-  pendingApprovals: number | null
+  /** `null`: something is unread and this window does not know how much. */
+  unreadResultCount: number | null
+  /** The ones waiting for an answer: one being answered no longer does. */
+  pendingApprovals: number
+  /** `null`: nobody has said yet (never «none»). */
   pendingQuestions: number | null
+  /** Messages waiting for its turn to end; `null`, not known. */
+  queued: number | null
   startedAt?: number
   completedAt?: number
   error?: string
@@ -200,24 +224,21 @@ export function terminalOutcomeOf(turn: Pick<TurnTimeline, 'status'>): TerminalO
   return TERMINAL_OUTCOMES[turn.status] ?? null
 }
 
-/** Último turno terminado (completed/failed/cancelled/stopped) de la sesión. */
-export function selectLatestTerminalTurn(state: TimelineSource, sessionId: string): TurnTimeline | null {
-  let latest: TurnTimeline | null = null
-  for (const turn of selectSessionTimelineList(state, sessionId)) {
-    if (!terminalOutcomeOf(turn)) continue
-    if (latest === null || compareTurns(turn, latest) > 0) latest = turn
-  }
-  return latest
-}
+const isTerminal = (turn: TurnTimeline) => terminalOutcomeOf(turn) !== null
+/** Confirmed to be going on: running, waiting for a permission or being cancelled. */
+const isLive = (turn: TurnTimeline) => ACTIVE_STATUSES.has(turn.status)
 
-/** Turno activo confirmado (running/approval/cancelling), si existe. */
-export function selectActiveTurn(state: TimelineSource, sessionId: string): TurnTimeline | null {
-  let active: TurnTimeline | null = null
-  for (const turn of selectSessionTimelineList(state, sessionId)) {
-    if (!ACTIVE_STATUSES.has(turn.status)) continue
-    if (active === null || compareTurns(turn, active) > 0) active = turn
+const withLiveTurn = new WeakMap<Turns, boolean>()
+
+/** The conversations with a turn going on, always in the same order. */
+export function selectLiveSessions(state: TimelineSource): string[] {
+  const live: string[] = []
+  for (const [sessionId, turns] of turnsBySession(state.timelines)) {
+    let going = withLiveTurn.get(turns)
+    if (going === undefined) withLiveTurn.set(turns, going = Object.values(turns).some(isLive))
+    if (going) live.push(sessionId)
   }
-  return active
+  return live.sort()
 }
 
 /** Texto final del modelo para un turno: el item `final`, o nada. */
@@ -230,50 +251,82 @@ export function selectTurnFinalText(timeline: TurnTimeline | null | undefined): 
   return null
 }
 
-export interface PaneStatusInput {
+/**
+ * What is known of a conversation. Whoever shows or counts it (its pane, open
+ * or folded, the bar, the bell, the shortcuts) says the same because it is read
+ * from here: the open pane with its own subscriptions, the rest in
+ * `BoardActivityController`.
+ */
+export interface PaneFacts {
   sessionId: string
+  /** Its row in the lists: what its Engine said the last time it was asked. */
+  row: SessionSummary | undefined
+  /** Only its own turns. */
   timelines: Record<string, TurnTimeline>
-  /** Aprobaciones pendientes autoritativas; `null` si no se pudo reconciliar. */
-  pendingApprovals: number | null
-  pendingQuestions: number | null
-  unreadResultCount: number
-  availability: PaneAvailabilityState
+  approvals: readonly PendingApproval[]
+  /** `null`: nobody has answered yet. */
+  questions: readonly unknown[] | null
+  receipts: SessionAttention | undefined
+  marks: ReadMarks | undefined
+  queued: number | null
+  connection: SessionConnection
+  prepared: PaneAvailability | undefined
+  /** Without one it has not been read, as the conversation itself shows it. */
+  historyPhase: HistoryPhase | undefined
+}
+
+/** Preparing it failed: it is closed, archived, deleted or did not open. */
+const notPrepared = ({ prepared }: PaneFacts) => prepared !== undefined && prepared.state !== 'ready' && prepared.state !== 'loading'
+
+function availabilityOf(facts: PaneFacts): PaneAvailabilityState {
+  if (facts.connection !== 'online') return 'disconnected'
+  if (notPrepared(facts) || facts.historyPhase === 'error') return 'error'
+  return facts.prepared?.state === 'ready' && facts.historyPhase === 'loaded' ? 'ready' : 'loading'
 }
 
 /**
  * Deriva el estado con la precedencia de §8.5. Función pura; la estabilidad
- * de referencia la aporta `useStablePaneStatus`.
+ * de referencia la aporta quien la guarda (`samePaneStatus`).
+ *
+ * What is known of its turns is said even while the rest is being read; what is
+ * not known is never said to be «no activity». Without its Engine a live turn
+ * is not confirmed: it neither works nor failed.
  */
-export function derivePaneStatus(input: PaneStatusInput): PaneStatus {
-  const source = { timelines: input.timelines }
-  const active = selectActiveTurn(source, input.sessionId)
-  const terminal = selectLatestTerminalTurn(source, input.sessionId)
+export function derivePaneStatus(facts: PaneFacts): PaneStatus {
+  const active = newestTurn(facts.timelines, isLive)
+  const terminal = newestTurn(facts.timelines, isTerminal)
   const latestOutcome = terminal ? terminalOutcomeOf(terminal) : null
-  const interventions = (input.pendingApprovals ?? 0) + (input.pendingQuestions ?? 0)
+  const { unread, count } = unreadResults(facts.receipts, facts.marks)
+  const pendingApprovals = facts.approvals.filter((item) => item.status !== 'resolving').length
+  const pendingQuestions = facts.questions?.length ?? facts.row?.waiting?.questions ?? null
+  const availability = availabilityOf(facts)
   const base = {
-    sessionId: input.sessionId,
+    sessionId: facts.sessionId,
     latestTerminalTurnId: terminal?.turnId ?? null,
     latestOutcome,
-    unread: input.unreadResultCount > 0,
-    unreadResultCount: input.unreadResultCount,
-    pendingApprovals: input.pendingApprovals,
-    pendingQuestions: input.pendingQuestions,
-    availability: input.availability,
+    unread,
+    unreadResultCount: count,
+    pendingApprovals,
+    pendingQuestions,
+    queued: facts.queued,
+    availability,
   }
-  if (input.availability === 'loading') {
-    return { ...base, kind: 'loading', turnId: active?.turnId ?? terminal?.turnId ?? null }
-  }
-  if (input.availability !== 'ready') {
-    return { ...base, kind: 'unavailable', turnId: active?.turnId ?? terminal?.turnId ?? null }
+  if (availability === 'disconnected') {
+    return { ...base, kind: active ? 'unconfirmed' : facts.connection === 'offline' ? 'offline' : 'loading', turnId: active?.turnId ?? terminal?.turnId ?? null }
   }
   if (active?.status === 'cancelling') {
     return { ...base, kind: 'cancelling', turnId: active.turnId, startedAt: active.startedAt }
   }
-  if (interventions > 0 || active?.status === 'approval') {
+  // A turn stopped at a request nobody here knows still waits; one whose only
+  // request is being answered goes on.
+  if (pendingApprovals + (pendingQuestions ?? 0) > 0 || (active?.status === 'approval' && facts.approvals.length === 0)) {
     return { ...base, kind: 'needs_you', turnId: active?.turnId ?? null, startedAt: active?.startedAt }
   }
   if (active) {
     return { ...base, kind: 'working', turnId: active.turnId, startedAt: active.startedAt }
+  }
+  if (notPrepared(facts)) {
+    return { ...base, kind: 'unavailable', turnId: terminal?.turnId ?? null }
   }
   if (terminal && latestOutcome) {
     const kind: PaneStatusKind = latestOutcome === 'completed' ? 'done' : latestOutcome
@@ -287,7 +340,12 @@ export function derivePaneStatus(input: PaneStatusInput): PaneStatus {
       stopReason: latestOutcome === 'stopped' ? terminal.stopReason : undefined,
     }
   }
-  return { ...base, kind: 'idle', turnId: null }
+  return { ...base, kind: availability === 'ready' ? 'idle' : availability === 'error' ? 'unavailable' : 'loading', turnId: null }
+}
+
+/** The same facts say the same, without working it out again. */
+export function samePaneFacts(a: PaneFacts | undefined, b: PaneFacts): boolean {
+  return a !== undefined && (Object.keys(b) as Array<keyof PaneFacts>).every((key) => Object.is(a[key], b[key]))
 }
 
 export function samePaneStatus(a: PaneStatus | null, b: PaneStatus): boolean {
@@ -296,7 +354,7 @@ export function samePaneStatus(a: PaneStatus | null, b: PaneStatus): boolean {
     a.kind === b.kind && a.sessionId === b.sessionId && a.turnId === b.turnId &&
     a.latestTerminalTurnId === b.latestTerminalTurnId && a.latestOutcome === b.latestOutcome &&
     a.unread === b.unread && a.unreadResultCount === b.unreadResultCount &&
-    a.pendingApprovals === b.pendingApprovals && a.pendingQuestions === b.pendingQuestions &&
+    a.pendingApprovals === b.pendingApprovals && a.pendingQuestions === b.pendingQuestions && a.queued === b.queued &&
     a.startedAt === b.startedAt && a.completedAt === b.completedAt &&
     a.error === b.error && a.availability === b.availability &&
     a.stopReason?.code === b.stopReason?.code && a.stopReason?.message === b.stopReason?.message

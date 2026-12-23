@@ -1,3 +1,4 @@
+import { useAgencyWhere } from './AgencyData'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ClipboardCheck, Hand, LayoutTemplate, MessageSquare, OctagonPause, SlidersHorizontal, Sparkles, UserPlus, UsersRound,
@@ -68,6 +69,7 @@ export function chainWaiting(messages: OfficeMessage[]): boolean {
  * cuando cambia el estado de la Agency (que se recarga con sus eventos).
  */
 function useOwnerQueue(teams: AgencyTeam[], status: AgencyStatus | null): TeamWaiting[] {
+  const where = useAgencyWhere()
   const [queue, setQueue] = useState<TeamWaiting[]>([])
   const seq = useRef(0)
   useEffect(() => {
@@ -76,7 +78,7 @@ function useOwnerQueue(teams: AgencyTeam[], status: AgencyStatus | null): TeamWa
       setQueue([])
       return
     }
-    void Promise.all(teams.map((team) => engineApi.agencyTeam(team.id)
+    void Promise.all(teams.map((team) => engineApi.agencyTeam(team.id, ...where)
       .then((result): TeamWaiting => ({
         team,
         delivered: result.errands.filter((errand) => errand.status === 'delivered'),
@@ -84,7 +86,7 @@ function useOwnerQueue(teams: AgencyTeam[], status: AgencyStatus | null): TeamWa
       }))
       .catch((): TeamWaiting => ({ team, delivered: [], stopped: false }))))
       .then((items) => { if (mine === seq.current) setQueue(items) })
-  }, [teams, status])
+  }, [teams, status, where])
   return queue
 }
 

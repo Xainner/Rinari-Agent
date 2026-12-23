@@ -3,9 +3,10 @@ import { dispatchAction, resolveContextualAction, type DesktopAction } from './s
 import { bugReportUrl } from './services/support'
 import { useDesktopShortcuts } from './hooks/useDesktopShortcuts'
 import { platform } from './platform'
-import { refreshNotificationSupport } from './services/notifications'
+import { followNoticeSwitch, refreshNotificationSupport } from './services/notifications'
 import { toast } from 'sonner'
 import { warnUntrusted } from './features/projects/trustWarning'
+import { folderKey } from './features/projects/workRoot'
 import { ProjectOffersPrompt } from './features/connectors/ProjectOffersPrompt'
 import { listenConnectorEvents } from './features/connectors/connectorStore'
 import { IdCard, X } from 'lucide-react'
@@ -27,11 +28,12 @@ import { requestComposerFocus } from './components/composer/focusComposer'
 import BoardActivityController from './features/board/BoardActivityController'
 import SkillLearnedNotifier from './features/skills/SkillLearnedNotifier'
 import ScheduleForm from './features/schedules/ScheduleForm'
-import ScheduleNotifier, { AGENCY_REVIEW_RULES_EVENT } from './features/schedules/ScheduleNotifier'
+import ScheduleNotifier, { AGENCY_REVIEW_RULES_EVENT, type AgencyReviewRulesDetail } from './features/schedules/ScheduleNotifier'
 import SoundCoordinator from './features/sounds/SoundCoordinator'
 import UpdateNotifier from './features/updates/UpdateNotifier'
 import NotificationCenter from './features/notifications/NotificationCenter'
-import { selectAttentionCounts, useBoardStatusStore } from './stores/boardStatus'
+import NoticeRouter from './features/notifications/NoticeRouter'
+import { openTarget } from './features/notifications/openTarget'
 import { projectDisplayName } from './features/projects/workspaceModel'
 import {
   collapseAllPanes,
@@ -40,9 +42,10 @@ import {
   expandAllPanes,
   expandPaneShortcut,
   markAllBoardResultsRead,
-  requestTurnReveal,
+  openOnBoard,
   toggleFocusMode,
 } from './features/board/boardCommands'
+import { useBoardCounts, useProfilePanes } from './features/board/profilePanes'
 import { markEverythingRead } from './features/notifications/attentionCommands'
 import { signalOf, useSessionPendingStore, type SessionSignal } from './features/notifications/attentionIndicators'
 import AppShell from './components/app-shell/AppShell'
@@ -66,7 +69,10 @@ import WelcomeDialog from './features/welcome/WelcomeDialog'
 import ReviewExportDialog from './features/review/ReviewExportDialog'
 import ContinueElsewhereDialog from './features/environments/ContinueElsewhereDialog'
 import { engineOfLink, linkName } from './features/environments/continueElsewhere'
-import { LOCAL_ENGINE, rememberSessionEngine } from './platform/environments'
+import { LOCAL_ENGINE, engineOfSession, homeOfSession, rememberSessionEngine } from './platform/environments'
+import { projectPage } from './features/projects/projectPage'
+import { knownCapabilities } from './features/engine/capabilities'
+import { describeDeletedFiles } from './features/engine/deletedFiles'
 import { useEnvironments } from './stores/environments'
 import type { ContinuedView } from './components/app-shell/ChatHeader'
 import type { ContinuedLink } from './types/protocol.generated'
@@ -74,7 +80,7 @@ import { welcomeSeen, markWelcomeSeen } from './features/welcome/welcomeState'
 import StartupSplash from './components/StartupSplash'
 import DesktopContextMenu from './components/app-shell/DesktopContextMenu'
 import SelectionBar from './features/quote/SelectionBar'
-import { switchToProfileOf, useProfileWorkspace } from './features/profiles/useProfileWorkspace'
+import { useProfileWorkspace } from './features/profiles/useProfileWorkspace'
 import { useProfileMoves } from './features/profiles/useProfileMoves'
 import { CreateProjectDialog } from './features/projects/CreateProjectDialog'
 import { useCreateProjectStore } from './features/projects/createProjectStore'
@@ -91,12 +97,11 @@ import TeamForm from './features/agency/TeamForm'
 import TeamBuilder from './features/agency/builder/TeamBuilder'
 import OfficeView from './features/agency/OfficeView'
 import type { AgencyAgent, AgencyTeam } from './features/agency/types'
-import { enterAgencySession } from './features/agency/openAgencySession'
 import { AgencyDataContext, officeDockKey } from './features/agency/AgencyData'
 import { APP_VERSION } from './lib/channel'
 import TemplatePicker from './features/agency/TemplatePicker'
 import { AGENCY_OPEN_RUN_EVENT, type AgencyOpenRunDetail } from './features/agency/RulesView'
-import { chainStopText } from './features/agency/chainStop'
+import { useChainStopNotices } from './features/agency/useChainStopNotices'
 import agencyHero from './assets/agency/agency-hero.webp'
 import { useProfileStore } from './features/profiles/profileStore'
 import ReconnectNotifier from './features/connectors/ReconnectNotifier'
@@ -139,6 +144,7 @@ function App() {
   const goWorkspace = useUIStore((s) => s.goWorkspace)
   const goProject = useUIStore((s) => s.goProject)
   const projectRoot = useUIStore((s) => s.projectRoot)
+  const projectPageId = useUIStore((s) => s.projectId)
   const goSettings = useUIStore((s) => s.goSettings)
   const sidebarCollapsed = useUIStore((s) => s.sidebarCollapsed)
   const toggleSidebarCollapsed = useUIStore((s) => s.toggleSidebarCollapsed)
@@ -153,7 +159,8 @@ function App() {
     activeRecord,
     refreshSessions: session.refreshSessions,
     refreshProjects: session.refreshProjects,
-    openDraft: () => { session.openDraft(); goChat() },
+    openDraft: session.openDraft,
+    showDraft: goChat,
   })
   const profileMoves = useProfileMoves(session.projects)
   // Booleano estable: decide si hay header sin suscribirse a cada token.
@@ -176,6 +183,17 @@ function App() {
     : null
   // Seguida en otro entorno (E6b): de dónde vino y dónde siguió, con un clic si ese entorno está conectado.
   const environmentsNow = useEnvironments((state) => state.environments)
+  // What a row offers is what its own environment can do, not the one in use.
+  const supportsAt = (capability: string, engine: string | undefined) => {
+    const there = environmentsNow.find((item) => item.engine === (engine ?? LOCAL_ENGINE))?.capabilities
+    return there && Object.keys(there).length > 0 ? there[capability] === true : session.status?.capabilities[capability] === true
+  }
+  // Projects are named by id: two environments can have the same folder.
+  const projectAt = (root: string, engine: string) => session.projects.find((item) => item.root === root && (item.engine ?? LOCAL_ENGINE) === engine)
+  const activeProjectId = activeRecord?.project_id
+    ?? (session.activeProjectRoot ? projectAt(session.activeProjectRoot, homeOfSession(session.activeSession))?.id ?? null : null)
+  const page = projectPage(session.projects, session.sessions, projectRoot, projectPageId)
+  const { project: pageProject, engine: pageEngine } = page
   const continuedView = (link: ContinuedLink | null | undefined): ContinuedView | null => {
     if (!link?.session_id) return null
     const engine = engineOfLink(environmentsNow, link)
@@ -206,11 +224,11 @@ function App() {
     await session.refreshSessions()
     await session.refreshProjects()
     await session.selectSession(opened.session.id)
-    void engineApi.projectIntelligence(root)
+    void engineApi.projectIntelligence(root, LOCAL_ENGINE)
       .then(async (intel) => {
         if (intel.instructions.trusted) return
         const state = intel.instructions.trust_state
-        if (!(await offerTrust(root, state))) warnUntrusted(root, state, `project-trust-${opened.project.id ?? root}`)
+        if (!(await offerTrust(root, state, LOCAL_ENGINE))) warnUntrusted(root, state, `project-trust-${opened.project.id ?? root}`)
       })
       .catch(() => undefined)
       .finally(release)
@@ -218,7 +236,7 @@ function App() {
   }
 
   /** Confiar habilita instrucciones, skills y plugins del proyecto: se pregunta. */
-  async function offerTrust(root: string, state?: TrustState | null): Promise<boolean> {
+  async function offerTrust(root: string, state?: TrustState | null, engine?: string): Promise<boolean> {
     const ok = await confirm({
       title: translate(lang, 'project.trustTitle'),
       // Si ya confiaste y cambió su identidad, se dice eso y no «¿confías?» a secas.
@@ -226,7 +244,7 @@ function App() {
       confirmLabel: translate(lang, 'project.trust'),
       cancelLabel: translate(lang, 'project.trustLater'),
     })
-    if (ok) await session.trustProject(root)
+    if (ok) await session.trustProject(root, engine)
     return ok
   }
 
@@ -248,7 +266,7 @@ function App() {
     const deleted = await session.deleteProject(id)
     if (deleted === null) return
     await session.refreshSessions()
-    toast.success(translate(lang, 'project.deleted'))
+    toast.success(translate(lang, 'project.deleted'), { description: describeDeletedFiles(lang, deleted.files) })
   }
 
   function confirmArchiveProject(): Promise<boolean> {
@@ -260,10 +278,11 @@ function App() {
     })
   }
 
-  async function handleDeleteSession(id: string, cascade: boolean): Promise<void> {
-    const result = await session.deleteSession(id, cascade)
+  async function handleDeleteSession(id: string, cascade: boolean, deleteFiles?: boolean): Promise<void> {
+    const result = await session.deleteSession(id, cascade, deleteFiles)
     if (!result) return
     const c = result.cascade
+    const description = describeDeletedFiles(lang, result.files, deleteFiles)
     if (cascade && c.queue_dropped + c.checkpoints_removed + c.artifacts_removed > 0) {
       toast.success(
         translate(lang, 'sidebar.deletedCascade', {
@@ -271,9 +290,10 @@ function App() {
           checkpoints: c.checkpoints_removed,
           artifacts: c.artifacts_removed,
         }),
+        { description },
       )
     } else {
-      toast.success(translate(lang, 'sidebar.deleted'))
+      toast.success(translate(lang, 'sidebar.deleted'), { description })
     }
     void session.refreshProjects()
   }
@@ -282,6 +302,7 @@ function App() {
   // hasta entonces el ajuste lo muestra como no disponible.
   useEffect(() => {
     void refreshNotificationSupport()
+    return followNoticeSwitch()
   }, [])
 
   // El menú nativo, la bandeja y los diálogos de main siguen el idioma de la
@@ -476,12 +497,12 @@ function App() {
   const desktopActionRef = useRef<(action: DesktopAction) => void>(() => {})
   /** Acciones del board (alta/baja de paneles); las registra BoardView cuando existe. */
   const boardActionsRef = useRef<{ addPane: () => void; removePane: () => void }>({ addPane: () => {}, removePane: () => {} })
-  const boardPanes = useBoardStore((s) => s.panes)
+  // The board of the active profile: the sidebar's marks, the side panel's
+  // target and the count on the switch only follow the panes that can be seen.
+  const boardPanes = useProfilePanes({ sessionsById: session.sessionsById, projects: session.projects })
   const boardFocusedPaneId = useBoardStore((s) => s.focusedPaneId)
-  const boardAddPane = useBoardStore((s) => s.addPane)
-  const boardFocusPane = useBoardStore((s) => s.focusPane)
   const boardSessionIds = useMemo(() => new Set(boardPanes.map((pane) => pane.sessionId)), [boardPanes])
-  const boardCounts = useBoardStatusStore(selectAttentionCounts)
+  const boardCounts = useBoardCounts(boardPanes)
   /**
    * Señal por sesión para el sidebar, de **todas** las conversaciones (#33):
    * te necesita, falló o resultado sin leer. Sale de la misma cuenta que el
@@ -500,7 +521,7 @@ function App() {
     const record = session.sessionsById[id]
     // Las conversaciones de la Agency no están en la lista de Rinari.
     if (!record && useAgencyStore.getState().sessionLabels[id]) return useAgencyStore.getState().sessionLabels[id]
-    return record?.title || (record?.project_root ? projectDisplayName(record.project_root) : null) || translate(lang, 'sidebar.newChat')
+    return record?.title || (record?.project_root ? projectDisplayName(record.project_root) : null) || translate(lang, record ? 'sidebar.newChat' : 'board.pane.untitled')
   }
   const focusedBoardPane = boardPanes.find((pane) => pane.paneId === boardFocusedPaneId) ?? null
 
@@ -508,6 +529,7 @@ function App() {
   // paleta. En Boards es el panel enfocado y **nunca** todos los docks
   // montados; en Normal, la sesión activa.
   const dockTargetSessionId = (view === 'board' ? focusedBoardPane?.sessionId : session.activeSession) || null
+  const dockHasTerminal = knownCapabilities(engineOfSession(dockTargetSessionId), session.status?.capabilities).desktop_terminal_v1 === true
   // «Oye Rinari»: llama a Presencia, o al chat que se está mirando si no la hay.
   useWakeWord(dockTargetSessionId)
   // Los botones de las vistas solo aparecen con una conversación de verdad:
@@ -561,9 +583,7 @@ function App() {
   const schedulesEnabled = session.status?.capabilities.scheduled_tasks_v1 === true
   const chooseSession = (id: string) => {
     if (view === 'board') {
-      const existing = useBoardStore.getState().paneForSession(id)
-      if (existing) boardFocusPane(existing.paneId)
-      else boardAddPane(id, { focus: true })
+      openOnBoard(id)
       return
     }
     void session.selectSession(id)
@@ -579,8 +599,6 @@ function App() {
   const teamsEnabled = agencyEnabled && session.status?.capabilities.agency_teams_v1 === true
   const agency = useAgency(agencyEnabled, teamsEnabled, agencyEnabled && session.status?.capabilities.agency_board_v2 === true)
   // The teams as they are now, for listeners that subscribe once (a cut chain names its team).
-  const agencyTeamsRef = useRef(agency.teams)
-  agencyTeamsRef.current = agency.teams
   const activeProfileId = useProfileStore((s) => s.activeId)
   const [agencyTutorialOpen, setAgencyTutorialOpen] = useState(false)
   // agency_audit_v1: templates, Souls for agents, archived agents, rule destinations.
@@ -633,8 +651,8 @@ function App() {
   const activeTeamId = agencyPage.kind === 'office' || agencyPage.kind === 'post' || agencyPage.kind === 'edit-team' ? agencyPage.teamId : null
   const activeTeam = activeTeamId ? agency.teams.find((item) => item.id === activeTeamId) ?? null : null
   const agencyData = useMemo(
-    () => ({ agents: agency.agents, teams: agency.teams, status: agency.status, halted: agency.halted, reload: agency.reload }),
-    [agency.agents, agency.teams, agency.status, agency.halted, agency.reload],
+    () => ({ agents: agency.agents, teams: agency.teams, status: agency.status, halted: agency.halted, engine: agency.engine, reload: agency.reload }),
+    [agency.agents, agency.teams, agency.status, agency.halted, agency.engine, agency.reload],
   )
   // El chat de un agente (directo o su puesto en un equipo): la barra de título
   // dice de quién es desde el primer momento, y el chat vacío lo saluda él, no Rinari.
@@ -658,39 +676,23 @@ function App() {
         halted: agency.halted,
       }
     : undefined
-  /** Abre lo que señala un aviso (la campana, «Mientras no estabas», «Su día»). */
-  const openNotificationTarget = (target: NotificationTarget) => {
-    if (target.kind === 'session') {
-      // De otro perfil: primero ese perfil (#34).
-      void switchToProfileOf(session.sessionsById[target.sessionId]?.rinari_profile_id).then(() => {
-        // Una conversación de la Agency se abre dentro de la Agency.
-        if (enterAgencySession(target.sessionId, session.activeSession || null)) {
-          void session.selectSession(target.sessionId)
-          goChat()
-        } else chooseSession(target.sessionId)
-        if (target.turnId) requestTurnReveal({ sessionId: target.sessionId, turnId: target.turnId })
-      }).catch((error) => toast.error(commandMessage(error)))
-    }
-    else if (target.kind === 'agency-rules') {
-      window.dispatchEvent(new CustomEvent(AGENCY_REVIEW_RULES_EVENT, { detail: { agentId: target.agentId } }))
-    }
-    else if (target.kind === 'agency-office') {
-      if (useAgencyStore.getState().space !== 'agency') useAgencyStore.getState().rememberRinari(session.activeSession || null)
-      useAgencyStore.getState().openOffice(target.teamId)
-      goChat()
-    }
-    else if (target.kind === 'schedules') goSchedules()
-    else if (target.kind === 'providers') goSettings('providers')
-    else if (target.kind === 'update') goSettings('about')
-    else if (target.kind === 'connector') useUIStore.getState().openConnector(target.name)
-    else if (target.skill) useUIStore.getState().openSkill(target.skill)
-    else goSettings('skills')
-  }
+  /** Abre lo que señala un aviso (del sistema, la campana, «Mientras no estabas», «Su día»). */
+  const openNotificationTarget = (target: NotificationTarget) => openTarget(target, {
+    active: session.activeSession || null,
+    listed: session.sessionsById,
+    select: (id) => void session.selectSession(id),
+    choose: chooseSession,
+    use: (engine) => {
+      session.openDraft()
+      useEnvironments.getState().setDraftEngine(engine)
+    },
+  })
   // -- Presencia: la conversación continua con Rinari -------------------------------
   const presenceSupported = session.status?.capabilities.presence_v1 === true
   const presenceEnabled = usePresenceStore((state) => state.enabled)
   const presenceId = usePresenceStore((state) => state.sessionId)
   const presenceFull = usePresenceStore((state) => state.full)
+  const presenceLoaded = usePresenceStore((state) => state.loaded)
   // Vive en un solo entorno (E6b): se pregunta a cada uno conectado que conoce el modo.
   const presenceEngines = environmentsNow
     .filter((item) => item.state === 'ready' && item.capabilities.presence_v1 === true)
@@ -714,6 +716,21 @@ function App() {
     void session.selectSession(presenceId)
     goChat()
   }
+  /** The replies of hers that wait: her conversation with «Su día». */
+  const openReplies = () => {
+    if (!presenceEnabled || !presenceId) {
+      // Off, nothing waits there any more: where it is turned on. Not read, nobody knows that.
+      if (presenceLoaded) toast.info(translate(lang, 'presence.side.off'), { description: translate(lang, 'presence.side.offHint') })
+      goSettings('presence')
+      return
+    }
+    openPresence()
+    usePresenceStore.getState().setFull(true)
+  }
+  // A notice may be what started Rinari: its conversation, its profile and its
+  // agent are known before opening it, and Presence has already come forward.
+  const noticesReady = session.ready && (session.sessionsLoaded || session.sessionsError !== null)
+    && (presenceLoaded || !presenceSupported) && (agency.loaded || !agencyEnabled)
   /**
    * Ctrl+Mayús+Espacio dentro de la app (idea-presencia §3.4): «Rinari» en el
    * panel lateral del chat que se está mirando, con su caja lista para escribir.
@@ -781,7 +798,7 @@ function App() {
     })
     if (!ok) return
     try {
-      const result = await engineApi.agencyStopAll()
+      const result = await engineApi.agencyStopAll(agency.engine)
       toast.success(translate(lang, 'agency.stopAll.done', { turns: result.cancelled_turns, rules: result.paused_rules }), {
         description: translate(lang, 'agency.stopAll.board', { errands: result.blocked_errands ?? 0 }),
       })
@@ -790,45 +807,7 @@ function App() {
       toast.error(commandMessage(error))
     }
   }
-  // D-2: una cadena de la oficina que el Engine paró se dice, con el porqué.
-  useEffect(() => {
-    let stop: (() => void) | undefined
-    let disposed = false
-    void onEngineEvent((event) => {
-      if (event.event !== 'agency.chain.stopped') return
-      const payload = event.payload as { reason?: string; detail?: string; team_id?: string; chain_id?: string } | undefined
-      const why = chainStopText(payload, (key, vars) => translate(lang, key, vars))
-      const teamId = typeof payload?.team_id === 'string' ? payload.team_id : null
-      const team = teamId ? agencyTeamsRef.current.find((item) => item.id === teamId) ?? null : null
-      const open = teamId ? () => { useAgencyStore.getState().openOffice(teamId); goChat() } : undefined
-      const title = team ? translate(lang, 'agency.chain.stoppedIn', { team: team.name }) : translate(lang, 'agency.chain.stopped')
-      toast.warning(title, {
-        description: why,
-        duration: 15_000,
-        action: open ? { label: translate(lang, 'agency.chain.see'), onClick: open } : undefined,
-      })
-      // The bell keeps it (the toast goes away): in the profile of that team.
-      void (team
-        ? Promise.resolve(team.rinari_profile_id)
-        : teamId ? engineApi.agencyTeam(teamId).then((result) => result.team.rinari_profile_id).catch(() => null) : Promise.resolve(null)
-      ).then((profileId) => useNotificationCenter.getState().push({
-        id: payload?.chain_id ? `chain:${payload.chain_id}` : undefined,
-        module: 'agency',
-        title,
-        body: why,
-        tone: 'warning',
-        target: teamId ? { kind: 'agency-office', teamId } : undefined,
-        profileId,
-      }))
-    }).then((unlisten) => {
-      if (disposed) unlisten()
-      else stop = unlisten
-    })
-    return () => {
-      disposed = true
-      stop?.()
-    }
-  }, [lang])
+  useChainStopNotices(lang, openNotificationTarget)
   // D-11: una clave pegada en el chat de un agente ya salió; se dice y se recomienda cambiarla.
   useEffect(() => {
     let stop: (() => void) | undefined
@@ -864,21 +843,25 @@ function App() {
   // «Revisar» en el aviso de una regla propuesta: el chat del agente con «Reglas» abierta.
   useEffect(() => {
     const review = (event: Event) => {
-      const agentId = (event as CustomEvent<{ agentId: string }>).detail?.agentId
-      const agent = agency.agents.find((item) => item.id === agentId)
-      if (!agent?.session_id) return
-      if (useAgencyStore.getState().space !== 'agency') useAgencyStore.getState().rememberRinari(session.activeSession || null)
-      openAgentChat(agent)
-      useSessionDockStore.getState().openView(agent.session_id, 'rules')
+      const { agentId, engine } = (event as CustomEvent<AgencyReviewRulesDetail>).detail
+      const open = (agent: AgencyAgent | undefined) => {
+        if (!agent?.session_id) return
+        if (engine) rememberSessionEngine(agent.session_id, engine)
+        if (useAgencyStore.getState().space !== 'agency') useAgencyStore.getState().rememberRinari(session.activeSession || null)
+        openAgentChat(agent)
+        useSessionDockStore.getState().openView(agent.session_id, 'rules')
+      }
+      const listed = agency.agents.find((item) => item.id === agentId)
+      // An agent of another environment is asked there: the Agency listed is the one in use.
+      if (listed) open(listed)
+      else void engineApi.agencyAgent(agentId, engine).then(({ agent }) => open(agent)).catch((error) => toast.error(commandMessage(error)))
     }
     window.addEventListener(AGENCY_REVIEW_RULES_EVENT, review)
     return () => window.removeEventListener(AGENCY_REVIEW_RULES_EVENT, review)
   })
 
   const openInBoard = (id: string) => {
-    const existing = useBoardStore.getState().paneForSession(id)
-    if (existing) boardFocusPane(existing.paneId)
-    else boardAddPane(id, { focus: true })
+    openOnBoard(id)
     goBoard()
   }
 
@@ -953,15 +936,18 @@ function App() {
         case 'terminal': toggleDockSurface('terminal'); break
         case 'commands': setPaletteOpen(true); break
         case 'processes':
-          if (session.activeSession) {
+          // Los de la conversación que se tiene delante, como el resto del panel lateral.
+          if (!dockTargetSessionId) break
+          if (dockHasTerminal) {
+            if (view === 'board' && focusedBoardPane) useBoardStore.getState().expandPane(focusedBoardPane.paneId)
+            else goChat()
+            // Los procesos viven en la pestaña «Rinari» del panel Terminal.
+            useTerminalStore.getState().select(dockTargetSessionId, AGENT_TAB)
+            useSessionDockStore.getState().openView(dockTargetSessionId, 'terminal')
+          } else {
+            if (view === 'board') void session.selectSession(dockTargetSessionId)
             goChat()
-            if (session.status?.capabilities.desktop_terminal_v1 === true) {
-              // Los procesos viven en la pestaña «Rinari» del panel Terminal.
-              useTerminalStore.getState().select(session.activeSession, AGENT_TAB)
-              requestDockToggle({ sessionId: session.activeSession, surface: 'terminal' })
-            } else {
-              setProcessesSignal((value) => value + 1)
-            }
+            setProcessesSignal((value) => value + 1)
           }
           break
         case 'undo': case 'redo': document.execCommand(action); break
@@ -1047,17 +1033,10 @@ function App() {
       <SoundCoordinator activeSession={session.activeSession} />
       <UpdateNotifier lang={lang} />
       <SkillLearnedNotifier />
-      {schedulesEnabled && <ScheduleNotifier onOpenSession={chooseSession} />}
+      {schedulesEnabled && <ScheduleNotifier onOpenSession={(sessionId, engine) => openNotificationTarget({ kind: 'session', sessionId, engine })} />}
       {session.status?.capabilities.mcp_background_connect_v1 === true && <ReconnectNotifier />}
-      {presenceSupported && (
-        <AutonomyNotifier
-          onOpenSession={(sessionId) => openNotificationTarget({ kind: 'session', sessionId })}
-          onOpenReplies={() => {
-            openPresence()
-            usePresenceStore.getState().setFull(true)
-          }}
-        />
-      )}
+      {presenceSupported && <AutonomyNotifier onOpenReplies={openReplies} />}
+      <NoticeRouter ready={noticesReady} onOpen={openNotificationTarget} onOpenReplies={openReplies} />
       {presenceSupported && <PresenceMoveOffer />}
       {presenceSupported && <PresenceOutboxSender />}
       {presenceSupported && <PresenceCopyKeeper />}
@@ -1117,6 +1096,7 @@ function App() {
         sidebar={inAgency ? (
           <AgencySidebar
             collapsed={sidebarCollapsed}
+            engine={agency.engine}
             agents={agency.agents}
             status={agency.status}
             activeAgentId={activeAgentId}
@@ -1129,7 +1109,7 @@ function App() {
             settingsOpen={agencyPage.kind === 'settings'}
             onStopAll={session.status?.capabilities.agency_stop_all_v1 === true ? () => void stopAllAgents() : undefined}
             halted={agency.halted}
-            onResume={() => void engineApi.agencyResume().then((result) => {
+            onResume={() => void engineApi.agencyResume(agency.engine).then((result) => {
               toast.success(translate(lang, 'agency.resume.done', { rules: result.resumed_rules ?? 0, errands: result.restored_errands ?? 0 }))
               void agency.reload()
             }).catch((error) => toast.error(commandMessage(error)))}
@@ -1163,7 +1143,7 @@ function App() {
             onOpenEngine={goEngine}
             onOpenSchedules={schedulesEnabled ? goSchedules : undefined}
             onOpenProjectHome={
-              session.activeProjectRoot ? () => goProject(session.activeProjectRoot as string) : null
+              session.activeProjectRoot ? () => goProject(session.activeProjectRoot as string, activeProjectId) : null
             }
             onNewProjectChat={(id) => { session.openDraft(id); goChat() }}
             onMoveSession={(id, projectId) => void desktopApi.moveSession(id, projectId).then(() => session.refreshSessions()).catch(error => toast.error(commandMessage(error)))}
@@ -1188,23 +1168,20 @@ function App() {
               openFlow(scope.id)
             }}
             onSelectSession={chooseSession}
-            onOpenProject={(root) => goProject(root)}
+            onOpenProject={(root, id) => goProject(root, id)}
             onCloseSession={(id) => void session.closeSession(id)}
             onRenameSession={(id, title) => void session.renameSession(id, title)}
-            onPinSession={session.status?.capabilities.session_pins_v1 === true
-              ? (id, pinned) => void session.pinSession(id, pinned)
-              : undefined}
+            supports={supportsAt}
+            onPinSession={(id, pinned) => void session.pinSession(id, pinned)}
             onArchiveSession={(id) => void session.archiveSession(id)}
             onRestoreSession={(id) => void session.restoreSession(id).then(() => goChat())}
             onForkSession={(id) => void session.forkSession(id).then((created) => created && goChat())}
-            onDeleteSession={(id, cascade) => void handleDeleteSession(id, cascade)}
+            onDeleteSession={(id, cascade, deleteFiles) => void handleDeleteSession(id, cascade, deleteFiles)}
             onUpdateProject={(id, changes) => void session.updateProject(id, changes)}
             onArchiveProject={(id) => {
               void confirmArchiveProject().then((ok) => { if (ok) void session.removeProject(id, 'archive') })
             }}
-            onDeleteProject={session.status?.capabilities.project_delete_v1 === true
-              ? (id) => void handleDeleteProject(id)
-              : undefined}
+            onDeleteProject={(id) => void handleDeleteProject(id)}
             approvals={session.approvals}
           />
         )}
@@ -1268,7 +1245,7 @@ function App() {
               <DockViewButtons
                 key={dockButtonsSessionId}
                 sessionId={dockButtonsSessionId}
-                terminalEnabled={session.status?.capabilities.desktop_terminal_v1 === true}
+                terminalEnabled={dockHasTerminal}
                 extraViews={[
                   ...(agentSessions[dockButtonsSessionId] ? ['rules' as const] : postSessions[dockButtonsSessionId] ? ['board' as const] : []),
                   // «Rinari» al lado de cualquier chat, con Presencia encendida (plan 0.4.6 §11.1).
@@ -1295,7 +1272,6 @@ function App() {
             schedules={schedulesEnabled}
             onOpen={(sessionId, turnId) => openNotificationTarget({ kind: 'session', sessionId, turnId })}
             onOpenTarget={openNotificationTarget}
-            onOpenSchedules={goSchedules}
           >
             <SingleSessionView onOpenProviders={() => goSettings('providers')} processesOpenSignal={processesSignal} presence />
           </PresenceStage>
@@ -1391,7 +1367,7 @@ function App() {
         {view === 'engine' && <EngineConsole session={session} />}
         {view === 'schedules' && (
           <Suspense fallback={null}>
-            <SchedulesView onOpenSession={chooseSession} />
+            <SchedulesView onOpenSession={(sessionId, engine) => openNotificationTarget({ kind: 'session', sessionId, engine })} />
           </Suspense>
         )}
         {view === 'workspace' && (
@@ -1399,41 +1375,35 @@ function App() {
         )}
         {view === 'project' && projectRoot !== null && (
           <ProjectHome
+            key={pageProject?.id ?? projectRoot}
             root={projectRoot}
-            project={session.projects.find((p) => p.root === projectRoot) ?? null}
-            sessions={session.sessions.filter((s) => {
-              const projectId = session.projects.find((p) => p.root === projectRoot)?.id ?? null
-              return (projectId !== null && s.project_id === projectId) || s.project_root === projectRoot
-            })}
+            project={pageProject}
+            sessions={page.sessions}
             activeId={session.activeSession}
-            status={session.projectStatusByRoot[projectRoot] ?? null}
-            statusError={session.projectStatusErrorByRoot[projectRoot] ?? null}
-            intel={session.projectIntelByRoot[projectRoot] ?? null}
+            status={session.projectStatusByRoot[folderKey(projectRoot, pageEngine)] ?? null}
+            statusError={session.projectStatusErrorByRoot[folderKey(projectRoot, pageEngine)] ?? null}
+            intel={session.projectIntelByRoot[folderKey(projectRoot, pageEngine)] ?? null}
             onBack={goChat}
             onSelectSession={(id) => {
               void session.selectSession(id)
               goChat()
             }}
             onNewSession={() => {
-              session.openDraft(session.projects.find((p) => p.root === projectRoot)?.id ?? null)
+              session.openDraft(pageProject?.id ?? null)
               goChat()
             }}
             onEnsure={() => {
-              void session.loadProjectStatus(projectRoot)
-              if (!session.projectIntelByRoot[projectRoot]) {
-                void session.loadProjectIntelligence(projectRoot)
+              void session.loadProjectStatus(projectRoot, false, pageEngine)
+              if (!session.projectIntelByRoot[folderKey(projectRoot, pageEngine)]) {
+                void session.loadProjectIntelligence(projectRoot, pageEngine)
               }
             }}
-            onTrust={() => void offerTrust(projectRoot)}
-            onUpdate={(changes) => {
-              const project = session.projects.find((item) => item.root === projectRoot)
-              return project ? session.updateProject(project.id, changes) : Promise.resolve(false)
-            }}
+            onTrust={() => void offerTrust(projectRoot, undefined, pageEngine)}
+            onUpdate={(changes) => (pageProject ? session.updateProject(pageProject.id, changes) : Promise.resolve(false))}
             onArchive={() => {
-              const project = session.projects.find((item) => item.root === projectRoot)
-              if (project) {
+              if (pageProject) {
                 void confirmArchiveProject().then((ok) => {
-                  if (ok) void session.removeProject(project.id, 'archive').then((done) => done && goChat())
+                  if (ok) void session.removeProject(pageProject.id, 'archive').then((done) => done && goChat())
                 })
               }
             }}
@@ -1442,6 +1412,7 @@ function App() {
         {view === 'settings' && (
           <Suspense fallback={<div className="settings-loading" aria-busy="true" />}>
             <SettingsView
+              catalogEngine={session.catalogEngine}
               appVersion={APP_VERSION}
               providers={session.providers}
               models={session.models}
@@ -1482,6 +1453,7 @@ function App() {
       {agencyAuditEnabled && (
         <TemplatePicker
           open={templatesOpen}
+          engine={agency.engine}
           onClose={() => setTemplatesOpen(false)}
           onReview={builderEnabled ? (templateId) => buildTeam(templateId) : undefined}
           onCreated={(team) => {
@@ -1517,6 +1489,7 @@ function App() {
       {/* Los servidores que trae el .mcp.json de un proyecto de confianza: se pregunta una vez por cada uno (C4). */}
       <ProjectOffersPrompt
         root={view === 'project' ? projectRoot : activeRecord?.project_root ?? null}
+        engine={view === 'project' ? pageEngine : activeRecord?.engine}
         enabled={session.status?.capabilities.mcp_catalog_v1 === true}
       />
 
@@ -1535,7 +1508,7 @@ function App() {
         onOpenEngine={goEngine}
         onOpenWorkspace={goWorkspace}
         onOpenProcesses={() => dispatchAction('processes')}
-        processesAvailable={session.activeSession !== ''}
+        processesAvailable={dockTargetSessionId !== null}
         onEngineRestart={() => void session.restartEngine()}
         theme={theme}
         onThemeChange={setTheme}

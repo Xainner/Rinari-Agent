@@ -54,7 +54,8 @@ const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? 
  */
 export function CreateProjectDialog({ onCreated }: { onCreated: (project: ProjectSummary, session: SessionSummary | null) => void }) {
   const { t } = useI18n()
-  const { pickFolders, dialog: folderDialog } = useFolderPicker()
+  const engine = useCreateProjectStore((state) => state.options.engine)
+  const { pickFolders, dialog: folderDialog } = useFolderPicker(engine)
   const open = useCreateProjectStore((state) => state.open)
   const initialPaths = useCreateProjectStore((state) => state.paths)
   const close = useCreateProjectStore((state) => state.close)
@@ -94,11 +95,11 @@ export function CreateProjectDialog({ onCreated }: { onCreated: (project: Projec
     }
     const run = ++sequence.current
     setChecking(true)
-    engineApi.projectFoldersValidate(rows.map((row) => row.path))
+    engineApi.projectFoldersValidate(rows.map((row) => row.path), undefined, engine)
       .then((result) => { if (run === sequence.current) setChecks(result.folders) })
       .catch(() => { if (run === sequence.current) setChecks([]) })
       .finally(() => { if (run === sequence.current) setChecking(false) })
-  }, [open, rows])
+  }, [open, rows, engine])
 
   useEffect(() => {
     if (!nameTouched && rows[0]) setName(baseName(rows[0].path))
@@ -140,8 +141,10 @@ export function CreateProjectDialog({ onCreated }: { onCreated: (project: Projec
         // A conversation is not created until the first message (#60): the
         // caller opens a draft of the project. `open: true` stays for the CLI.
         open: options.openSession ?? false,
+        engine,
       })
-      if (target && target !== activeId) await activate(target)
+      // Where the project was created, which may not be the environment in use.
+      if (target) await (engine ? activate(target, engine) : target !== activeId && activate(target))
       // Like every other creation surface: the new project shows in the sidebar, open and unfiltered.
       useProjectExpansionStore.getState().reveal(result.project.id)
       toast.success(t('createProject.created', { name: result.project.name }))

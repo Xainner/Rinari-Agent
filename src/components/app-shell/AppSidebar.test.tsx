@@ -495,6 +495,43 @@ describe('conversaciones fijadas', () => {
   })
 })
 
+describe('AppSidebar delete dialog', () => {
+  async function openDelete(overrides: Partial<AppSidebarProps>) {
+    const props = renderSidebar(overrides)
+    await userEvent.click(screen.getAllByRole('button', { name: 'Opciones de sesión' })[0])
+    await userEvent.click(screen.getByRole('menuitem', { name: /^Eliminar$/ }))
+    return props
+  }
+
+  it('says what happens to the files, and sends exactly that', async () => {
+    const props = await openDelete({ supports: () => true })
+    const dialog = screen.getByRole('alertdialog')
+    expect(dialog.textContent).toContain('los archivos de su carpeta se conservan')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Eliminar' }))
+    expect(props.onDeleteSession).toHaveBeenCalledWith('chat', false, false)
+  })
+
+  it('with the switch on, its folder goes too', async () => {
+    const props = await openDelete({ supports: () => true })
+    const dialog = screen.getByRole('alertdialog')
+    await userEvent.click(within(dialog).getByRole('switch'))
+    expect(dialog.textContent).toContain('la carpeta que Rinari creó para este chat, con sus archivos')
+    expect(dialog.textContent).toContain('Eliminar también checkpoints, artefactos y archivos')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Eliminar' }))
+    expect(props.onDeleteSession).toHaveBeenCalledWith('chat', true, true)
+  })
+
+  it('with a Rinari that does not know of files, speaks as before', async () => {
+    const props = await openDelete({ supports: () => false })
+    const dialog = screen.getByRole('alertdialog')
+    expect(dialog.textContent).not.toContain('archivos')
+    // The queue goes either way: it is not offered as a choice.
+    expect(dialog.textContent).toContain('Eliminar también checkpoints y artefactos')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Eliminar' }))
+    expect(props.onDeleteSession).toHaveBeenCalledWith('chat', false)
+  })
+})
+
 describe('AppSidebar destinations', () => {
   it('shows Tareas programadas only when the Engine offers them', async () => {
     renderSidebar()
@@ -617,4 +654,28 @@ describe('child sessions under their mother (#40)', () => {
     expect(screen.queryByRole('img', { name: 'Terminada' })).toBeNull()
     expect(screen.getByText('Docs').closest('li')?.querySelector('[data-testid="session-child-icon"]')).toBeTruthy()
   })
+})
+
+it('each project row acts on its own project and offers what its environment can', async () => {
+  const user = userEvent.setup()
+  const far = { ...project('far', 'Server copy'), root: '/repo/project', engine: 'srv' }
+  const props = renderSidebar({
+    projects: [project('project', 'Rinari CLI'), far],
+    sessions: [
+      { ...session('here', 'Fix governor', 'project'), project_id: null, project_root: '/repo/project' },
+      { ...session('there', 'Server work', 'far'), project_id: null, project_root: '/repo/project', engine: 'srv' },
+    ],
+    onPinSession: vi.fn(),
+    supports: (capability, engine) => !(engine === 'srv' && capability === 'session_pins_v1'),
+    activeId: 'here',
+  })
+  // Without a project id, a conversation goes to the folder of its own environment.
+  await user.click(screen.getByRole('button', { name: /^Server copy/ }))
+  const section = screen.getByRole('button', { name: /^Server copy/ }).closest('li') as HTMLElement
+  expect(within(section).getByText('Server work')).toBeTruthy()
+  expect(within(section).queryByText('Fix governor')).toBeNull()
+
+  await user.click(screen.getAllByRole('button', { name: 'Opciones del proyecto' })[1])
+  await user.click(await screen.findByRole('menuitem', { name: /Editar/ }))
+  expect(props.onOpenProject).toHaveBeenCalledWith('/repo/project', 'far')
 })

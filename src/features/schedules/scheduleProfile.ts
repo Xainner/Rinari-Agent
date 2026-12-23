@@ -8,6 +8,8 @@ export interface ScheduleOwnerHint {
   taskId?: string
   /** La tarea, si quien avisa ya la tiene (evita preguntarla). */
   task?: { agent_id?: string | null; project_id?: string | null } | null
+  /** El entorno donde vive: los demás no conocen ni la tarea ni su agente. */
+  engine?: string
 }
 
 /**
@@ -19,19 +21,19 @@ export interface ScheduleOwnerHint {
  */
 export async function scheduleProfileOf(hint: ScheduleOwnerHint): Promise<string | null> {
   if (hint.sessionId) {
-    const entry = await lookupSession(hint.sessionId)
+    const entry = await lookupSession(hint.sessionId, hint.engine)
     if (entry?.exists && entry.profileId) return entry.profileId
   }
   let task = hint.task ?? null
   if (!task && hint.taskId) {
-    task = await engineApi.scheduleGet(hint.taskId).then((result) => result.task).catch(() => null)
+    task = await engineApi.scheduleGet(hint.taskId, hint.engine).then((result) => result.task).catch(() => null)
   }
   if (task?.agent_id) {
-    const profile = await engineApi.agencyAgent(task.agent_id).then((result) => result.agent.rinari_profile_id).catch(() => null)
+    const profile = await engineApi.agencyAgent(task.agent_id, hint.engine).then((result) => result.agent.rinari_profile_id).catch(() => null)
     if (profile) return profile
   }
   if (task?.project_id) {
-    const projects = await engineApi.projectRecents(500).then((result) => result.projects).catch(() => [])
+    const projects = await engineApi.projectRecents(500, hint.engine).then((result) => result.projects).catch(() => [])
     const project = projects.find((item) => item.id === task?.project_id)
     if (project?.rinari_profile_id) return project.rinari_profile_id
   }

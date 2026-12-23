@@ -115,7 +115,7 @@ interface ComposerProps {
    * Proyecto de una conversación nueva, elegible antes del primer envío (#42).
    * Solo en un borrador; sin él no hay chip.
    */
-  draftProject?: { projectId: string | null; onChange: (projectId: string | null) => void }
+  draftProject?: DraftDestination
   /** Quién responde, si no es Rinari (un agente de la Agency): los textos lo nombran. */
   assistantName?: string
   /**
@@ -123,6 +123,17 @@ interface ComposerProps {
    * contexto, también mientras el chat trabaja. Sin esta prop no se ofrece.
    */
   onRinari?: (text: string, files: AttachmentRef[]) => Promise<boolean>
+}
+
+/** Dónde nacerá una conversación que aún no existe. */
+export interface DraftDestination {
+  projectId: string | null
+  onChange: (projectId: string | null) => void
+  /** Un panel de Boards tiene su propio entorno; sin él, el que dice Normal. */
+  engine?: string
+  onEngineChange?: (engine: string) => void
+  /** Ya existe (su primer mensaje no salió): su destino ya no cambia. */
+  locked?: boolean
 }
 
 const MODES = ['plan', 'build', 'review'] as const
@@ -281,6 +292,9 @@ function Composer({
   // Un solo visor grande para las imágenes del composer (#77).
   const viewer = useImageViewer()
   const fileWorkspace = useFileWorkspace()
+  // Dónde vive la conversación o, si aún no existe, dónde nacerá; sin él, el
+  // entorno en uso. Un panel de Boards puede ser de otro que el de Normal.
+  const engine = (sessionId ? engineOfSession(sessionId) : draftProject?.engine) ?? undefined
   const [previewUrl, setPreviewUrl] = useState<string | undefined>()
   const [previewText, setPreviewText] = useState<string | undefined>()
   const [previewLoading, setPreviewLoading] = useState(false)
@@ -309,7 +323,7 @@ function Composer({
   const [fileMatches, setFileMatches] = useState<Array<{ path: string; relative_path: string; name: string }>>([])
   const mention = text.match(/(?:^|\s)@([^\s]*)$/)?.[1] ?? null
   // Comandos `/`: el catálogo llega del Engine al escribir la primera barra.
-  const [engineCommands, loadCommands] = useSlashCommands(sessionId)
+  const [engineCommands, loadCommands] = useSlashCommands(sessionId, engine)
   const wantsCommands = text.startsWith('/')
   useEffect(() => {
     if (wantsCommands) loadCommands()
@@ -379,11 +393,11 @@ function Composer({
 
   useEffect(() => {
     let cancelled = false
-    if (sessionId || visionModelId) void engineApi.sessionImageSupport(sessionId ?? null, visionModelId).then(support => {
+    if (sessionId || visionModelId) void engineApi.sessionImageSupport(sessionId ?? null, visionModelId, engine).then(support => {
       if (!cancelled && support.model_id === visionModelId) setVisionRoute({ key: visionRouteKey, available: support.available, reason: support.reason, destination: `${support.destination_provider} / ${support.destination_model ?? support.destination_model_id}` })
     }).catch(error => { if (!cancelled) setVisionRoute({ key: visionRouteKey, available: false, reason: commandMessage(error), destination: '' }) })
     return () => { cancelled = true }
-  }, [sessionId, activeAlias, attachments.length, visionRouteKey, visionModelId, visionRevision])
+  }, [sessionId, activeAlias, attachments.length, visionRouteKey, visionModelId, visionRevision, engine])
 
   useEffect(() => {
     // Only the Normal instance moves the legacy mirror; a board pane must not
@@ -899,14 +913,16 @@ function Composer({
       {draftProject && !sessionId && (
         <div className="composer-context-row">
           <EnvironmentChip
-            disabled={isSubmitting}
+            engine={draftProject.engine}
+            disabled={isSubmitting || draftProject.locked}
             onChange={(engine) => {
               // Un proyecto es de un entorno: el elegido se suelta si es de otro.
               const chosen = draftProject.projectId ? engineOfSession(draftProject.projectId) : null
               if (chosen && chosen !== engine) draftProject.onChange(null)
+              draftProject.onEngineChange?.(engine)
             }}
           />
-          <ProjectChip projectId={draftProject.projectId} onChange={draftProject.onChange} primary={primary} disabled={isSubmitting} />
+          <ProjectChip projectId={draftProject.projectId} onChange={draftProject.onChange} engine={draftProject.engine} primary={primary} disabled={isSubmitting || draftProject.locked} />
         </div>
       )}
       <div
@@ -1092,7 +1108,7 @@ function Composer({
         />
         <div className="composer-toolbar">
           <div className="composer-tools">
-          <DictationButton textareaRef={textareaRef} disabled={isSubmitting} onText={insertDictation} />
+          <DictationButton textareaRef={textareaRef} engine={engine} disabled={isSubmitting} onText={insertDictation} />
           <CallButton sessionId={sessionId} />
           <Popover open={attachmentOpen} onOpenChange={setAttachmentOpen}>
             <PopoverTrigger asChild>

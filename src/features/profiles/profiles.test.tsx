@@ -2,6 +2,7 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { toast } from 'sonner'
 import { I18nProvider } from '../../i18n'
 import { engineApi, type ProfileBundle, type ProjectSummary, type SessionSummary } from '../../services/engine'
 import { AppSidebar, type AppSidebarProps } from '../../components/app-shell/AppSidebar'
@@ -11,6 +12,7 @@ import { useProfileMoves } from './useProfileMoves'
 import { profilePending, profileWorking } from './profilePending'
 import { switchToProfileOf, useProfileWorkspace } from './useProfileWorkspace'
 import { platform } from '../../platform'
+import { useUIStore } from '../../stores/ui'
 import { useSessionPendingStore, useSessionWorkingStore } from '../notifications/attentionIndicators'
 
 const now = '2026-10-10T00:00:00Z'
@@ -64,6 +66,7 @@ describe('profile filtering', () => {
   it('shows only the active profile, and everything when there is none', () => {
     expect(inProfile({ rinari_profile_id: 'trabajo' }, 'default')).toBe(false)
     expect(inProfile({}, 'default')).toBe(true)
+    expect(inProfile({}, 'trabajo')).toBe(true)
     expect(inProfile({ rinari_profile_id: 'trabajo' }, null)).toBe(true)
   })
 
@@ -91,6 +94,18 @@ describe('profile filtering', () => {
     await userEvent.click(item)
     expect(activate).toHaveBeenCalledWith('trabajo')
     await waitFor(() => expect(useProfileStore.getState().activeId).toBe('trabajo'))
+  })
+
+  it('using a profile in another environment\'s settings asks that one, even with the same id active here', async () => {
+    const { setContextEngine } = await import('../../platform/environments')
+    const activate = vi.spyOn(engineApi, 'bundleActivate').mockResolvedValue({ active_id: 'default', previous_id: 'trabajo', profile: profiles[0] })
+    await act(async () => { await useProfileStore.getState().load() })
+    await useProfileStore.getState().activate('default')
+    expect(activate).not.toHaveBeenCalled()
+    setContextEngine('srv')
+    await useProfileStore.getState().activate('default')
+    expect(activate).toHaveBeenCalledWith('default')
+    setContextEngine('local')
   })
 
   it('engine events bump the revision so lists refetch', () => {
@@ -189,6 +204,99 @@ describe('pending in other profiles (#34)', () => {
     // Lo mismo sin pasar por un aviso: el perfil cambió y la conversación quedó en otro.
     act(() => useProfileStore.setState({ activeId: 'default' }))
     view.rerender(<Probe record={{ id: 'other', rinari_profile_id: 'trabajo' }} />)
+    expect(openDraft).toHaveBeenCalledTimes(1)
+  })
+
+  it('the profile of a server\'s conversation is activated and read on that server', async () => {
+    const activate = vi.spyOn(engineApi, 'bundleActivate').mockResolvedValue({ active_id: 'studio', previous_id: 'default', profile: profiles[1] })
+    const list = vi.mocked(engineApi.bundleList)
+    list.mockClear()
+    useProfileStore.setState({ activeId: 'default', engine: 'local' })
+    await act(async () => { await switchToProfileOf('studio', true, 'srv') })
+    expect(activate).toHaveBeenCalledWith('studio', 'srv')
+    // Read back from there, not from the environment still in use.
+    expect(list).toHaveBeenCalledWith('srv')
+  })
+
+  it('a change of profile in Boards leaves the board on screen and takes Normal off the other profile\'s conversation', async () => {
+    vi.spyOn(engineApi, 'bundleActivate').mockResolvedValue({ active_id: 'trabajo', previous_id: 'default', profile: profiles[1] })
+    useProfileStore.setState({ activeId: 'default' })
+    useUIStore.getState().goBoard()
+    const openDraft = vi.fn()
+    const showDraft = vi.fn()
+    function Probe() {
+      useProfileWorkspace({ ready: false, activeRecord: { id: 'chat', rinari_profile_id: 'default' }, refreshSessions: vi.fn(), refreshProjects: vi.fn(), openDraft, showDraft })
+      return null
+    }
+    render(<Probe />)
+    // The way a pane of another profile is reached from the board.
+    await act(async () => { await switchToProfileOf('trabajo', false) })
+    expect(openDraft).toHaveBeenCalledTimes(1)
+    expect(showDraft).not.toHaveBeenCalled()
+    useUIStore.getState().goChat()
+  })
+
+  it('a conversation that arrived does not hold back the next change of profile', async () => {
+    vi.spyOn(engineApi, 'bundleActivate').mockResolvedValue({ active_id: 'trabajo', previous_id: 'default', profile: profiles[1] })
+    useProfileStore.setState({ activeId: 'default' })
+    vi.mocked(engineApi.bundleList).mockResolvedValue({ profiles, active_id: 'trabajo' })
+    const openDraft = vi.fn()
+    function Probe({ record }: { record: { id: string; rinari_profile_id: string } | null }) {
+      useProfileWorkspace({ ready: false, activeRecord: record, refreshSessions: vi.fn(), refreshProjects: vi.fn(), openDraft })
+      return null
+    }
+    // Nothing was open: the conversation arrives after the switch.
+    const view = render(<Probe record={null} />)
+    await act(async () => { await switchToProfileOf('trabajo') })
+    view.rerender(<Probe record={{ id: 'run', rinari_profile_id: 'trabajo' }} />)
+    act(() => useProfileStore.setState({ activeId: 'default' }))
+    expect(openDraft).toHaveBeenCalledTimes(1)
+  })
+
+  it('a conversation that does not say its profile opens in the one on screen', async () => {
+    const activate = vi.spyOn(engineApi, 'bundleActivate').mockResolvedValue({ active_id: 'default', previous_id: 'trabajo', profile: profiles[0] })
+    act(() => useProfileStore.setState({ activeId: 'trabajo' }))
+    const openDraft = vi.fn()
+    function Probe({ record }: { record: { id: string } }) {
+      useProfileWorkspace({ ready: false, activeRecord: record, refreshSessions: vi.fn(), refreshProjects: vi.fn(), openDraft })
+      return null
+    }
+    render(<Probe record={{ id: 'old' }} />)
+    await act(async () => { await switchToProfileOf(undefined) })
+    expect(activate).not.toHaveBeenCalled()
+    expect(openDraft).not.toHaveBeenCalled()
+  })
+
+  it('«View» after a move activates the profile where what moved lives', async () => {
+    const activate = vi.spyOn(engineApi, 'bundleActivate').mockResolvedValue({ active_id: 'trabajo', previous_id: 'default', profile: profiles[1] })
+    vi.spyOn(engineApi, 'sessionMoveProfile').mockResolvedValue({} as never)
+    const success = vi.spyOn(toast, 'success')
+    useProfileStore.setState({ activeId: 'default', engine: 'local', profiles })
+    let moves!: ReturnType<typeof useProfileMoves>
+    function Probe() {
+      moves = useProfileMoves([])
+      return null
+    }
+    render(<I18nProvider lang="es"><Probe /></I18nProvider>)
+    await act(async () => { moves.moveSession({ id: 'far', project_id: null, engine: 'srv' } as never, 'trabajo') })
+    const action = (success.mock.calls.at(-1)![1] as unknown as { action: { onClick: () => void } }).action
+    await act(async () => { action.onClick() })
+    expect(activate).toHaveBeenCalledWith('trabajo', 'srv')
+  })
+
+  it('the window coming back never replaces the open conversation with a draft; a move does', async () => {
+    useProfileStore.setState({ activeId: 'default', loaded: true })
+    vi.mocked(engineApi.bundleList).mockResolvedValue({ profiles, active_id: 'trabajo' })
+    const openDraft = vi.fn()
+    function Probe({ record }: { record: { id: string; rinari_profile_id: string } }) {
+      useProfileWorkspace({ ready: true, activeRecord: record, refreshSessions: vi.fn(), refreshProjects: vi.fn(), openDraft })
+      return null
+    }
+    const view = render(<Probe record={{ id: 'chat', rinari_profile_id: 'default' }} />)
+    await act(async () => { window.dispatchEvent(new Event('focus')) })
+    expect(useProfileStore.getState().activeId).toBe('trabajo')
+    expect(openDraft).not.toHaveBeenCalled()
+    view.rerender(<Probe record={{ id: 'chat', rinari_profile_id: 'other' }} />)
     expect(openDraft).toHaveBeenCalledTimes(1)
   })
 

@@ -128,7 +128,6 @@ export type DesktopCommand =
   | "mcp_catalog_add"
   | "mcp_catalog_list"
   | "mcp_create"
-  | "mcp_get"
   | "mcp_import_apply"
   | "mcp_import_scan"
   | "mcp_list"
@@ -196,8 +195,6 @@ export type DesktopCommand =
   | "presence_set"
   | "process_orphan_stop"
   | "process_orphans_list"
-  | "process_persistent_list"
-  | "process_persistent_stop"
   | "project_add"
   | "project_changes"
   | "project_create"
@@ -255,12 +252,17 @@ export type DesktopCommand =
   | "resume_settings_set"
   | "schedule_create"
   | "schedule_delete"
+  | "schedule_delivery_confirm"
+  | "schedule_delivery_retry"
   | "schedule_get"
   | "schedule_grant"
   | "schedule_list"
+  | "schedule_preview"
   | "schedule_rehearse"
+  | "schedule_run_get"
   | "schedule_run_now"
   | "schedule_runs"
+  | "schedule_seen"
   | "schedule_update"
   | "session_archive"
   | "session_checklist_clear"
@@ -531,7 +533,6 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   "mcp_catalog_add",
   "mcp_catalog_list",
   "mcp_create",
-  "mcp_get",
   "mcp_import_apply",
   "mcp_import_scan",
   "mcp_list",
@@ -599,8 +600,6 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   "presence_set",
   "process_orphan_stop",
   "process_orphans_list",
-  "process_persistent_list",
-  "process_persistent_stop",
   "project_add",
   "project_changes",
   "project_create",
@@ -658,12 +657,17 @@ export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
   "resume_settings_set",
   "schedule_create",
   "schedule_delete",
+  "schedule_delivery_confirm",
+  "schedule_delivery_retry",
   "schedule_get",
   "schedule_grant",
   "schedule_list",
+  "schedule_preview",
   "schedule_rehearse",
+  "schedule_run_get",
   "schedule_run_now",
   "schedule_runs",
+  "schedule_seen",
   "schedule_update",
   "session_archive",
   "session_checklist_clear",
@@ -949,7 +953,6 @@ export const ENGINE_BACKED_COMMANDS: readonly EngineBackedCommand[] = [
   "mcp_catalog_add",
   "mcp_catalog_list",
   "mcp_create",
-  "mcp_get",
   "mcp_import_apply",
   "mcp_import_scan",
   "mcp_list",
@@ -1017,8 +1020,6 @@ export const ENGINE_BACKED_COMMANDS: readonly EngineBackedCommand[] = [
   "presence_set",
   "process_orphan_stop",
   "process_orphans_list",
-  "process_persistent_list",
-  "process_persistent_stop",
   "project_add",
   "project_changes",
   "project_create",
@@ -1076,12 +1077,17 @@ export const ENGINE_BACKED_COMMANDS: readonly EngineBackedCommand[] = [
   "resume_settings_set",
   "schedule_create",
   "schedule_delete",
+  "schedule_delivery_confirm",
+  "schedule_delivery_retry",
   "schedule_get",
   "schedule_grant",
   "schedule_list",
+  "schedule_preview",
   "schedule_rehearse",
+  "schedule_run_get",
   "schedule_run_now",
   "schedule_runs",
+  "schedule_seen",
   "schedule_update",
   "session_archive",
   "session_checklist_clear",

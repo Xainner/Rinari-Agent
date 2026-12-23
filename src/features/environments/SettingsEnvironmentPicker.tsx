@@ -2,8 +2,7 @@ import { Laptop, Server } from 'lucide-react'
 
 import { Select, type SelectOption } from '../../components/ui/select'
 import { useI18n } from '../../i18n'
-import { LOCAL_ENGINE } from '../../platform/environments'
-import { environmentLabel, useEnvironments } from '../../stores/environments'
+import { environmentLabel, useEnvironments, useShownEngine } from '../../stores/environments'
 
 /**
  * Las secciones de Ajustes que son del Engine (proveedores, modelos, memoria,
@@ -33,9 +32,8 @@ export const ENVIRONMENT_SECTIONS: ReadonlySet<string> = new Set([
 export function SettingsEnvironmentPicker() {
   const { t } = useI18n()
   const environments = useEnvironments((state) => state.environments)
-  const settingsEngine = useEnvironments((state) => state.settingsEngine)
+  const value = useShownEngine()
   if (environments.length < 2) return null
-  const value = settingsEngine ?? LOCAL_ENGINE
   const thisComputer = t('servers.thisComputer')
   const options: SelectOption[] = environments
     .filter((item) => item.state === 'ready' || item.engine === value)

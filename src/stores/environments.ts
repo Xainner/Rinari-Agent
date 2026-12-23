@@ -8,11 +8,12 @@
  * `platform/environments.ts`; aquí está lo que se pinta.
  */
 
+import { useSyncExternalStore } from 'react'
 import { create } from 'zustand'
 
 import type { EngineStatus } from '../platform/engineStatus'
 import type { EnginesView } from '../../electron/shared/contracts'
-import { LOCAL_ENGINE, forgetEngine } from '../platform/environments'
+import { LOCAL_ENGINE, contextEngine, forgetEngine, onContextEngineChange } from '../platform/environments'
 
 export interface EnvironmentView {
   /** `local` o el id del servidor emparejado: a dónde van sus llamadas. */
@@ -45,7 +46,10 @@ interface EnvironmentsState {
   defaultEngine: string
   /** El elegido en el composer para la conversación que aún no existe. */
   draftEngine: string | null
-  /** El que se edita en Ajustes mientras están abiertos; `null` fuera de Ajustes. */
+  /**
+   * El que se edita en Ajustes mientras están abiertos; `null` fuera de
+   * Ajustes. Lo suelta `ui.ts` al cambiar de vista.
+   */
   settingsEngine: string | null
   /** Une lo que dice main: los servidores emparejados y el estado de cada Engine. */
   applyView(view: EnginesView): void
@@ -144,6 +148,29 @@ export const useEnvironments = create<EnvironmentsState>((set, get) => ({
     set({ settingsEngine: engine })
   },
 }))
+
+/**
+ * The environment of what a screen shows: the one being edited in Settings or,
+ * anywhere else, the one its calls go to. Settings knows it while it draws;
+ * the calls follow once it has drawn.
+ */
+export function useShownEngine(): string {
+  const editing = useEnvironments((state) => state.settingsEngine)
+  const context = useSyncExternalStore(onContextEngineChange, contextEngine)
+  return editing ?? context
+}
+
+/**
+ * An environment that is ready and was not: what its Rinari only kept in memory
+ * for this app may be gone, and what changed meanwhile had nobody to tell it to.
+ */
+export function onEnvironmentReady(listener: (engine: string) => void): () => void {
+  return useEnvironments.subscribe((state, before) => {
+    if (state.environments === before.environments) return
+    const wasReady = new Set(before.environments.filter((item) => item.state === 'ready').map((item) => item.engine))
+    for (const item of state.environments) if (item.state === 'ready' && !wasReady.has(item.engine)) listener(item.engine)
+  })
+}
 
 /** El entorno `engine`, si existe. */
 export function environmentOf(engine: string | null | undefined): EnvironmentView | undefined {

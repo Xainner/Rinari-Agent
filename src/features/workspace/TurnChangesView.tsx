@@ -2,6 +2,7 @@ import { ExternalLink, FileDiff, LoaderCircle, RotateCcw } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useI18n } from '../../i18n'
 import { engineApi, type TurnChangedFile } from '../../services/engine'
+import { engineOfSession } from '../../platform/environments'
 import { dockNamespaceKey, useSessionDockStore } from '../../stores/sessionDock'
 import { useOptionalRuntimeStore } from '../engine/EngineContext'
 import type { RuntimeStore } from '../engine/runtimeStore'
@@ -45,6 +46,7 @@ function WithTimelines({ store, sessionId, path }: { store: RuntimeStore; sessio
 
 function Body({ sessionId, path, turns }: { sessionId: string; path: string | null; turns: TurnWithChanges[] }) {
   const { t, lang } = useI18n()
+  const engine = engineOfSession(sessionId) ?? undefined
   const focus = useSessionDockStore((state) => state.changesFocus[dockNamespaceKey(state.homeId, sessionId)])
   const files = useFileWorkspace()
   const [scope, setScope] = useState<'turn' | 'repo'>('turn')
@@ -58,9 +60,9 @@ function Body({ sessionId, path, turns }: { sessionId: string; path: string | nu
   useEffect(() => {
     if (!path) { setGit(false); return }
     let alive = true
-    engineApi.projectChanges(path).then((result) => { if (alive) setGit(result.available) }).catch(() => { if (alive) setGit(false) })
+    engineApi.projectChanges(path, engine).then((result) => { if (alive) setGit(result.available) }).catch(() => { if (alive) setGit(false) })
     return () => { alive = false }
-  }, [path])
+  }, [path, engine])
 
   // «Revisar» desde una tarjeta: este turno y, si se pidió, ese archivo.
   useEffect(() => {
@@ -76,7 +78,7 @@ function Body({ sessionId, path, turns }: { sessionId: string; path: string | nu
     if (!current) return
     let alive = true
     setLoading(true)
-    engineApi.reviewTurnChanges(current.turnId)
+    engineApi.reviewTurnChanges(current.turnId, undefined, engine)
       .then((result) => { if (alive) setReviewed({ turnId: current.turnId, files: result.files }) })
       .catch(() => { if (alive) setReviewed({ turnId: current.turnId, files: current.files }) })
       .finally(() => { if (alive) setLoading(false) })
@@ -84,7 +86,7 @@ function Body({ sessionId, path, turns }: { sessionId: string; path: string | nu
   }, [current?.turnId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // «Deshacer» también aquí, para cualquier turno (0.4.6: la tarjeta del chat ya no está).
-  const undo = useTurnUndo(current?.turnId ?? null)
+  const undo = useTurnUndo(current?.turnId ?? null, sessionId)
   const undoable = scope === 'turn' && current?.item !== undefined
   const turnFiles = reviewed && current && reviewed.turnId === current.turnId ? reviewed.files : current?.files ?? []
   const file = turnFiles.find((item) => item.path === selected) ?? turnFiles[0] ?? null
@@ -124,7 +126,7 @@ function Body({ sessionId, path, turns }: { sessionId: string; path: string | nu
       </div>
       {undo.dialog}
       {scope === 'repo' && path ? (
-        <div className="changes-view-repo"><ChangesPanel key={path} path={path} onFiles={() => {}} /></div>
+        <div className="changes-view-repo"><ChangesPanel key={path} path={path} engine={engine} onFiles={() => {}} /></div>
       ) : !current ? (
         <p className="changes-view-empty"><FileDiff size={16} aria-hidden="true" /> {t('changes.view.none')}</p>
       ) : (

@@ -1,4 +1,4 @@
-import { createContext, useContext } from 'react'
+import { createContext, useContext, useMemo } from 'react'
 import type { AgencyAgent, AgencyStatus, AgencyTeam } from './types'
 
 /**
@@ -13,6 +13,8 @@ export interface AgencyData {
   status?: AgencyStatus | null
   /** «Detener a todos» paró la Agency de este perfil (D-32). */
   halted?: boolean
+  /** Where they live: what is asked about them goes there, whatever is in use. */
+  engine?: string
   reload: () => void | Promise<void>
 }
 
@@ -22,6 +24,17 @@ export const AgencyDataContext = createContext<AgencyData>(EMPTY)
 
 export function useAgencyData(): AgencyData {
   return useContext(AgencyDataContext)
+}
+
+/**
+ * The environment of the agents and teams on screen, as the last argument of a
+ * call: `[]` while nobody knows it, so nothing new is sent. `given`: for what
+ * stands outside the provider.
+ */
+export function useAgencyWhere(given?: string): [engine: string] | [] {
+  const data = useAgencyData()
+  const engine = given ?? data.engine
+  return useMemo(() => (engine ? [engine] : []), [engine])
 }
 
 /**

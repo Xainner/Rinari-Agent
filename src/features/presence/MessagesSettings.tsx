@@ -236,8 +236,10 @@ function InboxForm({ saving, onSave, onCancel }: { saving: boolean; onSave: (dra
   const [tool, setTool] = useState<string | null>(null)
   const [args, setArgs] = useState('')
   const [every, setEvery] = useState<Every>(15)
-  const servers = useConnectedServers(kind === 'connector')
-  const tools = useServerTools(kind === 'connector' ? server : null)
+  // Where Presence lives is who checks the inbox: only the connectors saved there can be used.
+  const home = usePresenceStore((state) => state.engine)
+  const servers = useConnectedServers(kind === 'connector', home)
+  const tools = useServerTools(kind === 'connector' ? server : null, home)
 
   const submit = async () => {
     if (kind === 'browser') {
@@ -408,31 +410,31 @@ function RuleForm({ inboxes, saving, onSave, onCancel }: {
   )
 }
 
-/** Los conectores encendidos y conectados; `null` mientras se preguntan. */
-function useConnectedServers(enabled: boolean): McpServer[] | null {
+/** Los conectores encendidos y conectados de ese entorno; `null` mientras se preguntan. */
+function useConnectedServers(enabled: boolean, engine: string): McpServer[] | null {
   const [servers, setServers] = useState<McpServer[] | null>(null)
   useEffect(() => {
     if (!enabled) return
     let alive = true
-    engineApi.mcpList()
+    engineApi.mcpList(engine)
       .then((result) => { if (alive) setServers(result.servers.filter((server) => server.enabled && server.connected)) })
       .catch(() => { if (alive) setServers([]) })
     return () => { alive = false }
-  }, [enabled])
+  }, [enabled, engine])
   return servers
 }
 
 /** Las herramientas de un conector; `null` mientras se preguntan. */
-function useServerTools(server: string | null) {
+function useServerTools(server: string | null, engine: string) {
   const [tools, setTools] = useState<Array<{ tool: string; title: string | null; description: string }> | null>(null)
   useEffect(() => {
     setTools(null)
     if (!server) return
     let alive = true
-    engineApi.mcpToolsList(server)
+    engineApi.mcpToolsList(server, undefined, engine)
       .then((result) => { if (alive) setTools(result.server.tools) })
       .catch(() => { if (alive) setTools([]) })
     return () => { alive = false }
-  }, [server])
+  }, [server, engine])
   return tools
 }

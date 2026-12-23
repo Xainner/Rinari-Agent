@@ -12,6 +12,7 @@ vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) })
 const listeners = new Set<(event: { type: string; event: string; payload: Record<string, unknown> }) => void>()
 const flowGet = vi.fn()
 const sessionList = vi.fn()
+const modelList = vi.fn()
 vi.mock('../../services/engine', async (importOriginal) => {
   const original = await importOriginal<typeof import('../../services/engine')>()
   return {
@@ -23,6 +24,8 @@ vi.mock('../../services/engine', async (importOriginal) => {
       // se fija explícitamente para que «ajena» signifique ajena de verdad y
       // no «la consulta falló».
       sessions: (...args: unknown[]) => sessionList(...args),
+      modelList: (...args: unknown[]) => modelList(...args),
+      providerList: vi.fn(async () => ({ providers: [], active_alias: null })),
     },
     onEngineEvent: vi.fn(async (callback: (event: { type: string; event: string; payload: Record<string, unknown> }) => void) => {
       listeners.add(callback)
@@ -33,6 +36,10 @@ vi.mock('../../services/engine', async (importOriginal) => {
 
 import { useBoardStore, defaultBoard } from '../../stores/board'
 import { useUIStore } from '../../stores/ui'
+import { useEnvironments } from '../../stores/environments'
+import { rememberSessionEngine, resetEnvironmentsForTests } from '../../platform/environments'
+import type { ModelSummary } from '../../services/engine'
+import { resetEnvironmentCatalogsForTests } from '../engine/environmentCatalog'
 import { BoardHarness, engineFixture, projectFixture, sessionFixture } from '../board/testUtils'
 import { REVEAL_TURN_EVENT } from '../board/boardCommands'
 import FlowView from './FlowView'
@@ -82,6 +89,25 @@ it('FLOW-01: renders the stages the engine projected, in order, with cycles and 
   // Un solo separador de ciclo, antes del segundo PLAN.
   expect(screen.getAllByRole('separator', { name: 'Ciclo 2' })).toHaveLength(1)
   expect(screen.getByRole('heading', { level: 1, name: 'Backend' })).toBeTruthy()
+})
+
+it('the flow of a conversation of a server names its models with the ones there', async () => {
+  const before = useEnvironments.getState().environments
+  const [here] = before
+  rememberSessionEngine('ses_a', 'srv_1')
+  useEnvironments.setState({ environments: [here, { ...here, engine: 'srv_1', name: 'Taller', kind: 'remote', state: 'ready' }] })
+  modelList.mockResolvedValue({ models: [{ id: 'mdl_1', alias: 'qwen', provider: 'ollama', provider_model_id: 'qwen3' }] })
+  flowGet.mockResolvedValue(flowFixture([stageFixture({ id: 'stg_1', index: 1, executors: [{ model: 'mdl_1', calls: 1 }] })]))
+  // This computer's has another one with that id.
+  const models = [{ id: 'mdl_1', alias: 'opus', provider: 'anthropic', provider_model_id: 'opus-5' }] as ModelSummary[]
+  mount(engineFixture({ sessions, projects, models, activeSession: 'ses_a', status }))
+  const [stage] = await screen.findAllByTestId('flow-stage')
+  expect(await within(stage!).findByText('qwen')).toBeTruthy()
+  expect(within(stage!).queryByText('opus')).toBeNull()
+  cleanup()
+  resetEnvironmentsForTests()
+  resetEnvironmentCatalogsForTests()
+  useEnvironments.setState({ environments: before })
 })
 
 it('FLOW-02: progress shows the engine number or "sin datos", never a guess; files cap with +n', async () => {
@@ -268,6 +294,27 @@ it('F11-13: the capability has three states and "checking" is not "supported"', 
   expect(await screen.findByTestId('flow-checking')).toBeTruthy()
   expect(screen.queryByTestId('flow-unsupported')).toBeNull()
   expect(flowGet).not.toHaveBeenCalled()
+})
+
+it('a conversation of a server has its flow by what that one can do, with this computer still starting', async () => {
+  const before = useEnvironments.getState().environments
+  const [here] = before
+  rememberSessionEngine('ses_a', 'srv_1')
+  const server = (capabilities: Record<string, boolean>) => useEnvironments.setState({ environments: [here, { ...here, engine: 'srv_1', name: 'Taller', kind: 'remote', state: 'ready', capabilities }] })
+  server({ project_flow_v1: true })
+  const starting = engineFixture({ sessions, projects, activeSession: 'ses_a', status: { ...status, state: 'starting', capabilities: {} } })
+  const view = mount(starting)
+  expect(await screen.findAllByTestId('flow-stage')).toHaveLength(4)
+  view.unmount()
+  // An earlier version there says so, though this computer's has them.
+  server({ browser_view_v1: true })
+  flowGet.mockClear()
+  mount()
+  expect(await screen.findByTestId('flow-unsupported')).toBeTruthy()
+  expect(flowGet).not.toHaveBeenCalled()
+  cleanup()
+  resetEnvironmentsForTests()
+  useEnvironments.setState({ environments: before })
 })
 
 it('F11-08: a closed session offers restore instead of leaving an orphan reveal', async () => {

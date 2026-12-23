@@ -1,9 +1,11 @@
+import { isUnlisted, offersModel } from '../../lib/modelOffer'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { engineApi, commandMessage, type ModelSummary, type ProviderSummary } from '../../services/engine'
 import type { VisionSettings as Config } from '../../types/protocol.generated'
 import { useI18n } from '../../i18n'
 import { cn } from '../../lib/utils'
+import { providerDisplayName } from '../../lib/modelDisplay'
 import { Section } from './parts'
 import { Select } from '../ui/select'
 import { useImageReadPrefs } from '../../stores/imageReadPrefs'
@@ -104,11 +106,11 @@ export default function VisionSettings({ models, providers, imageCreation = fals
                   { value: '', label: t('vision.noModel') },
                   // Por proveedor, como los grupos del selector nativo.
                   ...providers.flatMap((provider) => usable
-                    .filter((model) => model.provider_id === provider.id && visual(model))
+                    .filter((model) => model.provider_id === provider.id && (model.id === config.model_id || (visual(model) && offersModel(model, 'vision'))))
                     .map((model) => ({
                       value: model.id,
-                      label: `${model.alias}${model.capabilities?.vision === true ? '' : ` · ${t('vision.unknown')}`}`,
-                      group: provider.alias,
+                      label: `${model.alias}${isUnlisted(model) ? ` · ${t('models.unlisted.short')}` : model.capabilities?.vision === true ? '' : ` · ${t('vision.unknown')}`}`,
+                      group: providerDisplayName(provider),
                     }))),
                 ]}
               />

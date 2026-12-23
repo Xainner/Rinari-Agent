@@ -5,7 +5,6 @@ import { toast } from 'sonner'
 import {
   commandMessage,
   engineApi,
-  isCommandError,
   type SessionDeleteResult,
   type SessionSummary,
   type TrustState,
@@ -27,7 +26,9 @@ import { usePresenceStore } from '../../stores/presence'
 import { useTitleMotionStore } from '../../stores/titleMotion'
 import { useEnvironments } from '../../stores/environments'
 import { useProfileStore } from '../profiles/profileStore'
-import { LOCAL_ENGINE, engineOfSession } from '../../platform/environments'
+import { LOCAL_ENGINE, engineOfSession, homeOfSession } from '../../platform/environments'
+import { knownCapabilities } from './capabilities'
+import { findSession } from './findSession'
 
 /** The title each conversation was last renamed to by the Engine (`session.renamed`). */
 const renamedTitles = new Map<string, string>()
@@ -77,6 +78,8 @@ export interface CreateSessionOptions {
   /** Modo y permisos elegidos en el borrador antes del primer envío. */
   mode?: string
   permissionProfile?: string
+  /** Dónde se crea; sin él, en el entorno en uso. */
+  engine?: string
 }
 
 export type HistoryPhase = 'unloaded' | 'loading' | 'loaded' | 'error'
@@ -104,8 +107,9 @@ export function branchChangeText(change: BranchChange, lang: Language): string {
 export function useSessionList(options: {
   dispatch: Dispatch<TimelineAction>
   engineReady: boolean
+  /** Whether this computer's Rinari keeps the activity of each turn; a server says it for its own. */
   timelineEnabled: boolean
-  /** Generación del Engine: al cambiar se invalidan cachés de carga. */
+  /** Generación del Engine de este equipo: al cambiar se invalida lo cargado de él, no lo de un servidor. */
   engineGeneration?: number
 }) {
   const { dispatch, engineReady, timelineEnabled, engineGeneration = 0 } = options
@@ -116,6 +120,8 @@ export function useSessionList(options: {
   /** Orden del último listado (visibles), tal como lo devolvió el Engine. */
   const [recentSessionIds, setRecentSessionIds] = useState<string[]>([])
   const [activeSession, setActiveSession] = useState<string>('')
+  const activeSessionRef = useRef(activeSession)
+  activeSessionRef.current = activeSession
   const [sessionsLoaded, setSessionsLoaded] = useState(false)
   const [sessionsError, setSessionsError] = useState<string | null>(null)
   /** Cerradas: ocultas del listado; abrir una la restaura. */
@@ -143,18 +149,41 @@ export function useSessionList(options: {
   /** Generación de selección Normal: una respuesta tardía no revierte una selección posterior. */
   const selectionGeneration = useRef(0)
   const generationRef = useRef(engineGeneration)
+  /** What was being asked about `id` was asked to a Rinari of this computer that is no longer there. */
+  const askedToAnother = useCallback(
+    (id: string, generation: number) => generationRef.current !== generation && homeOfSession(id) === LOCAL_ENGINE,
+    [],
+  )
+  /**
+   * `last_active_at` de cada conversación cuando se leyó su historial: si la
+   * lista trae otro al volver a abrirla, pasó algo mientras no se miraba
+   * (otra ventana, un canal, un corte) y se relee (plan «Entornos», sección 9).
+   */
+  const historyMark = useRef(new Map<string, string>())
+
+  /** Lo leído de las conversaciones de un entorno ya no cuenta. Devuelve cuáles eran. */
+  const dropHistoryOf = useCallback((engine: string): string[] => {
+    const dropped = [...historyLoaded.current].filter((id) => homeOfSession(id) === engine)
+    for (const id of dropped) {
+      historyLoaded.current.delete(id)
+      historyInFlight.current.delete(id)
+      historyRequests.current.delete(id)
+      historyMark.current.delete(id)
+    }
+    // Una preparación que venía de antes del corte no responde por lo de ahora.
+    for (const id of [...prepareInFlight.current.keys()]) if (homeOfSession(id) === engine) prepareInFlight.current.delete(id)
+    return dropped
+  }, [])
 
   useEffect(() => {
     if (generationRef.current === engineGeneration) return
     generationRef.current = engineGeneration
-    ++selectionGeneration.current
-    historyLoaded.current.clear()
-    historyInFlight.current.clear()
-    historyRequests.current.clear()
-    prepareInFlight.current.clear()
-    setHistoryPhases({})
-    setHistoryInfo({})
-  }, [engineGeneration])
+    dropHistoryOf(LOCAL_ENGINE)
+    const elsewhere = <T>(known: Record<string, T>) =>
+      Object.fromEntries(Object.entries(known).filter(([id]) => homeOfSession(id) !== LOCAL_ENGINE))
+    setHistoryPhases(elsewhere)
+    setHistoryInfo(elsewhere)
+  }, [engineGeneration, dropHistoryOf])
 
   const clearHistoryPhase = useCallback((id: string) => {
     setHistoryPhases((prev) => {
@@ -224,7 +253,9 @@ export function useSessionList(options: {
       let changed = false
       const next = { ...current }
       for (const raw of rows) {
-        const row = withKnownTitle(raw)
+        // A row that answers a call does not say where it lives: it stays where it was.
+        const engine = raw.engine ?? engineOfSession(raw.id) ?? next[raw.id]?.engine
+        const row = withKnownTitle(engine && engine !== raw.engine ? { ...raw, engine } : raw)
         if (next[row.id] !== row) {
           next[row.id] = row
           changed = true
@@ -353,11 +384,15 @@ export function useSessionList(options: {
   }, [onlineKey, engineReady, refreshSessions])
 
   /**
-   * `last_active_at` de cada conversación cuando se leyó su historial: si la
-   * lista trae otro al volver a abrirla, pasó algo mientras no se miraba
-   * (otra ventana, un canal, un corte) y se relee (plan «Entornos», sección 9).
+   * Whether the Rinari of `id` keeps the activity of its turns. A server that
+   * has not said is asked: one without it answers with an error, that counts as
+   * having none.
    */
-  const historyMark = useRef(new Map<string, string>())
+  const keepsTimeline = useCallback((id: string) => {
+    const engine = homeOfSession(id)
+    if (engine === LOCAL_ENGINE) return timelineEnabled
+    return knownCapabilities(engine, { activity_timeline_v1: true }).activity_timeline_v1 === true
+  }, [timelineEnabled])
 
   /**
    * Lee una página del historial. `quiet` relee una conversación que ya se ve
@@ -371,7 +406,7 @@ export function useSessionList(options: {
       const generation = generationRef.current
       const request = Symbol(id)
       historyRequests.current.set(id, request)
-      const isCurrent = () => generationRef.current === generation && historyRequests.current.get(id) === request
+      const isCurrent = () => !askedToAnother(id, generation) && historyRequests.current.get(id) === request
       const quiet = options.quiet === true
       if (!quiet) setHistoryPhases((prev) => ({ ...prev, [id]: 'loading' }))
       const job = (async () => {
@@ -380,7 +415,7 @@ export function useSessionList(options: {
           // con «Cargar anteriores».
           const [history, timeline] = await Promise.all([
             engineApi.sessionHistory(id, HISTORY_PAGE),
-            timelineEnabled ? engineApi.sessionTimeline(id).catch(() => null) : Promise.resolve(null),
+            keepsTimeline(id) ? engineApi.sessionTimeline(id).catch(() => null) : Promise.resolve(null),
           ])
           if (!isCurrent()) return
           setHistoryInfo((prev) => ({
@@ -412,7 +447,7 @@ export function useSessionList(options: {
       })
       return job
     },
-    [dispatch, timelineEnabled],
+    [askedToAnother, dispatch, keepsTimeline],
   )
 
   /** «Cargar anteriores» (#70): la página previa del historial y de los turnos. */
@@ -423,7 +458,7 @@ export function useSessionList(options: {
     try {
       const [history, timeline] = await Promise.all([
         info.beforeSeq ? engineApi.sessionHistory(id, HISTORY_PAGE, info.beforeSeq) : Promise.resolve(null),
-        timelineEnabled && info.beforeTurnIndex !== null && info.beforeTurnIndex !== undefined
+        keepsTimeline(id) && info.beforeTurnIndex !== null && info.beforeTurnIndex !== undefined
           ? engineApi.sessionTimeline(id, info.beforeTurnIndex).catch(() => null)
           : Promise.resolve(null),
       ])
@@ -440,7 +475,7 @@ export function useSessionList(options: {
     } finally {
       earlierInFlight.current.delete(id)
     }
-  }, [dispatch, timelineEnabled])
+  }, [dispatch, keepsTimeline])
 
   const retrySessionHistory = useCallback((id: string): Promise<void> => {
     historyLoaded.current.delete(id)
@@ -448,10 +483,18 @@ export function useSessionList(options: {
     return loadSessionHistory(id)
   }, [loadSessionHistory])
 
+  // A conversation is read from its own Rinari: a server's does not wait for
+  // this computer's, nor is it asked while that server is away.
+  const activeHome = activeSession === '' ? LOCAL_ENGINE : homeOfSession(activeSession)
+  const activeReady = useEnvironments((state) => {
+    const server = activeHome === LOCAL_ENGINE ? undefined : state.environments.find((item) => item.engine === activeHome)
+    return server ? server.state === 'ready' : engineReady
+  })
+
   // Al abrir una conversación ya leída: si cambió mientras no se miraba, se
   // relee sin esqueleto. Lo vivo sigue ganando a lo que llega tarde.
   useEffect(() => {
-    if (!engineReady || activeSession === '') return
+    if (!activeReady || activeSession === '') return
     if (!historyLoaded.current.has(activeSession) || historyInFlight.current.has(activeSession)) return
     const seen = historyMark.current.get(activeSession)
     const now = sessionsByIdRef.current[activeSession]?.last_active_at ?? ''
@@ -469,20 +512,20 @@ export function useSessionList(options: {
    */
   const [historyEpoch, setHistoryEpoch] = useState(0)
   const forgetHistoryOf = useCallback((engine: string) => {
-    for (const id of [...historyLoaded.current]) {
-      if ((engineOfSession(id) ?? LOCAL_ENGINE) !== engine) continue
-      historyLoaded.current.delete(id)
-      historyInFlight.current.delete(id)
-      historyRequests.current.delete(id)
-      historyMark.current.delete(id)
-    }
+    const forgotten = dropHistoryOf(engine)
+    // Las demás no están vacías: están por leer (los paneles de Boards las piden otra vez).
+    setHistoryPhases((current) => {
+      const next = { ...current }
+      for (const id of forgotten) next[id] = 'unloaded'
+      return next
+    })
     setHistoryEpoch((value) => value + 1)
-  }, [])
+  }, [dropHistoryOf])
 
   useEffect(() => {
-    if (!engineReady || activeSession === '') return
+    if (!activeReady || activeSession === '') return
     void loadSessionHistory(activeSession, { quiet: historyEpoch > 0 && historyPhasesRef.current[activeSession] === 'loaded' })
-  }, [engineReady, activeSession, engineGeneration, historyEpoch, loadSessionHistory])
+  }, [activeReady, activeSession, engineGeneration, historyEpoch, loadSessionHistory])
 
   // Folders whose trust is being asked right now: the dialog explains it, and
   // the warning only makes sense if the answer is "later".
@@ -501,7 +544,7 @@ export function useSessionList(options: {
         const root = opened.session.project_root
         if (root && trustAsked.current.has(root)) continue
         const project = opened.session.project_id ?? opened.session.project_root ?? id
-        warnUntrustedOnce(project, root, opened.trust_state, `project-trust-${project}`)
+        warnUntrustedOnce(project, root, opened.trust_state, `project-trust-${project}`, engineOfSession(id))
         continue
       }
       if (warning.startsWith('[git-branch]') && opened.branch_change) {
@@ -543,30 +586,27 @@ export function useSessionList(options: {
       const generation = generationRef.current
       const stale = (): PrepareSessionResult => ({ ok: false, reason: 'unavailable', message: translate(useUIStore.getState().lang, 'engine.restarted') })
       const job = (async (): Promise<PrepareSessionResult> => {
-        let row: SessionSummary
-        try {
-          row = (await engineApi.sessionGet(id)).session
-        } catch (err) {
-          if (isCommandError(err) && (err.code === 'NOT_FOUND' || err.code === 'SESSION_NOT_FOUND')) {
-            // Se borró por fuera de esta lista (el CLI, otra ventana, el
-            // bridge): dejarla como activa conservaba sus paneles de Boards
-            // como «Session not found». Sin ella, Boards la reconcilia.
-            forgetRow(id)
-            return { ok: false, reason: 'missing', message: commandMessage(err) }
-          }
-          return { ok: false, reason: 'unavailable', message: commandMessage(err) }
+        const found = await findSession(id, (key, vars) => translate(useUIStore.getState().lang, key, vars))
+        if (askedToAnother(id, generation)) return stale()
+        if (found.status === 'not_found') {
+          // Se borró por fuera de esta lista (el CLI, otra ventana, el
+          // bridge): dejarla como activa conservaba sus paneles de Boards
+          // como «Session not found». Sin ella, Boards la reconcilia.
+          forgetRow(id)
+          return { ok: false, reason: 'missing', message: found.message }
         }
-        if (generationRef.current !== generation) return stale()
+        if (found.status === 'unknown') return { ok: false, reason: 'unavailable', message: found.message }
+        const row = found.session
         rememberRows([row])
         if (row.state === 'closed') return { ok: false, reason: 'closed', message: row.title ?? row.id }
         if (row.state === 'archived') return { ok: false, reason: 'archived', message: row.title ?? row.id }
         try {
           const opened = await engineApi.openSession(id)
-          if (generationRef.current !== generation) return stale()
+          if (askedToAnother(id, generation)) return stale()
           rememberOpened(opened)
           reportWarnings(id, opened)
           await loadSessionHistory(id)
-          if (generationRef.current !== generation) return stale()
+          if (askedToAnother(id, generation)) return stale()
           return { ok: true, session: opened.session }
         } catch (err) {
           return { ok: false, reason: 'unavailable', message: commandMessage(err) }
@@ -578,7 +618,7 @@ export function useSessionList(options: {
       })
       return job
     },
-    [forgetRow, loadSessionHistory, rememberOpened, rememberRows, reportWarnings],
+    [askedToAnother, forgetRow, loadSessionHistory, rememberOpened, rememberRows, reportWarnings],
   )
 
   /** Selecciona la sesión Normal: reconcile (open) + historial persistente una vez. */
@@ -592,12 +632,12 @@ export function useSessionList(options: {
       try {
         const opened = await engineApi.openSession(id)
         if (opening.current === id) opening.current = ''
-        if (generationRef.current !== engine) return
+        if (askedToAnother(id, engine)) return
         rememberOpened(opened)
         reportWarnings(id, opened)
       } catch (err) {
         if (opening.current === id) opening.current = ''
-        if (generationRef.current !== engine) return
+        if (askedToAnother(id, engine)) return
         // A stale failure must not undo a newer selection.
         if (selectionGeneration.current === generation) {
           setActiveSession(previous)
@@ -608,7 +648,7 @@ export function useSessionList(options: {
       }
       await loadSessionHistory(id)
     },
-    [activate, activeSession, clearHistoryPhase, loadSessionHistory, rememberOpened, reportWarnings],
+    [activate, activeSession, askedToAnother, clearHistoryPhase, loadSessionHistory, rememberOpened, reportWarnings],
   )
 
   const createSession = useCallback(async (projectId?: string, options: CreateSessionOptions = {}): Promise<string | null> => {
@@ -620,6 +660,7 @@ export function useSessionList(options: {
         title: options.title ?? translate(useUIStore.getState().lang, 'sidebar.newChat'),
         mode: options.mode ?? 'build',
         permission_profile: options.permissionProfile,
+        engine: options.engine,
         rinari_profile_id: useProfileStore.getState().activeId,
       })
       rememberRows([result.session])
@@ -709,13 +750,13 @@ export function useSessionList(options: {
 
   /** Eliminación permanente con cascada explícita del engine. */
   const deleteSession = useCallback(
-    async (id: string, cascade: boolean): Promise<SessionDeleteResult | null> => {
+    async (id: string, cascade: boolean, deleteFiles?: boolean): Promise<SessionDeleteResult | null> => {
       // La vista suelta la conversación antes de borrarla: si no, el anillo y
       // el composer la volvían a pedir y el Engine respondía NOT_FOUND (#91).
       const wasActive = activeSession === id
       if (wasActive) setActiveSession('')
       try {
-        const result = await engineApi.deleteSession(id, cascade)
+        const result = await engineApi.deleteSession(id, cascade, deleteFiles)
         useActivityDisclosure.getState().forgetSession(id)
         // Sus recibos «sin leer» ya no se podrían limpiar (#84).
         useBoardAttentionStore.getState().forgetSession(id)

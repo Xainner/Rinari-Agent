@@ -47,6 +47,7 @@ const api = {
   modelList: vi.fn(async () => ({ models: [] })),
   providerList: vi.fn(async () => ({ providers: [], active_alias: null })),
   mcpCatalogList: vi.fn(async () => ({ entries: [] })),
+  mcpAuthStatus: vi.fn(async () => ({ signed_in: false, reauth_required: false })),
   mcpList: vi.fn(async () => ({ servers: [{ name: 'correo', scope: 'global', owner: null, enabled: true }] })),
 }
 vi.mock('../../../services/engine', () => ({
@@ -57,10 +58,11 @@ vi.mock('../../../services/engine', () => ({
   }),
   commandMessage: String,
 }))
+const openSignIn = vi.hoisted(() => vi.fn())
 vi.mock('../../connectors/CatalogDialog', () => ({ CatalogDialog: () => null }))
 vi.mock('../../connectors/SignInDialog', () => ({
   SignInDialog: () => null,
-  useSignIn: (select: (state: { open: () => void }) => unknown) => select({ open: () => {} }),
+  useSignIn: (select: (state: { open: typeof openSignIn }) => unknown) => select({ open: openSignIn }),
 }))
 vi.mock('../../remote/useFolderPicker', () => ({ useFolderPicker: () => ({ pickFolders: async () => ['C:/Otra'], dialog: null }) }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }))
@@ -166,4 +168,14 @@ it('«Para empezar» settles a piece and says what is left', async () => {
   await waitFor(() => expect(api.agencyTeamSetupResolve).toHaveBeenCalledWith('team_1', 'piece-1', 'manual', undefined))
   await waitFor(() => expect(screen.getByTestId('agency-team-setup-item').dataset.status).toBe('done'))
   expect(onChanged).toHaveBeenCalled()
+})
+
+it('a piece that waits for one of the owner\'s connectors is shown as that one, with its sign-in', async () => {
+  api.mcpList.mockResolvedValueOnce({ servers: [{ name: 'correo', scope: 'global', owner: null, enabled: true, transport: 'http', auth: { kind: 'oauth' } }] } as never)
+  wrap(<TeamSetup teamId="team_1" onChanged={() => {}} items={[{ id: 'piece-2', agent_id: 'a2', agent: 'Archivo', kind: 'catalog', catalog_id: 'gmail', connector: 'correo', resolution: 'assigned:correo', status: 'pending' }]} />)
+  expect(await screen.findByText('correo: falta iniciar sesión.')).toBeTruthy()
+  // Not «Conectar», which would add a second one.
+  expect(screen.queryByTestId('agency-team-setup-connect')).toBeNull()
+  fireEvent.click(screen.getByTestId('agency-team-setup-signin'))
+  expect(openSignIn).toHaveBeenCalledWith('correo', 'correo')
 })

@@ -558,11 +558,19 @@ function StorageCard(card: CardProps) {
   const sectionName = (id: string) => t(`adv.storage.section.${id}` as I18nKey)
   const biggest = [...sections].filter((row) => row.cleanable && (row.reclaimable ?? 0) > 0).sort((a, b) => (b.reclaimable ?? 0) - (a.reclaimable ?? 0))[0]
   const suggest = usage && biggest && usage.total >= SUGGEST_TOTAL && (biggest.reclaimable ?? 0) >= SUGGEST_RECLAIMABLE ? biggest : null
+  // What is about to be deleted may hold files of the owner: three by name, the rest counted.
+  const namedFolders = (id: string): string => {
+    const folders = sections.find((row) => row.id === id)?.folders ?? []
+    if (folders.length === 0) return ''
+    const named = folders.slice(0, 3).map((folder) => `${folder.path} (${formatBytes(folder.bytes)})`).join(', ')
+    const more = folders.length - 3
+    return more > 0 ? t('adv.storage.foldersMore', { folders: named, n: more }) : t('adv.storage.folders', { folders: named })
+  }
   const clean = async (id: string, reclaimable: number) => {
     const size = formatBytes(reclaimable)
     const sure = await confirm.ask({
       title: t('adv.storage.cleanTitle', { section: sectionName(id).toLowerCase() }),
-      body: t(`adv.storage.cleanBody.${id}` as I18nKey, { size }),
+      body: [t(`adv.storage.cleanBody.${id}` as I18nKey, { size }), namedFolders(id)].filter(Boolean).join(' '),
       confirmLabel: t('adv.storage.clean'),
       cancelLabel: t('common.cancel'),
     })

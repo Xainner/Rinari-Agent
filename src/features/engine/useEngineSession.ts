@@ -10,7 +10,7 @@ import { useEngineConnection } from './useEngineConnection'
 import { useProjects } from '../projects/useProjects'
 import { useProjectPromotionReveal } from '../projects/useProjectPromotionReveal'
 import { useProjectRootWatch } from '../projects/useProjectRootWatch'
-import { workRoot } from '../projects/workRoot'
+import { folderKey, workRoot } from '../projects/workRoot'
 import { useSessionList } from './useSessionList'
 import { useTurnRuntime } from './useTurnRuntime'
 import { selectSessionModel, selectSessionTimelines } from './sessionSelectors'
@@ -18,6 +18,7 @@ import { sessionPlans } from '../plan/planModel'
 import { useSessionUiStore } from '../../stores/sessionUi'
 import { isAgencySession } from '../../stores/agency'
 import { unreadTurnIds, useBoardAttentionStore } from '../../stores/boardAttention'
+import { useComposerStore } from '../../stores/composer'
 import { draftKeyFor, sessionForDraft, useConversationDraftStore, type ConversationDraft } from '../../stores/conversationDraft'
 import { useProjectExpansionStore } from '../../stores/projectExpansion'
 import { useUnknownProjectRefresh } from '../projects/useUnknownProjectRefresh'
@@ -148,7 +149,8 @@ export function useEngineSession() {
   const activeWorkRoot = activeRecord?.kind === 'PROJECT' ? workRoot(activeRecord) : null
 
   /** Git vivo de la carpeta de la sesión Normal activa; los paneles del board vigilan la suya. */
-  useProjectRootWatch(activeWorkRoot, projects.loadStatus, { enabled: connection.ready })
+  const activeEngine = engineOfSession(sessions.activeSession)
+  useProjectRootWatch(activeWorkRoot, projects.loadStatus, { enabled: connection.ready, engine: activeEngine ?? undefined })
 
   const afterEngineReady = useCallback(async () => {
     runtime.resetForNewEngine()
@@ -312,6 +314,8 @@ export function useEngineSession() {
       // La conversación existe y tiene su primer mensaje. Normal pasa a ella
       // solo si el dueño sigue en ese borrador.
       const stillThere = activeSessionRef.current === '' && store.normal?.key === draft.key
+      // Typed while the message was on its way: it goes on where the conversation is.
+      useComposerStore.getState().carryDraft(draft.key, created)
       store.consumeNormal(draft.key)
       if (stillThere) sessions.setActiveSession(created)
     } else {
@@ -342,10 +346,10 @@ export function useEngineSession() {
     return prepareAttachmentsFor(sessions.activeSession, attachments)
   }
 
-  const cancelAttachmentPreparationFor = useCallback(async (_sessionId: string, attachments: AttachmentRef[]): Promise<void> => {
+  const cancelAttachmentPreparationFor = useCallback(async (sessionId: string, attachments: AttachmentRef[]): Promise<void> => {
     const jobs = new Set(attachments.map((attachment) => attachmentJobsRef.current.get(attachment.id)).filter((id): id is string => Boolean(id)))
     attachments.forEach((attachment) => attachmentJobsRef.current.delete(attachment.id))
-    await Promise.allSettled([...jobs].map((jobId) => engineApi.attachmentPrepareCancel(jobId)))
+    await Promise.allSettled([...jobs].map((jobId) => engineApi.attachmentPrepareCancel(jobId, engineOfSession(sessionId) ?? undefined)))
   }, [])
 
   async function cancelAttachmentPreparation(attachments: AttachmentRef[]): Promise<void> {
@@ -377,7 +381,9 @@ export function useEngineSession() {
             provider: model.provider,
             provider_model_id: model.provider_model_id,
             alias: model.provider_model_id,
-          })
+            // Without them it counts as written by hand.
+            ...(model.capabilities ? { capabilities: model.capabilities } : {}),
+          }, engineOfSession(sessionId) ?? undefined)
           selected = added.model
         }
         if (options.setGlobalDefault) await engineApi.modelUse(selected.alias, selected.provider ?? undefined)
@@ -442,6 +448,7 @@ export function useEngineSession() {
         activate: false,
         mode: current.mode,
         permissionProfile: current.permissionProfile,
+        engine: current.engine,
       })
       if (!created) return null
       const ui = useSessionUiStore.getState()
@@ -510,9 +517,6 @@ export function useEngineSession() {
 
   // -- lectura por sesión -------------------------------------------------------
 
-  const activeModelFor = useCallback((sessionId: string): ModelSummary | null =>
-    selectSessionModel(catalog.models, sessions.sessionsById[sessionId]), [catalog.models, sessions.sessionsById])
-
   const isBusy = useCallback((sessionId: string): boolean =>
     sessionId !== '' && runtime.store.getState().busySessions.has(sessionId), [runtime])
 
@@ -521,10 +525,9 @@ export function useEngineSession() {
   const historyPhase = sessions.activeSession !== ''
     ? (sessions.historyPhases[sessions.activeSession] ?? 'unloaded')
     : 'loaded'
-  const activeGitStatus = activeWorkRoot ? (projects.statusByRoot[activeWorkRoot] ?? null) : null
-  const activeGitError = activeWorkRoot
-    ? (projects.statusErrorByRoot[activeWorkRoot] ?? null)
-    : null
+  const activeFolder = activeWorkRoot ? folderKey(activeWorkRoot, activeEngine) : null
+  const activeGitStatus = activeFolder ? (projects.statusByRoot[activeFolder] ?? null) : null
+  const activeGitError = activeFolder ? (projects.statusErrorByRoot[activeFolder] ?? null) : null
 
   // Normal keeps its historical semantics: a session with no explicit model
   // shows the global default as the effective choice.
@@ -582,12 +585,12 @@ export function useEngineSession() {
     resolveApproval: runtime.resolveApproval,
     providers: catalog.providers,
     models: catalog.models,
+    catalogEngine: catalog.catalogEngine,
     catalogLoaded: catalog.catalogLoaded,
     sessionsLoaded: sessions.sessionsLoaded,
     sessionsError: sessions.sessionsError,
     catalogError: catalog.catalogError,
     activeModel,
-    activeModelFor,
     isBusy,
     refreshCatalog: catalog.refreshCatalog,
     discoverCatalog: catalog.discoverCatalog,

@@ -5,12 +5,14 @@ import { toast } from 'sonner'
 import { commandMessage, engineApi, isCommandError, onEngineEvent, type EngineEventMsg, type TurnContext } from '../../services/engine'
 import { LOCAL_ENGINE, contextEngine, engineOfSession } from '../../platform/environments'
 import { useNotificationCenter } from '../../stores/notificationCenter'
+import { turnIsActive } from '../activity/activityPresentation'
 import { TRIGGERS_SESSION_REFRESH, engineEventAction, type TimelineAction } from '../activity/turnTimelineReducer'
 import { useComposerStore } from '../../stores/composer'
 import { translate } from '../../i18n'
 import { useUIStore } from '../../stores/ui'
 import { holdWhileAway } from '../../stores/presenceOutbox'
 import { createRuntimeStore, type RuntimeStore } from './runtimeStore'
+import { newestTurn, selectSessionTimelines } from './sessionSelectors'
 import { useActivityDisclosure } from '../../stores/activityDisclosure'
 import { applyChecklistEvent } from '../checklist/checklistStore'
 import { applyGoalEvent } from '../goal/goalStore'
@@ -19,6 +21,7 @@ import { applyResumeEvent } from '../resume/resumeStore'
 import { applyExternalBrowserEvent } from '../browser/externalBrowserStore'
 import { applyTrustChangedEvent } from '../projects/trustWarning'
 import { markRenamedFromEvent } from '../../stores/titleMotion'
+import { onDirectoryEvent } from '../notifications/sessionDirectory'
 import { onProfileEvent } from '../profiles/profileStore'
 import { applyFollowupEvent } from '../followups/followupStore'
 import { applyChildEvent } from '../children/childrenStore'
@@ -100,13 +103,14 @@ export function useTurnRuntime(options: { onSessionsChanged: () => void }) {
       }
       if (event.event === 'steer.returned') returnUnread(event.payload)
       onProfileEvent(event.event)
+      onDirectoryEvent(event.event, event.payload)
       if (event.event === 'checklist.updated') applyChecklistEvent(event.payload)
       if (event.event === 'goal.updated') applyGoalEvent(event.payload)
       if (event.event === 'turn.started') syncReasoningFromTurn(event.payload)
       // El aviso de «Rinari retomó…» lo da el notificador, con las reglas de los demás (#24).
       if (event.event === 'session.resume.updated') applyResumeEvent(event.payload)
       if (event.event === 'browser.external.changed') applyExternalBrowserEvent(event.payload)
-      if (event.event === 'project.trust.changed') applyTrustChangedEvent(event.payload)
+      if (event.event === 'project.trust.changed') applyTrustChangedEvent(event.payload, event.engine)
       applyFollowupEvent(event.event, event.payload)
       applyChildEvent(event.event, event.payload)
       if (event.event === 'session.renamed') markRenamedFromEvent(event.payload)
@@ -150,6 +154,7 @@ export function useTurnRuntime(options: { onSessionsChanged: () => void }) {
       const asked = Date.now()
       // El entorno al que se le pregunta, antes de esperar: el de contexto puede cambiar mientras tanto.
       const target = engine ?? contextEngine()
+      const known = store.getState().approvals.filter((item) => item.session_id && (engineOfSession(item.session_id) ?? LOCAL_ENGINE) === target)
       const result = await engineApi.approvalList(engine)
       const approvals = Array.isArray(result.approvals) ? result.approvals : []
       flush()
@@ -158,6 +163,15 @@ export function useTurnRuntime(options: { onSessionsChanged: () => void }) {
       // reinició mientras tanto) deja de contar.
       const pending = approvals.map((item) => item.approval_id).filter((id): id is string => typeof id === 'string')
       useNotificationCenter.getState().settleWaiting(target, pending, asked)
+      // Nor does one of a conversation: it was answered in another window, or
+      // whoever asked ended. Its history says which, and goes first.
+      const gone = Array.isArray(result.approvals) ? known.filter((item) => !pending.includes(item.approval_id)) : []
+      for (const sessionId of new Set(gone.map((item) => item.session_id as string))) {
+        const { turns } = await engineApi.sessionTimeline(sessionId)
+        flush()
+        store.getState().dispatch({ type: 'timeline/loaded', sessionId, turns })
+        store.getState().dispatch({ type: 'approvals/gone', approvalIds: gone.filter((item) => item.session_id === sessionId).map((item) => item.approval_id) })
+      }
     } catch {
       // An Engine without approval.list still shows them when the turn is opened.
     }
@@ -180,17 +194,22 @@ export function useTurnRuntime(options: { onSessionsChanged: () => void }) {
 
   const cancelTurn = useCallback(async (sessionId: string): Promise<void> => {
     if (!sessionId) return
-    dispatch({ type: 'turn/cancelling', sessionId })
+    // The one going on now. If it ends before the request gets there, the next
+    // one of the queue is not the one that was stopped.
+    flush()
+    const turnId = newestTurn(selectSessionTimelines(store.getState(), sessionId), (turn) => turnIsActive(turn.status))?.turnId
+    if (turnId) dispatch({ type: 'turn/cancelling', turnId })
     const engine = engineOfSession(sessionId) ?? undefined
     window.setTimeout(() => void restoreSnapshot(engine), 2000)
     window.setTimeout(() => {
-      if (store.getState().busySessions.has(sessionId)) {
+      const state = store.getState()
+      if (turnId ? turnIsActive(state.timelines[turnId]?.status) : state.busySessions.has(sessionId)) {
         toast.warning(translate(useUIStore.getState().lang, 'engine.cancelUnconfirmed'))
         void restoreSnapshot(engine)
       }
     }, 5000)
     try {
-      await engineApi.cancelTurn(sessionId)
+      await engineApi.cancelTurn(sessionId, turnId)
     } catch (error) {
       if (isCommandError(error) && error.code === 'NO_ACTIVE_TURN') {
         try {
@@ -204,9 +223,10 @@ export function useTurnRuntime(options: { onSessionsChanged: () => void }) {
         }
       }
       toast.error(commandMessage(error))
+      if (turnId) dispatch({ type: 'turn/uncancelled', turnId })
       void restoreSnapshot(engine)
     }
-  }, [restoreSnapshot, store, dispatch])
+  }, [restoreSnapshot, store, dispatch, flush])
 
   /**
    * Mensaje para el turno en curso. El Engine lo lee tras el paso actual;
@@ -253,14 +273,18 @@ export function useTurnRuntime(options: { onSessionsChanged: () => void }) {
 
   const resolveApproval = useCallback(async (approvalId: string, decision: string): Promise<void> => {
     dispatch({ type: 'approval/resolving', approvalId })
+    const sessionId = store.getState().approvals.find((item) => item.approval_id === approvalId)?.session_id
     try {
       const result = await engineApi.resolveApproval(approvalId, decision)
-      const sessionId = store.getState().approvals.find((item) => item.approval_id === approvalId)?.session_id
-      if (result.status !== 'resolved') void restoreSnapshot((sessionId && engineOfSession(sessionId)) || undefined)
+      if (result.status === 'resolved') return
+      await restoreSnapshot((sessionId && engineOfSession(sessionId)) || undefined)
     } catch (error) {
       toast.error(commandMessage(error))
-      dispatch({ type: 'approval/pending', approvalId })
+      // Nobody waits for it there any more: what became of it is read first,
+      // so it does not go back to asking for an answer nobody will take.
+      if (isCommandError(error) && error.code === 'APPROVAL_NOT_FOUND') await restoreSnapshot((sessionId && engineOfSession(sessionId)) || undefined)
     }
+    dispatch({ type: 'approval/pending', approvalId })
   }, [restoreSnapshot, store, dispatch])
 
   // Legacy projection for consumers that still read the whole state (tests,

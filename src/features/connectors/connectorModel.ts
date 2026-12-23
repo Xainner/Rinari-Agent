@@ -1,5 +1,5 @@
 import type { I18nKey } from '../../i18n'
-import type { McpAuthStatus, McpCatalogEntry, McpConnection, McpServer, McpStatus } from '../../services/engine'
+import type { McpAuthStatus, McpCatalogEntry, McpConnection, McpServer, McpStatus, McpWhere } from '../../services/engine'
 
 /**
  * Lo que la pantalla «Conectores» deduce de un servidor guardado. Solo lee lo
@@ -14,6 +14,8 @@ export interface ConnectorCapabilities {
   background: boolean
   tools: boolean
   catalog: boolean
+  /** Two connectors may share a name, one for every project and one of a project: a change says which. */
+  scoped: boolean
 }
 
 export function connectorCapabilities(capabilities?: Record<string, boolean> | null): ConnectorCapabilities {
@@ -24,8 +26,27 @@ export function connectorCapabilities(capabilities?: Record<string, boolean> | n
     background: has('mcp_background_connect_v1'),
     tools: has('mcp_tool_permissions_v1'),
     catalog: has('mcp_catalog_v1'),
+    scoped: has('mcp_server_scope_v1'),
   }
 }
+
+/** Which saved server a change is about, as the request says it. Nothing for an older Rinari. */
+export function serverWhere(server: Pick<McpServer, 'scope' | 'project_root'>, scoped: boolean): McpWhere | undefined {
+  if (!scoped) return undefined
+  if (server.scope !== 'project') return { scope: 'global' }
+  return server.project_root ? { scope: 'project', path: server.project_root } : { scope: 'project' }
+}
+
+/**
+ * A project's connector behind one of the same name for every project: what is
+ * asked by name alone (test, reconnect, sign in) reaches that other one.
+ */
+export function isShadowed(server: McpServer, servers: readonly McpServer[]): boolean {
+  return server.scope === 'project' && servers.some((other) => other.name === server.name && other.scope !== 'project')
+}
+
+/** Saved without its project's folder: no chat uses it, and only removing it helps. */
+export const isUnbound = (server: Pick<McpServer, 'connection'>) => server.connection?.code === 'MCP_PROJECT_UNKNOWN' || server.connection?.hint === 'project_unknown'
 
 /** El estado que se dibuja: el de C2, más «falta iniciar sesión», que solo sale de OAuth. */
 export type ConnectorState = 'connecting' | 'connected' | 'reauth' | 'signin' | 'error' | 'idle' | 'disabled'
@@ -83,9 +104,12 @@ export const STATE_LABEL: Record<ConnectorState, I18nKey> = {
 }
 
 /** El botón principal de la tarjeta, según el caso. `null`: no hace falta ninguno. */
-export type ConnectorAction = 'sign_in' | 'reconnect' | 'enable' | 'test' | null
+export type ConnectorAction = 'sign_in' | 'reconnect' | 'enable' | 'test' | 'remove' | null
 
-export function primaryAction(state: ConnectorState, caps: ConnectorCapabilities, server: McpServer): ConnectorAction {
+export function primaryAction(state: ConnectorState, caps: ConnectorCapabilities, server: McpServer, shadowed = false): ConnectorAction {
+  if (isUnbound(server)) return 'remove'
+  // Behind a connector of the same name, only turning it on or off reaches this one.
+  if (shadowed && state !== 'disabled') return null
   switch (state) {
     case 'disabled': return 'enable'
     case 'signin':

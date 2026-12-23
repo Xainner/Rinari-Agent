@@ -192,6 +192,8 @@ const BY_COMMAND = new Set(['shell_external_mutation', 'shell_cwd_outside', 'del
  * cuando es menos que la regla entera (`grant_binding_v1`); `null`: la regla.
  */
 export function approvalCovers(item: ApprovalTimelineItem, t: Translate): string | null {
+  // Without that answer there is nothing to leave allowed.
+  if (item.choices && !item.choices.includes('allow_session')) return null
   const bound = item.grantTarget
   if (!bound) return item.exact && BY_COMMAND.has(item.ruleId ?? '') ? t('approval.covers', { what: t('approval.covers.command') }) : null
   if (item.ruleId === 'desktop_commit') {

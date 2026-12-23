@@ -12,7 +12,9 @@ vi.mock('../workspace/WorkspaceView', () => ({
   default: ({ session }: { session: { id: string } | null }) => <div data-testid={`workspace-${session?.id ?? 'none'}`} />,
 }))
 
+import { engineApi } from '../../services/engine'
 import { engineEventAction } from '../activity/turnTimelineReducer'
+import { resetSessionQueuesForTests } from '../engine/sessionQueue'
 import { useBoardStore, defaultBoard } from '../../stores/board'
 import { useBoardAttentionStore } from '../../stores/boardAttention'
 import { useBoardStatusStore } from '../../stores/boardStatus'
@@ -20,11 +22,18 @@ import { useComposerStore } from '../../stores/composer'
 import { resetSessionDockForTests, useSessionDockStore } from '../../stores/sessionDock'
 import { resetPendingQuestionsForTests } from '../questions/usePendingQuestions'
 import BoardActivityController from './BoardActivityController'
+import { collapseFinishedPanes } from './boardCommands'
 import BoardView from './BoardView'
 import { BoardHarness, engineFixture, sessionFixture } from './testUtils'
 
 const NOW = 1_700_000_000_000
 const event = (name: string, payload: Record<string, unknown>) => engineEventAction({ type: 'event', event: name, payload }, NOW)!
+
+const queueList = vi.spyOn(engineApi, 'queueList')
+const queued = (...messages: string[]) => ({
+  session_id: '', queue: messages, pending: messages.length,
+  entries: messages.map((message) => ({ message_id: null, message, state: 'queued' as const, origin: { kind: 'user' as const } })),
+})
 
 class ResizeObserverStub {
   observe() {}
@@ -38,6 +47,8 @@ beforeEach(() => {
   window.localStorage.clear()
   resetSessionDockForTests()
   resetPendingQuestionsForTests()
+  resetSessionQueuesForTests()
+  queueList.mockResolvedValue(queued())
   useBoardStore.getState().hydrate({ ...defaultBoard(), boardId: 'board_1' })
   useBoardAttentionStore.getState().hydrate({})
   useBoardStatusStore.getState().publish({})
@@ -109,7 +120,7 @@ it('collapses a pane into a 48px strip without its chat, and expands it back fro
   act(() => {
     engine.runtime.getState().dispatch(event('turn.completed', { turn_id: 't1', session_id: 'ses_b', content: 'ok' }))
   })
-  expect(within(screen.getByRole('region', { name: 'Docs' })).getByRole('status', { name: '1 resultados sin leer' })).toBeTruthy()
+  expect(within(screen.getByRole('region', { name: 'Docs' })).getByRole('status', { name: '1 resultado sin leer' })).toBeTruthy()
   await user.click(within(screen.getByRole('region', { name: 'Docs' })).getByRole('button', { name: 'Expandir «Docs»' }))
   const expanded = screen.getByRole('region', { name: 'Docs' })
   expect(expanded.dataset.collapsed).toBeUndefined()
@@ -137,17 +148,24 @@ it('toolbar: counts by session, collapse finished, focus mode and expand all', a
   expect(within(toolbar).getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['Ajustar a la vista', 'Más acciones del board', 'Añadir panel'])
   const menu = async () => user.click(within(toolbar).getByRole('button', { name: 'Más acciones del board' }))
 
-  // Collapse finished: only the idle/done, unfocused panes fold (ses_c is done but unread → still done kind, allowed; ses_b working stays).
+  const collapsed = () => useBoardStore.getState().panes.filter((pane) => pane.collapsed).map((pane) => pane.sessionId)
+
+  // Collapse finished: only the idle/done, unfocused panes with nothing pending
+  // fold (ses_b is working, and nobody has read what ses_c answered).
   await menu()
   await user.click(await screen.findByRole('menuitem', { name: 'Colapsar terminados' }))
-  let collapsed = useBoardStore.getState().panes.filter((pane) => pane.collapsed).map((pane) => pane.sessionId)
-  expect(collapsed).toEqual(['ses_c'])
+  expect(collapsed()).toEqual([])
+  await menu()
+  await user.click(await screen.findByRole('menuitem', { name: 'Marcar todos los resultados como leídos' }))
+  expect(within(toolbar).queryByTestId('count-unread')).toBeNull()
+  await menu()
+  await user.click(await screen.findByRole('menuitem', { name: 'Colapsar terminados' }))
+  expect(collapsed()).toEqual(['ses_c'])
 
   await menu()
   await user.click(await screen.findByRole('menuitemcheckbox', { name: 'Modo foco' }))
   expect(useBoardStore.getState().focusMode).toBe(true)
-  collapsed = useBoardStore.getState().panes.filter((pane) => pane.collapsed).map((pane) => pane.sessionId)
-  expect(collapsed).toEqual(['ses_b', 'ses_c'])
+  expect(collapsed()).toEqual(['ses_b', 'ses_c'])
   // In focus mode a «Modo foco» button stays in view to leave it in one gesture.
   expect(within(toolbar).getByRole('button', { name: 'Modo foco' }).getAttribute('aria-pressed')).toBe('true')
   await menu()
@@ -156,10 +174,22 @@ it('toolbar: counts by session, collapse finished, focus mode and expand all', a
   await user.click(await screen.findByRole('menuitem', { name: 'Expandir todo' }))
   expect(useBoardStore.getState().focusMode).toBe(false)
   expect(useBoardStore.getState().panes.some((pane) => pane.collapsed)).toBe(false)
+})
 
-  await menu()
-  await user.click(await screen.findByRole('menuitem', { name: 'Marcar todos los resultados como leídos' }))
-  expect(within(toolbar).queryByTestId('count-unread')).toBeNull()
+it('folds by itself only what is known to be finished: a message in its queue, or a queue nobody told about, keeps it open', async () => {
+  const waiting = [...sessions, sessionFixture('ses_d', 'Pagos')]
+  queueList.mockImplementation(async (id) => { if (id === 'ses_c') throw new Error('unknown method'); return id === 'ses_b' ? queued('y ahora las pruebas') : queued() })
+  const engine = engineFixture({ sessions: waiting, historyInfo: Object.fromEntries(waiting.map((row) => [row.id, { total: 0, hasMore: false }])) })
+  for (const row of waiting) useBoardStore.getState().addPane(row.id)
+  useBoardStore.getState().focusPane(useBoardStore.getState().panes[0].paneId)
+  render(<BoardHarness engine={engine}><BoardActivityController /><BoardView /></BoardHarness>)
+  const status = (index: number) => useBoardStatusStore.getState().byPane[useBoardStore.getState().panes[index].paneId]
+  await waitFor(() => expect([status(1).queued, status(2).queued, status(3).queued]).toEqual([1, null, 0]))
+  await waitFor(() => expect(status(3)).toMatchObject({ kind: 'idle', availability: 'ready', pendingQuestions: 0 }))
+  let result
+  act(() => { result = collapseFinishedPanes() })
+  expect(result).toEqual({ outcome: 'collapsed', count: 1 })
+  expect(useBoardStore.getState().panes.filter((pane) => pane.collapsed).map((pane) => pane.sessionId)).toEqual(['ses_d'])
 })
 
 it('anima plegar y desplegar solo cuando cambian, no al montar', async () => {

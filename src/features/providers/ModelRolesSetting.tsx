@@ -4,6 +4,7 @@ import { useI18n } from '../../i18n'
 import { commandMessage, engineApi, type ModelRoles } from '../../services/engine'
 import { useOptionalEngineData } from '../engine/EngineContext'
 import { Section } from '../../components/settings/parts'
+import { isUnlisted, offersModel } from '../../lib/modelOffer'
 import { Select } from '../../components/ui/select'
 
 /**
@@ -35,9 +36,13 @@ export default function ModelRolesSetting() {
     }
   }
 
-  const options = [
+  // The one chosen stays, also when it can no longer be chosen.
+  const options = (role: 'fallback' | 'auxiliary') => [
     { value: '', label: t('modelRoles.none') },
-    ...models.map((model) => ({ value: model.id, label: model.provider ? `${model.alias} · ${model.provider}` : model.alias })),
+    ...models.filter((model) => model.id === roles[role] || offersModel(model, role)).map((model) => ({
+      value: model.id,
+      label: [model.alias, model.provider, isUnlisted(model) ? t('models.unlisted.short') : null].filter(Boolean).join(' · '),
+    })),
   ]
   const select = (role: 'fallback' | 'auxiliary') => (
     <Select
@@ -45,7 +50,7 @@ export default function ModelRolesSetting() {
       testId={`model-role-${role}`}
       value={roles[role] ?? ''}
       onChange={(value) => void change({ [role]: value || null })}
-      options={options}
+      options={options(role)}
     />
   )
 

@@ -9,7 +9,7 @@ import { useSessionDockStore } from '../../stores/sessionDock'
 import { useAgencyStore } from '../../stores/agency'
 import { ConnectorLogo } from '../connectors/ConnectorLogo'
 import AgentAvatar from './AgentAvatar'
-import { officeDockKey, useAgencyData } from './AgencyData'
+import { officeDockKey, useAgencyData, useAgencyWhere } from './AgencyData'
 import { useConnectorDirectory } from './useConnectorDirectory'
 import { useTeamOverview } from './TeamWork'
 import { postState } from './postState'
@@ -54,6 +54,7 @@ function useTeamMembers(teamId: string) {
  * cierra y el recado aparece en el chat y en la pizarra.
  */
 export function ErrandPanel({ teamId }: { teamId: string }) {
+  const where = useAgencyWhere()
   const { t } = useI18n()
   const { team, members } = useTeamMembers(teamId)
   const [title, setTitle] = useState(() => useErrandDrafts.getState().take(teamId))
@@ -79,7 +80,7 @@ export function ErrandPanel({ teamId }: { teamId: string }) {
         body: body.trim(),
         done_when: checks.split('\n').map((line) => line.trim()).filter(Boolean),
         to_agent_id: to === NOBODY ? null : to,
-      })
+      }, ...where)
       setTitle('')
       setBody('')
       setChecks('')

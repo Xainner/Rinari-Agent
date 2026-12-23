@@ -66,13 +66,26 @@ describe('«Te espera» answers in place', () => {
     expect(card.textContent).toContain('github.com')
     let finish = () => {}
     resolveApproval.mockImplementationOnce(() => new Promise<void>((done) => { finish = done }))
-    await userEvent.click(screen.getByTestId('presence-approval-allow'))
+    await userEvent.click(screen.getByRole('button', { name: 'Permitir una vez' }))
     expect(resolveApproval).toHaveBeenCalledWith('ap1', 'allow_once')
     // While it is being decided, no second decision.
-    expect((screen.getByTestId('presence-approval-deny') as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'Denegar' }) as HTMLButtonElement).disabled).toBe(true)
     await act(async () => finish())
-    await userEvent.click(screen.getByTestId('presence-approval-deny'))
+    await userEvent.click(screen.getByRole('button', { name: 'Denegar' }))
     expect(resolveApproval).toHaveBeenCalledWith('ap1', 'deny')
+  })
+
+  it('offers the lasting answers the request has, as its card does', async () => {
+    act(() => runtime.getState().dispatch({
+      type: 'approvals/restored',
+      approvals: [{
+        approval_id: 'ap2', session_id: 'chat-1', turn_id: 't1', capability: 'mcp.tool', target: 'mail.send', risk: 'medium', description: 'Enviar correo',
+        grant_scope: 'mcp_tool', choices: ['deny', 'allow_once', 'allow_project'],
+      }],
+    }))
+    panel()
+    await userEvent.click(screen.getByRole('button', { name: /Siempre/ }))
+    expect(resolveApproval).toHaveBeenCalledWith('ap2', 'allow_project')
   })
 
   it('answers a chat\'s question in place, with the question card', () => {

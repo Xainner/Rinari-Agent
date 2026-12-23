@@ -3,11 +3,15 @@ import { motion } from 'framer-motion'
 import { AlertTriangle, Archive, Folder, GitBranch, MessageSquare, RefreshCw, Workflow } from 'lucide-react'
 import { useI18n } from '../../i18n'
 import type { FlowStage } from '../../services/engine'
-import { useBoardStore } from '../../stores/board'
 import { dockNamespaceKey, useSessionDockStore } from '../../stores/sessionDock'
 import { useUIStore, type FlowScope } from '../../stores/ui'
+import { engineOfSession } from '../../platform/environments'
 import { useEngineCommands, useEngineData } from '../engine/EngineContext'
+import { useCapabilities } from '../engine/capabilities'
+import { useEnvironmentCatalog } from '../engine/environmentCatalog'
+import { sessionConnection } from '../engine/findSession'
 import { requestTurnReveal, revealBoardAttention } from '../board/boardCommands'
+import { useProfilePanes } from '../board/profilePanes'
 import { projectDisplayName } from '../projects/workspaceModel'
 import { cn } from '../../lib/utils'
 import { clockLabel, groupByCycle, percent, useFlowReducedMotion } from './flowModel'
@@ -34,7 +38,7 @@ export default function FlowView({ sessionId, embedded = false }: {
   const commands = useEngineCommands()
   const goBoard = useUIStore((s) => s.goBoard)
   const goNormal = useUIStore((s) => s.goNormal)
-  const boardPanes = useBoardStore((s) => s.panes)
+  const boardPanes = useProfilePanes()
   const boardSessionIds = useMemo(() => new Set(boardPanes.map((pane) => pane.sessionId)), [boardPanes])
   const isOnBoard = useCallback((sessionId: string) => boardSessionIds.has(sessionId), [boardSessionIds])
   const [selectedStageId, setSelectedStageId] = useState<string | null>(null)
@@ -44,6 +48,8 @@ export default function FlowView({ sessionId, embedded = false }: {
   // los eventos del Engine (useFlow), sin selector ni recarga manual.
   const wanted = sessionId ?? data.activeSession
   const activeSession = data.sessionsById[wanted] ? wanted : ''
+  // Los modelos se nombran con los de donde vive la conversación.
+  const catalog = useEnvironmentCatalog(engineOfSession(activeSession))
   // En el panel lateral (#43) se elige «Esta conversación · Proyecto»; el
   // proyecto es el de la conversación, y sin proyecto no se ofrece.
   const projectId = data.sessionsById[activeSession]?.project_id ?? null
@@ -58,12 +64,14 @@ export default function FlowView({ sessionId, embedded = false }: {
   // Tres estados, no dos: mientras el Engine no está `ready` no se sabe si
   // ofrece flujos. Darlo por soportado era adivinar, y adivinar bien la mayoría
   // de las veces sigue siendo adivinar; se dice «comprobando».
+  const capabilities = useCapabilities(engineOfSession(activeSession))
+  const connection = sessionConnection(activeSession, data.status?.state === 'ready')
   const support: 'checking' | 'supported' | 'unsupported' =
-    data.status?.state !== 'ready'
+    connection === 'starting'
       ? 'checking'
-      : data.status.capabilities?.project_flow_v1 === true
+      : capabilities.project_flow_v1 === true
         ? 'supported'
-        : 'unsupported'
+        : connection === 'online' ? 'unsupported' : 'checking'
   const flow = useFlow(scope, { enabled: support === 'supported' })
   const stages = flow.data?.stages ?? []
   const selected = stages.find((stage) => stage.id === selectedStageId) ?? null
@@ -307,8 +315,8 @@ export default function FlowView({ sessionId, embedded = false }: {
                         stage={stage}
                         order={order}
                         selected={stage.id === selectedStageId}
-                        models={data.models}
-                        providers={data.providers}
+                        models={catalog.models}
+                        providers={catalog.providers}
                         onOpen={(item) => setSelectedStageId((current) => (current === item.id ? null : item.id))}
                         onGoToTurn={goToStage}
                         onBoard={boardSessionIds.has(stage.anchor.session_id)}
@@ -323,7 +331,7 @@ export default function FlowView({ sessionId, embedded = false }: {
         {selected && (
           <FlowStageDetail
             stage={selected}
-            models={data.models}
+            models={catalog.models}
             onClose={() => setSelectedStageId(null)}
             onGoToTurn={goToStage}
             onOpenSession={openSession}

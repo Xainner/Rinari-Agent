@@ -1,3 +1,4 @@
+import { useAgencyWhere } from './AgencyData'
 import {
   Archive, Building2, CircleHelp, Copy, IdCard, LayoutTemplate, MessageSquare, MoreHorizontal, OctagonX, PauseCircle, Pencil, Play, Plus, Settings, Settings2, Sparkles, UserPlus, UsersRound,
 } from 'lucide-react'
@@ -18,6 +19,8 @@ import { postState, teamState, type PostState } from './postState'
 import type { AgencyAgent, AgencyStatus, AgencyTeam } from './types'
 
 interface AgencySidebarProps {
+  /** Where the agents listed live: it stands outside their provider. */
+  engine?: string
   agents: AgencyAgent[]
   status: AgencyStatus | null
   /** El agente cuyo chat se ve, o null. */
@@ -170,7 +173,9 @@ export default function AgencySidebar({
   onBuildTeam,
   onChanged,
   onArchived,
+  engine,
 }: AgencySidebarProps) {
+  const where = useAgencyWhere(engine)
   const { t } = useI18n()
   const { ask, dialog } = useConfirm()
   // Detener, reanudar y archivar desde el menú: el cambio se ve al releer.
@@ -186,7 +191,7 @@ export default function AgencySidebar({
       confirmLabel: t('agency.team.archive'),
       cancelLabel: t('agency.form.cancel'),
     })
-    if (ok) run(engineApi.agencyArchiveTeam(team.id), t('agency.team.archived', { name: team.name }))
+    if (ok) run(engineApi.agencyArchiveTeam(team.id, ...where), t('agency.team.archived', { name: team.name }))
   }
   const archiveAgent = async (agent: AgencyAgent) => {
     const ok = await ask({
@@ -195,7 +200,7 @@ export default function AgencySidebar({
       confirmLabel: t('agency.agent.archive'),
       cancelLabel: t('agency.form.cancel'),
     })
-    if (ok) run(engineApi.agencyArchiveAgent(agent.id), t('agency.agent.archived', { name: agent.name }))
+    if (ok) run(engineApi.agencyArchiveAgent(agent.id, ...where), t('agency.agent.archived', { name: agent.name }))
   }
   const working = new Set(status?.agent_ids.working ?? [])
   const waiting = new Set(status?.agent_ids.needs_you ?? [])
@@ -226,8 +231,8 @@ export default function AgencySidebar({
     ...(onChanged
       ? [
           team.stopped
-            ? { key: 'resume', icon: <Play size={13} />, label: t('agency.team.resume'), onSelect: () => run(engineApi.agencyResumeTeam(team.id), t('agency.team.resumed', { name: team.name })), separatorBefore: true }
-            : { key: 'stop', icon: <PauseCircle size={13} />, label: t('agency.team.stop'), onSelect: () => run(engineApi.agencyStopTeam(team.id), t('agency.team.stopped', { name: team.name })), separatorBefore: true },
+            ? { key: 'resume', icon: <Play size={13} />, label: t('agency.team.resume'), onSelect: () => run(engineApi.agencyResumeTeam(team.id, ...where), t('agency.team.resumed', { name: team.name })), separatorBefore: true }
+            : { key: 'stop', icon: <PauseCircle size={13} />, label: t('agency.team.stop'), onSelect: () => run(engineApi.agencyStopTeam(team.id, ...where), t('agency.team.stopped', { name: team.name })), separatorBefore: true },
           { key: 'archive', icon: <Archive size={13} />, label: t('agency.team.archive'), onSelect: () => void archiveTeam(team) },
         ]
       : []),

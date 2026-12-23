@@ -55,7 +55,7 @@ const DEAD_MODEL = 'http://127.0.0.1:9/v1'
 // retries (2+4+8+16+30+30 s, give or take a fifth: about a minute and a
 // half, audit 2026-11 A3). A scenario that waits for that failure waits this.
 const FAILED_TURN_MS = 180_000
-const BOARD_SCHEMA = 4
+const BOARD_SCHEMA = 5
 
 const ui = {
   name,

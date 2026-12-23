@@ -5,7 +5,7 @@ import { engineApi, commandMessage, type ProviderSummary } from '../../services/
 import { platform } from '../../platform'
 import { copyErrorText } from '../library/library'
 import { useMissingKey } from './useMissingKey'
-import { useI18n, type I18nKey } from '../../i18n'
+import { hasTranslation, useI18n, type I18nKey } from '../../i18n'
 import ModelCatalog from './ModelCatalog'
 import ProviderUsagePanel from './ProviderUsagePanel'
 import ProviderAuthPanel from './ProviderAuthPanel'
@@ -98,6 +98,12 @@ export default function ProviderDetails({
       ? t('providers.credentialCli')
       : provider.has_credential ? t('providers.credentialOk') : t(missingKey ? 'providers.noKeyHere' : 'providers.noCredential')
   const checked = provider.status_checked_at ? new Date(provider.status_checked_at).toLocaleString(lang) : null
+  // Rinari keeps the kind of a list it could not read, never its text.
+  const listError = () => {
+    const what = t(provider.catalog?.answered_at ? 'providers.list.failed' : 'providers.list.unread')
+    const why = `providers.list.why.${provider.catalog?.error}`
+    return hasTranslation(why) ? `${what}: ${t(why as I18nKey)}` : what
+  }
 
   return <div className="provider-details">
     <div className="seg-tabs w-fit" role="tablist" aria-label={provider.alias}>
@@ -118,7 +124,12 @@ export default function ProviderDetails({
           <Fact label={t('providers.fact.credential')}>{credential}</Fact>
           {provider.account_hint && <Fact label={t('providers.fact.account')}>{provider.account_hint}</Fact>}
           {provider.endpoint && <Fact label={t('providers.fact.endpoint')}><span className="provider-fact-mono" title={provider.endpoint}>{provider.endpoint}</span></Fact>}
-          {provider.model_count !== undefined && <Fact label={t('providers.fact.models')}>{t(provider.model_count === 1 ? 'providers.savedModelOne' : 'providers.savedModelCount', { n: provider.model_count })}</Fact>}
+          {provider.model_count !== undefined && <Fact label={t('providers.fact.models')}>{t(provider.model_count === 1 ? 'providers.savedModelOne' : 'providers.savedModelCount', { n: provider.model_count })}{provider.selectable_count !== undefined && provider.selectable_count !== provider.model_count ? ` · ${t(provider.selectable_count === 1 ? 'providers.selectableOne' : 'providers.selectableCount', { n: provider.selectable_count })}` : ''}</Fact>}
+          {provider.catalog && <Fact label={t('providers.fact.list')}>
+            {provider.catalog.answered_at ? t('providers.list.read', { when: new Date(provider.catalog.answered_at).toLocaleString(lang) }) : provider.catalog.error ? '' : t('providers.list.never')}
+            {provider.catalog.coverage === 'partial' ? ` · ${t('providers.list.partial')}` : ''}
+            {provider.catalog.error && <span className="block text-[var(--warning)]">{listError()}</span>}
+          </Fact>}
           <Fact label={t('providers.fact.checked')}>{checked ?? t('settings.connection.notChecked')}</Fact>
         </dl>
         {missingKey && (

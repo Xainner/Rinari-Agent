@@ -147,16 +147,18 @@ export function createBackground(deps: BackgroundDeps) {
 
     /**
      * La X de la ventana: `hide` si sigue en la bandeja, `quit` si no. Con
-     * `notice`, es la primera vez y hay que decir dónde quedó la app.
+     * `notice`, todavía no se ha dicho dónde quedó la app.
      */
     onCloseRequested(): { action: 'hide' | 'quit'; notice: boolean } {
       if (!settings.backgroundMode) return { action: 'quit', notice: false }
-      const notice = !settings.trayNoticeShown
-      if (notice) {
-        settings = { ...settings, trayNoticeShown: true }
-        persist()
-      }
-      return { action: 'hide', notice }
+      return { action: 'hide', notice: !settings.trayNoticeShown }
+    },
+
+    /** Says where the app went. Only a notice the system did show is not repeated. */
+    async sayTrayNotice(show: () => Promise<boolean>): Promise<void> {
+      if (!(await show().catch(() => false)) || settings.trayNoticeShown) return
+      settings = { ...settings, trayNoticeShown: true }
+      persist()
     },
 
     /**

@@ -1,16 +1,19 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { installMockPlatform } from '../../test/mockPlatform'
 import { I18nProvider } from '../../i18n'
+import { rememberSessionEngine, resetEnvironmentsForTests } from '../../platform/environments'
+import { useEnvironments, type EnvironmentView } from '../../stores/environments'
 import OrphanProcesses from './OrphanProcesses'
 import StopAllButton from './StopAllButton'
 import type { ProcessPresentation } from './processesModel'
 
-const { invoke } = installMockPlatform()
+const { invoke, bridge } = installMockPlatform()
 afterEach(() => {
   cleanup()
   vi.mocked(invoke).mockReset()
+  resetEnvironmentsForTests()
 })
 
 const orphan = (id: string, session_id: string, extra: Record<string, unknown> = {}) => ({
@@ -40,6 +43,25 @@ it('lists what an earlier Engine left running and stops it (#90)', async () => {
   render(<I18nProvider lang="es"><OrphanProcesses sessionId="s1" onlySession /></I18nProvider>)
   await waitFor(() => expect(invoke).toHaveBeenCalledWith('process_orphans_list', {}))
   expect(screen.queryByTestId('orphan-processes')).toBeNull()
+})
+
+it('the ones of a server are asked for and stopped there, and asked again when it is back', async () => {
+  const server = (state: EnvironmentView['state']): EnvironmentView => ({ engine: 'srv_1', name: 'Taller', machineName: null, kind: 'remote', state, environmentId: null, capabilities: {} })
+  const before = useEnvironments.getState().environments
+  rememberSessionEngine('s1', 'srv_1')
+  useEnvironments.setState({ environments: [server('degraded')] })
+  vi.mocked(invoke).mockImplementation(async (command: string) => (command === 'process_orphans_list' ? { orphans: [orphan('o1', 's1')] } : { stopped: true }))
+  const command = vi.spyOn(bridge, 'command')
+  const where = (name: string) => command.mock.calls.filter(([called]) => called === name).map(([, , options]) => options?.engine)
+  render(<I18nProvider lang="es"><OrphanProcesses sessionId="s1" onlySession /></I18nProvider>)
+  // Nobody to ask yet.
+  expect(command).not.toHaveBeenCalled()
+  act(() => useEnvironments.setState({ environments: [server('ready')] }))
+  fireEvent.click(await screen.findByRole('button', { name: /Detener/ }))
+  await waitFor(() => expect(where('process_orphans_list')).toEqual(['srv_1', 'srv_1']))
+  expect(where('process_orphan_stop')).toEqual(['srv_1'])
+  command.mockRestore()
+  act(() => useEnvironments.setState({ environments: before }))
 })
 
 it('«Stop all» asks for a second click and stops only what Rinari runs', () => {

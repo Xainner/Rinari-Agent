@@ -1,4 +1,5 @@
 import { BellRing, Building2, CalendarClock, CheckCheck, Library, TriangleAlert, X } from 'lucide-react'
+import { sayRunSeen } from '../schedules/seenRuns'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover'
 import { hasTranslation, useI18n, type I18nKey } from '../../i18n'
@@ -14,10 +15,13 @@ import {
 } from '../../stores/notificationCenter'
 import BoardAttentionSection from '../board/BoardAttentionSection'
 import ConversationAttentionSection, { useConversationAttentionTotal } from './ConversationAttentionSection'
-import { useBoardAttentionStore } from '../../stores/boardAttention'
+import { unreadTurnIds, useBoardAttentionStore } from '../../stores/boardAttention'
+import { useSessionReads } from '../../stores/sessionReads'
 import { markEverythingRead } from './attentionCommands'
 import { useSessionPendingStore } from './attentionIndicators'
+import { canRead } from './readMarks'
 import { useProfileStore } from '../profiles/profileStore'
+import { useUIStore } from '../../stores/ui'
 
 const MODULE_TITLE: Record<NotificationModule, I18nKey> = {
   schedules: 'notifications.module.schedules',
@@ -68,7 +72,10 @@ export default function NotificationCenter({ labelFor, projectFor, goBoard, onOp
   // Conversaciones que piden algo (todas, también las de Boards) + avisos sin leer.
   const conversationsTotal = useConversationAttentionTotal()
   const pendingSessions = useSessionPendingStore((state) => state.bySession)
-  const unreadResults = useBoardAttentionStore((state) => Object.values(state.sessions).some((session) => Object.values(session.turns).some((receipt) => receipt.state === 'unread')))
+  // «Mark all» also covers what only the Engine knows is unread (it ended far
+  // away, or a read it did not accept); one that is offline cannot be marked.
+  const unreadResults = useBoardAttentionStore((state) => Object.entries(state.sessions).some(([id, session]) => unreadTurnIds(session).length > 0 && canRead(id)))
+  const unreadMarks = useSessionReads((state) => Object.entries(state.marks).some(([id, marks]) => marks.unread && canRead(id, marks)))
   const unread = items.filter((item) => !item.read).length
   // Un aviso que espera al dueño en una conversación que ya cuenta como
   // «te necesita» no suma dos veces.
@@ -107,8 +114,23 @@ export default function NotificationCenter({ labelFor, projectFor, goBoard, onOp
   }
   const go = (item: CenterNotification) => {
     close()
+    // Opening its row is being shown that run.
+    seen([item])
     if (item.target) onOpenTarget(item.target)
   }
+  // Opening a row is being shown its run; so is taking it off the bell, or
+  // the next start would tell it again.
+  const seen = (rows: CenterNotification[]) => {
+    for (const { scheduleRun } of rows) if (scheduleRun) void sayRunSeen(scheduleRun.engine, scheduleRun.runId)
+  }
+  // A system notice about several things opens it: each one has its row here.
+  const request = useUIStore((state) => state.bellRequest)
+  const attended = useRef(request)
+  useEffect(() => {
+    if (attended.current === request) return
+    attended.current = request
+    setOpen(true)
+  }, [request])
 
   return (
     <Popover
@@ -131,13 +153,13 @@ export default function NotificationCenter({ labelFor, projectFor, goBoard, onOp
       <PopoverContent align="end" className="notify-pop max-h-[70vh] w-96 overflow-y-auto p-2" aria-label={t('notifications.title')}>
         <div className="flex items-center gap-2 px-2 pt-1 pb-2">
           <span className="mr-auto font-display text-[15px] font-bold text-[var(--text)]">{t('notifications.title')}</span>
-          {(unread > 0 || unreadResults) && (
+          {(unread > 0 || unreadResults || unreadMarks) && (
             <button type="button" className="inline-flex items-center gap-1 text-[11px] text-[var(--accent-2)] hover:underline" onClick={() => markEverythingRead()}>
               <CheckCheck size={12} aria-hidden="true" /> {t('notifications.markAll')}
             </button>
           )}
           {items.length > 0 && (
-            <button type="button" className="btn btn-quiet btn-xs" onClick={() => useNotificationCenter.getState().clear(undefined, activeProfile)}>
+            <button type="button" className="btn btn-quiet btn-xs" onClick={() => { seen(items); useNotificationCenter.getState().clear(undefined, activeProfile) }}>
               {t('notifications.clearAll')}
             </button>
           )}
@@ -174,7 +196,7 @@ export default function NotificationCenter({ labelFor, projectFor, goBoard, onOp
                       <button
                         type="button"
                         aria-label={t('notifications.dismiss', { title: titleOf(item) })}
-                        onClick={() => dismiss(item.id)}
+                        onClick={() => { seen([item]); dismiss(item.id) }}
                         className="mt-1 mr-1 rounded p-1 text-[var(--text-subtle)] opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-[var(--text)]"
                       >
                         <X size={11} />

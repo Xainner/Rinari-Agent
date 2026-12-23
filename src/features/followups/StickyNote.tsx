@@ -5,6 +5,7 @@ import { useI18n } from '../../i18n'
 import { cn } from '../../lib/utils'
 import { useCalmMotion } from '../../lib/motion'
 import { commandMessage, engineApi } from '../../services/engine'
+import { engineOfSession } from '../../platform/environments'
 import { art } from '../rinari/art'
 import type { FollowupSuggestion } from '../../types/protocol.generated'
 import { useFollowupStore } from './followupStore'
@@ -117,6 +118,7 @@ export function StickyNote({ sessionId, compact = false }: { sessionId: string; 
 
   async function leave(kind: NonNullable<Leaving>['kind'] | 'here', current: FollowupSuggestion) {
     setBusy(true)
+    const engine = engineOfSession(sessionId) ?? undefined
     try {
       if (kind === 'here') {
         // The task goes as the owner's message, like one typed in the composer:
@@ -127,12 +129,12 @@ export function StickyNote({ sessionId, compact = false }: { sessionId: string; 
           ? await commands.steerTo(sessionId, current.prompt)
           : await commands.sendTo(sessionId, current.prompt)
         if (!delivered) return
-        await engineApi.followupAccept(current.id, { here: true })
+        await engineApi.followupAccept(current.id, { here: true }, engine)
       } else if (kind === 'accept') {
-        const result = spawn ? await engineApi.followupAccept(current.id, spawn) : await engineApi.followupAccept(current.id)
+        const result = await engineApi.followupAccept(current.id, spawn ?? undefined, engine)
         toast.success(t('followups.started', { title: result.session.title ?? current.title }))
       } else {
-        await engineApi.followupDismiss(current.id)
+        await engineApi.followupDismiss(current.id, engine)
       }
       const peel = kind === 'here' ? 'accept' : kind
       setLeaving({ id: current.id, kind: peel })

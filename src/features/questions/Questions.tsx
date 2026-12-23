@@ -6,20 +6,27 @@ import { commandMessage } from '../../services/engine'
 import { useI18n } from '../../i18n'
 import { refreshPendingQuestions, usePendingQuestions } from './usePendingQuestions'
 import { answersFor, emptyDrafts, fixedOptions, hasAnswer, isMulti, isOther, otherOn, picksFor, selectionFor, togglePick, touched, type Question, type QuestionDrafts, type QuestionSelection } from './questionDrafts'
+import { useAskedFocus, type AskedQuestion } from './askedQuestion'
 import { useCalmMotion } from '../../lib/motion'
 import { OfferCard, offerOf } from '../children/OfferCard'
 
 /** Lo que la pregunta que se va tarda en salir; la que llega espera a que se marque la elegida. */
 const LEAVE_MS = 420
 
-export function QuestionCard(props: { request: QuestionRequest; onResolved: () => void }) {
+interface QuestionCardProps {
+  request: QuestionRequest
+  onResolved: () => void
+  asked?: AskedQuestion | null
+}
+
+export function QuestionCard(props: QuestionCardProps) {
   // «¿Nueva sesión o aquí?» travels as a question the Engine marks as an offer.
   const offer = offerOf(props.request)
-  if (offer) return <OfferCard key={props.request.request_id} request={props.request} offer={offer} onResolved={props.onResolved} />
+  if (offer) return <OfferCard key={props.request.request_id} request={props.request} offer={offer} onResolved={props.onResolved} asked={props.asked} />
   return <QuestionFlow key={props.request.request_id} {...props} />
 }
 
-function QuestionFlow({ request, onResolved }: { request: QuestionRequest; onResolved: () => void }) {
+function QuestionFlow({ request, onResolved, asked }: QuestionCardProps) {
   const { t } = useI18n()
   const [index, setIndex] = useState(0)
   // Hacia dónde fue el último paso: la pregunta entra desde ese lado (#63).
@@ -73,6 +80,7 @@ function QuestionFlow({ request, onResolved }: { request: QuestionRequest; onRes
     if (other) input.current?.focus()
     else heading.current?.focus()
   }, [index, other, minimized])
+  useAskedFocus(asked, () => input.current ?? heading.current, () => setMinimized(false))
 
   function go(next: number, chosen?: QuestionSelection) {
     if (sendingRef.current) return
@@ -211,7 +219,7 @@ function QuestionCheck({ on }: { on: boolean }) {
   return <span className="question-check" data-on={on || undefined} aria-hidden="true" />
 }
 
-export default function Questions({ sessionId }: { sessionId: string }) {
+export default function Questions({ sessionId, asked }: { sessionId: string; asked?: AskedQuestion | null }) {
   const requests = usePendingQuestions(sessionId)
-  return <>{requests.map(request => <QuestionCard key={request.request_id} request={request} onResolved={() => refreshPendingQuestions(sessionId)} />)}</>
+  return <>{requests.map(request => <QuestionCard key={request.request_id} request={request} asked={asked?.requestId === request.request_id ? asked : null} onResolved={() => refreshPendingQuestions(sessionId)} />)}</>
 }

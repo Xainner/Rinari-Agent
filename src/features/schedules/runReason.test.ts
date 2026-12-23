@@ -22,6 +22,13 @@ describe('why a run ended that way', () => {
     }
   })
 
+  it('says one missed as it is, with the app closed or the PC asleep: the same with its time or without it', () => {
+    for (const say of [t, en]) {
+      expect(`${reasonText('missed', say).slice(0, -1)}: 8:00.`).toBe(say('schedules.missedAt', { when: '8:00' }))
+      expect(reasonText('missed', say)).not.toMatch(/cerrada|closed/)
+    }
+  })
+
   it.each([
     ['nobody answered in time: fs.write: D:/notas/a.md', 'Nadie respondió a tiempo el permiso que pedía: fs.write: D:/notas/a.md'],
     // Lo que pedía va tal cual: ni un `$&` ni un paréntesis suyo se tocan.

@@ -23,6 +23,9 @@ import { MediaPlayer, mediaCandidate } from './MediaPlayer'
 import ImageViewer, { useImageViewer, type ViewerImage } from '../../components/image-viewer/ImageViewer'
 
 import { platform, type ContextMenuItem, type WorkspaceMedia } from '../../platform'
+import { LOCAL_ENGINE, engineOfSession } from '../../platform/environments'
+import { onEnvironmentReady } from '../../stores/environments'
+import { capabilitiesOf } from '../engine/capabilities'
 import { translate, useI18n } from '../../i18n'
 import { useUIStore } from '../../stores/ui'
 import { teamIdOfDockKey } from '../agency/AgencyData'
@@ -34,6 +37,8 @@ type OpenFile = (path: string, turnId?: string, from?: string) => void
  * dentro de un documento abierto, los relativos parten de su carpeta.
  */
 interface FileActions {
+  /** Con qué conversación se leen. */
+  sessionId: string
   /** Qué es el archivo y, si es imagen, audio o video, su URL servida por el host. */
   media: (path: string, turnId?: string, from?: string) => Promise<WorkspaceMedia>
   open: OpenFile
@@ -171,7 +176,7 @@ export function PathCode({ text, className }: { text: string; className?: string
   useEffect(() => {
     if (!actions || !looksLikeLocalPath(text)) return
     let live = true
-    const key = `${turnId ?? ''}|${text}`
+    const key = `${actions.sessionId}|${turnId ?? ''}|${text}`
     let check = pathChecks.get(key)
     if (!check) {
       check = actions.media(text, turnId).then(() => true, () => false)
@@ -352,14 +357,18 @@ export function FileWorkspaceProvider({
   children,
   onOpen,
   engineGeneration,
+  revealOnly = false,
 }: {
+  /** For a screen with no file viewer: opening a file shows it in its folder. */
+  revealOnly?: boolean
   sessionId: string
   children: ReactNode
   /** Se llama al abrir un archivo; el layout decide cómo mostrar el visor. */
   onOpen?: () => void
   /**
-   * Generación del Engine (`EngineData.engineGeneration`). Los watches viven en
-   * el proceso del Engine: cuando cambia, las pestañas se vuelven a inscribir.
+   * Generación del Engine de este equipo (`EngineData.engineGeneration`). Los
+   * watches viven en el proceso del Engine: cuando cambia, las pestañas se
+   * vuelven a inscribir. Las de un servidor, cuando ese servidor vuelve.
    */
   engineGeneration?: number
 }) {
@@ -460,7 +469,8 @@ export function FileWorkspaceProvider({
       let truncated = false
       let document: DocumentSource | undefined
       const kind = documentKind(target)
-      if (kind && (await platform().engine.status()).capabilities?.document_preview_v1) {
+      const canDo = () => capabilitiesOf(engineOfSession(reader))
+      if (kind && (await canDo()).document_preview_v1) {
         // Un PPTX, DOCX, XLSX o PDF no se lee como texto: se ve su render.
         if (!isCurrent()) return
         document = target.startsWith('artifact://') || target.startsWith('rev_')
@@ -470,7 +480,7 @@ export function FileWorkspaceProvider({
       } else if (isArtifactImage(target)) {
         image = await artifactImageUrl(target)
         file = { path: target, name: shownName(target.split('/').at(-1) || 'Artifact'), content: '', language: '', size: 0 } as FilePreview
-      } else if (target.startsWith('artifact://') && (await platform().engine.status()).capabilities?.artifact_resolve_v1
+      } else if (target.startsWith('artifact://') && (await canDo()).artifact_resolve_v1
         && (media = await platform().files.media({ session_id: reader, path: target, turn_id: turnId })).kind !== 'text') {
         // Un audio o video guardado como artefacto se reproduce; leerlo como
         // texto mostraba bytes ilegibles.
@@ -489,9 +499,9 @@ export function FileWorkspaceProvider({
           size: result.text.length,
         }
       } else {
-        const status = await platform().engine.status()
+        const capabilities = await canDo()
         if (!isCurrent()) return
-        if (status.capabilities?.workspace_file_resolve_v1) {
+        if (capabilities.workspace_file_resolve_v1) {
           // Qué es antes de leerlo: un video o un PNG grande no pasan por la
           // vista de texto (512 KiB, UTF-8).
           const described = await platform().files.media({ session_id: reader, path: target, turn_id: turnId })
@@ -502,7 +512,7 @@ export function FileWorkspaceProvider({
           file = { path: media.path, name: media.name, content: '', language: '', size: media.size } as FilePreview
         } else {
           try {
-            if (!status.capabilities?.workspace_file_watch_v1) {
+            if (!capabilities.workspace_file_watch_v1) {
               throw Object.assign(new Error('legacy engine'), { code: 'UNKNOWN_METHOD' })
             }
             const watched = await desktopApi.watchFile(reader, target, turnId)
@@ -575,6 +585,8 @@ export function FileWorkspaceProvider({
       updateTabs((current) => current.map((candidate) => candidate.key === key
         ? { ...candidate, file: watched.preview, watchId: watched.watch_id, revision: 0, state: undefined, stale: false, syncError: undefined, error: undefined }
         : candidate))
+      // A server that only lost its connection still has the earlier one.
+      if (tab.watchId) void desktopApi.unwatchFile(tab.readAs ?? tab.sessionId, tab.watchId).catch(() => {})
     } catch (error) {
       if (!isCurrent()) return
       const legacy = isCommandError(error) && ['UNKNOWN_METHOD', 'UNKNOWN_COMMAND'].includes(error.code)
@@ -585,14 +597,20 @@ export function FileWorkspaceProvider({
     }
   }, [readCurrent, updateTabs])
 
+  const rewatchAt = useCallback((engine: string) => {
+    for (const tab of tabsRef.current) {
+      if (tab.sessionId === sessionId && tab.watchId && (engineOfSession(tab.readAs ?? tab.sessionId) ?? LOCAL_ENGINE) === engine) void rewatch(tab.key)
+    }
+  }, [rewatch, sessionId])
+  useEffect(() => onEnvironmentReady((engine) => { if (engine !== LOCAL_ENGINE) rewatchAt(engine) }), [rewatchAt])
+
   const seenGeneration = useRef(engineGeneration)
   useEffect(() => {
     const previous = seenGeneration.current
     seenGeneration.current = engineGeneration
     if (previous === undefined || engineGeneration === undefined || previous === engineGeneration) return
-    const watched = tabsRef.current.filter((tab) => tab.sessionId === sessionId && tab.watchId)
-    for (const tab of watched) void rewatch(tab.key)
-  }, [engineGeneration, rewatch, sessionId])
+    rewatchAt(LOCAL_ENGINE)
+  }, [engineGeneration, rewatchAt])
 
   useEffect(() => () => {
     const owned = tabsRef.current.filter((tab) => tab.sessionId === sessionId)
@@ -617,7 +635,12 @@ export function FileWorkspaceProvider({
     select: setActive,
     close,
     refresh: (key) => void readCurrent(key),
-    open: (path, turnId, from) => { if (pointsAtFile(path)) void open(path, turnId, from) },
+    open: (path, turnId, from) => {
+      if (!pointsAtFile(path)) return
+      if (!revealOnly) return void open(path, turnId, from)
+      void platform().files.revealInFolder({ session_id: from ?? artifactOwner(sessionId, path), path, turn_id: turnId })
+        .catch((error) => toast.error(commandMessage(error)))
+    },
     media: (path, turnId, from) => platform().files.media({ session_id: from ?? sessionId, path, turn_id: turnId }),
     reveal: (path, turnId, from) => {
       if (!pointsAtFile(path)) return
@@ -631,7 +654,7 @@ export function FileWorkspaceProvider({
     },
     source,
     setSource,
-  }), [sessionId, currentTabs, selected, close, open, readCurrent, source])
+  }), [sessionId, currentTabs, selected, close, open, readCurrent, source, revealOnly])
 
   return (
     <FileWorkspaceContext.Provider value={controller}>
@@ -779,6 +802,7 @@ export function FileViewer({ onClose, className = '' }: { onClose?: () => void; 
               <FileTurnContext.Provider value={selected.turnId}>
                 <FileContext.Provider
                   value={{
+                    sessionId: selected.readAs ?? selected.sessionId,
                     open: (path) => open(nested(path), selected.turnId, selected.readAs),
                     media: (path) => controller.media(nested(path), selected.turnId, selected.readAs),
                     reveal: (path) => reveal(nested(path), selected.turnId, selected.readAs),

@@ -1,3 +1,4 @@
+import { useAgencyWhere } from './AgencyData'
 import { useEffect, useMemo, useState } from 'react'
 import { Archive, Cpu, Eye, FolderOpen, Plug, RotateCcw, ScrollText, ShieldAlert, ShieldCheck, Sparkles, Wallet } from 'lucide-react'
 import { toast } from 'sonner'
@@ -46,6 +47,7 @@ function numberOrUndefined(text: string): number | undefined {
  * formulario; el dueño lo revisa y nada se crea hasta «Crear agente».
  */
 export default function AgentForm({ agent, onSaved, onCancel, onArchived, draftEnabled = false, soulEnabled = false }: AgentFormProps) {
+  const where = useAgencyWhere()
   const { t } = useI18n()
   const { ask: confirm, dialog: confirmDialog } = useConfirm()
   const [soulId, setSoulId] = useState<string | null>(agent?.soul_id ?? null)
@@ -80,7 +82,7 @@ export default function AgentForm({ agent, onSaved, onCancel, onArchived, draftE
     setDrafting(true)
     try {
       const outcome = await runJob(
-        () => engineApi.agencyDraft(description.trim()),
+        () => engineApi.agencyDraft(description.trim(), ...where),
         (event) => {
           if (event.event === 'agency.draft.ready' && event.payload.draft) return { draft: event.payload.draft as Record<string, unknown> }
           if (event.event === 'agency.draft.failed') return { message: String(event.payload.message ?? '') }
@@ -109,10 +111,10 @@ export default function AgentForm({ agent, onSaved, onCancel, onArchived, draftE
   }
 
   useEffect(() => {
-    engineApi.modelList().then((result) => setModels(result.models.filter((item) => item.saved !== false))).catch(() => {})
-    engineApi.providerList().then((result) => { setProviders(result.providers); setActiveAlias(result.active_alias) }).catch(() => {})
-    engineApi.mcpList().then((result) => setServers(result.servers)).catch(() => {})
-  }, [])
+    engineApi.modelList(...(where.length ? [undefined, undefined, ...where] as const : [])).then((result) => setModels(result.models.filter((item) => item.saved !== false))).catch(() => {})
+    engineApi.providerList(...where).then((result) => { setProviders(result.providers); setActiveAlias(result.active_alias) }).catch(() => {})
+    engineApi.mcpList(...where).then((result) => setServers(result.servers)).catch(() => {})
+  }, [where])
 
   // Los conectores de todos (globales, sin dueño) y las cuentas de este agente.
   const available = useMemo(() => {
@@ -154,7 +156,7 @@ export default function AgentForm({ agent, onSaved, onCancel, onArchived, draftE
     }
     setSaving(true)
     try {
-      const result = agent ? await engineApi.agencyUpdateAgent(agent.id, input) : await engineApi.agencyCreateAgent(input)
+      const result = agent ? await engineApi.agencyUpdateAgent(agent.id, input, ...where) : await engineApi.agencyCreateAgent(input, ...where)
       if (!agent) toast.success(t('agency.form.created', { name: result.agent.name }))
       onSaved(result.agent, !agent)
     } catch (error) {
@@ -175,7 +177,7 @@ export default function AgentForm({ agent, onSaved, onCancel, onArchived, draftE
     })
     if (!ok) return
     try {
-      const result = await engineApi.agencyArchiveAgent(agent.id)
+      const result = await engineApi.agencyArchiveAgent(agent.id, ...where)
       toast.success(t('agency.form.archived', { name: result.agent.name }))
       onArchived?.(result.agent)
     } catch (error) {

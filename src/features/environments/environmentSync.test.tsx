@@ -32,7 +32,7 @@ describe('approvals pending before this window connected', () => {
       description: 'Run the tests',
     }
     let state = turnTimelineReducer(createInitialTimelineState(), { type: 'approvals/restored', approvals: [card, { junk: true }] })
-    expect(state.approvals).toEqual([
+    expect(state.approvals).toMatchObject([
       {
         approval_id: 'apr_1',
         session_id: 'ses_a',
@@ -42,6 +42,7 @@ describe('approvals pending before this window connected', () => {
         risk: 'high',
         description: 'Run the tests',
         status: 'pending',
+        card: { type: 'approval', approvalId: 'apr_1', status: 'pending', target: 'npm test' },
       },
     ])
     // Reading the list again (another reconnection) does not duplicate it.

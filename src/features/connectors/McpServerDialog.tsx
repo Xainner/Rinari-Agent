@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { RinariAvatar } from '../rinari/RinariAvatar'
 import { cn } from '../../lib/utils'
 import { configFromForm, emptyForm, formFromServer, formReady, type KeyValue, type McpAuthKind, type McpFormState } from './mcpForm'
-import type { ConnectorCapabilities } from './connectorModel'
+import { serverWhere, type ConnectorCapabilities } from './connectorModel'
 import { SegTabPill } from '../../components/ui/SegTabPill'
 
 /**
@@ -16,9 +16,13 @@ import { SegTabPill } from '../../components/ui/SegTabPill'
  * probar antes de guardar, y un fallo dice qué pasó y cómo seguir. Los
  * secretos van al llavero a través del Engine: aquí nunca vuelven.
  */
-export function McpServerDialog({ target, caps, onClose, onSaved, owner }: {
+export function McpServerDialog({ target, caps, onClose, onSaved, owner, engine, shadowed = false }: {
   target: McpServer | 'new' | null
   caps: ConnectorCapabilities
+  /** Where the server is tried and saved; without it, the environment in use. */
+  engine?: string
+  /** A connector of the same name for every project stands in front of this one. */
+  shadowed?: boolean
   onClose: () => void
   /** Rinari Agency (C8): un servidor nuevo queda solo de este agente o equipo. */
   owner?: string
@@ -46,7 +50,8 @@ export function McpServerDialog({ target, caps, onClose, onSaved, owner }: {
     setBusy('probe')
     try {
       const config = configFromForm(form, original)
-      const response = await engineApi.mcpProbe(original ? { ...config, name: original.name } : config)
+      const tried = original && !shadowed ? { ...config, name: original.name } : config
+      const response = await (engine ? engineApi.mcpProbe(tried, engine) : engineApi.mcpProbe(tried))
       setResult(response.test)
     } catch (err) {
       toast.error(commandMessage(err))
@@ -60,8 +65,8 @@ export function McpServerDialog({ target, caps, onClose, onSaved, owner }: {
     try {
       const config = configFromForm(form, original)
       const saved = original
-        ? await engineApi.mcpUpdate(original.name, config)
-        : await engineApi.mcpCreate(form.name.trim(), remoteSupported ? config : { command: config.command }, owner)
+        ? await engineApi.mcpUpdate(original.name, config, serverWhere(original, caps.scoped), engine)
+        : await engineApi.mcpCreate(form.name.trim(), remoteSupported ? config : { command: config.command }, owner, engine)
       const oauthNow = form.transport === 'http' && form.auth === 'oauth'
       const wasOAuth = original?.auth?.kind === 'oauth'
       onSaved(saved.server, { result: result ?? undefined, signIn: caps.oauth && oauthNow && !wasOAuth })

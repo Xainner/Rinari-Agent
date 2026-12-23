@@ -34,6 +34,16 @@ describe('assertNotification', () => {
     })
   })
 
+  it('says what its click opens and where, only with places the app has; who is still listening is not the page’s to say', () => {
+    const target = { kind: 'connector', name: 'gmail', engine: 'srv', earlier: true }
+    const checked = assertNotification({ title: 'x', body: 'y', target }).target
+    expect(checked).toMatchObject({ kind: 'connector', name: 'gmail', engine: 'srv' })
+    expect(checked).not.toHaveProperty('earlier')
+    expect(assertNotification({ title: 'x', body: 'y', target: { kind: 'schedules', taskId: 'sch_1' } }).target).toMatchObject({ kind: 'schedules', taskId: 'sch_1' })
+    expect(() => assertNotification({ title: 'x', body: 'y', target: { kind: 'https://example.com' } })).toThrow(ValidationError)
+    expect(() => assertNotification({ title: 'x', body: 'y', target: { kind: 'schedules', taskId: 5 } })).toThrow(ValidationError)
+  })
+
   it('a proposed reply that had to be cut loses «Enviar», so what goes out is what was read; «Responder» stays', () => {
     const request = (body: string) => ({
       title: 'Respuesta para Ana',

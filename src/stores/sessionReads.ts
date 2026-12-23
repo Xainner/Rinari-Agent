@@ -26,13 +26,26 @@ export interface UnreadItem {
   result_seq: number
 }
 
+/** What a window asks its Engine to read: a conversation, up to a result. */
+export interface ReadRequest {
+  session_id: string
+  seq: number
+}
+
 interface SessionReadsState {
   marks: Record<string, ReadMarks>
   /** Une lo que llega; devuelve las conversaciones cuyas marcas cambiaron. */
   apply: (items: UnreadItem[]) => string[]
+  /** Asked for and not answered yet: shown as read already. Returns what changed. */
+  ask: (items: ReadRequest[]) => string[]
+  /** The Engine did not accept it: back to what it last said. Returns what changed. */
+  refuse: (items: ReadRequest[]) => string[]
   /** Solo pruebas. */
   reset: () => void
 }
+
+/** How far the Engine itself said each conversation is read: where a refused read goes back to. */
+const said = new Map<string, number>()
 
 function seqOf(value: unknown): number | null {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null
@@ -63,6 +76,7 @@ export const useSessionReads = create<SessionReadsState>((set, get) => ({
     const changed: string[] = []
     for (const item of items) {
       const current = next[item.session_id]
+      said.set(item.session_id, Math.max(said.get(item.session_id) ?? 0, item.read_seq))
       const readSeq = Math.max(current?.readSeq ?? 0, item.read_seq)
       const resultSeq = Math.max(current?.resultSeq ?? 0, item.result_seq)
       if (current && current.readSeq === readSeq && current.resultSeq === resultSeq) continue
@@ -74,7 +88,38 @@ export const useSessionReads = create<SessionReadsState>((set, get) => ({
     return changed
   },
 
-  reset: () => set({ marks: {} }),
+  ask: (items) => {
+    const next = { ...get().marks }
+    const changed: string[] = []
+    for (const { session_id: id, seq } of items) {
+      const current = next[id]
+      if (!current || seq <= current.readSeq) continue
+      next[id] = { readSeq: seq, resultSeq: current.resultSeq, unread: current.resultSeq > seq }
+      changed.push(id)
+    }
+    if (changed.length > 0) set({ marks: next })
+    return changed
+  },
+
+  refuse: (items) => {
+    const next = { ...get().marks }
+    const changed: string[] = []
+    for (const { session_id: id, seq } of items) {
+      const current = next[id]
+      const readSeq = said.get(id) ?? 0
+      // A newer request, or the Engine itself, already went further.
+      if (!current || current.readSeq !== seq || readSeq >= seq) continue
+      next[id] = { readSeq, resultSeq: current.resultSeq, unread: current.resultSeq > readSeq }
+      changed.push(id)
+    }
+    if (changed.length > 0) set({ marks: next })
+    return changed
+  },
+
+  reset: () => {
+    said.clear()
+    set({ marks: {} })
+  },
 }))
 
 /** Las marcas de una conversación; `undefined`: su Engine no las lleva. */

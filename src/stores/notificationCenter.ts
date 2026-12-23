@@ -10,19 +10,22 @@ import { create } from 'zustand'
  */
 export type NotificationModule = 'schedules' | 'agency' | 'skills' | 'system'
 
+/** `engine`: el entorno donde vive lo que nombra. Sin él (un aviso de antes), el que esté en uso. */
 export type NotificationTarget =
-  | { kind: 'session'; sessionId: string; turnId?: string }
-  | { kind: 'schedules' }
+  /** `requestId`: el permiso o la pregunta de que habla. */
+  | { kind: 'session'; sessionId: string; turnId?: string; requestId?: string; runId?: string; engine?: string }
+  /** Tareas programadas, con esa tarea elegida si la nombra. */
+  | { kind: 'schedules'; taskId?: string; engine?: string }
   /** Rinari Agency: la vista «Reglas» del chat de un agente. */
-  | { kind: 'agency-rules'; agentId: string }
+  | { kind: 'agency-rules'; agentId: string; engine?: string }
   /** Rinari Agency: la oficina de un equipo (una cadena cortada, un recado entregado). */
-  | { kind: 'agency-office'; teamId: string }
-  | { kind: 'skills'; skill?: string }
+  | { kind: 'agency-office'; teamId: string; engine?: string }
+  | { kind: 'skills'; skill?: string; engine?: string }
   | { kind: 'providers' }
   /** Ajustes > Acerca de, con la versión ofrecida y su acción. */
   | { kind: 'update' }
   /** Ajustes > Conectores con el detalle de ese conector (p. ej. «hay que reconectar»). */
-  | { kind: 'connector'; name: string }
+  | { kind: 'connector'; name: string; engine?: string }
 
 export interface CenterNotification {
   id: string
@@ -39,8 +42,15 @@ export interface CenterNotification {
   /** ms epoch */
   at: number
   read: boolean
+  /** A reminder's own words, kept apart from what is said about its delivery. */
+  said?: string
   tone?: 'info' | 'success' | 'warning' | 'error'
   target?: NotificationTarget
+  /**
+   * A scheduled run its Engine waits to hear was seen (`schedule.seen`):
+   * opening this row says so, and it leaves once seen anywhere.
+   */
+  scheduleRun?: { engine: string; taskId: string; runId: string }
   /**
    * El perfil de Rinari al que pertenece (una tarea de un proyecto, la regla
    * de un agente…). Sin él, es de toda la app (una actualización, un
@@ -59,6 +69,11 @@ export interface CenterNotification {
    * esperando, el aviso se va.
    */
   waitingFor?: { engine: string; approvals: string[] }
+  /**
+   * The scheduled run a «needs you» row is about. It outlives the window, so
+   * the next one can say how that run ended instead of leaving it asking.
+   */
+  asked?: { engine: string; taskId: string; runId: string }
 }
 
 /** Si un aviso se ve con este perfil activo: el suyo, o uno de toda la app. */
@@ -102,7 +117,8 @@ function save(items: CenterNotification[]) {
 
 interface NotificationCenterState {
   items: CenterNotification[]
-  push: (item: Omit<CenterNotification, 'id' | 'at' | 'read'> & { id?: string; at?: number }) => void
+  /** `read`: a row corrected with nothing new to look at stays as it was. */
+  push: (item: Omit<CenterNotification, 'id' | 'at' | 'read'> & { id?: string; at?: number; read?: boolean }) => void
   /** Con `profileId`, solo los que se ven en ese perfil (los de otro siguen sin leer allí). */
   markRead: (module?: NotificationModule, profileId?: string | null) => void
   /**
@@ -132,7 +148,7 @@ export const useNotificationCenter = create<NotificationCenterState>((set) => ({
   push: (item) =>
     set((state) => {
       const id = item.id ?? `ntf_${Date.now().toString(36)}_${(counter += 1)}`
-      const next: CenterNotification = { ...item, id, at: item.at ?? Date.now(), read: false }
+      const next: CenterNotification = { ...item, id, at: item.at ?? Date.now(), read: item.read ?? false }
       // Mismo id: el aviso se actualiza (p. ej. «te necesita» → «completada»).
       const items = [next, ...state.items.filter((existing) => existing.id !== id)].slice(0, NOTIFICATION_LIMIT)
       save(items)
@@ -184,6 +200,7 @@ export const useNotificationCenter = create<NotificationCenterState>((set) => ({
     }),
   dismiss: (id) =>
     set((state) => {
+      if (!state.items.some((item) => item.id === id)) return state
       const items = state.items.filter((item) => item.id !== id)
       save(items)
       return { items }

@@ -2,16 +2,17 @@ import { Check, ChevronRight, CircleAlert, CircleDashed, Copy, CornerDownLeft, S
 import { toast } from 'sonner'
 import { memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { hasTranslation, useI18n, type I18nKey } from '../../i18n'
-import { commandMessage, engineApi, errorText } from '../../services/engine'
+import { commandMessage, engineApi } from '../../services/engine'
 import { copyText } from '../../lib/clipboard'
 import { cn } from '../../lib/utils'
+import { contextEngine, engineOfSession } from '../../platform/environments'
 import { useUIStore } from '../../stores/ui'
 import PlanCard from '../plan/PlanCard'
 import MessageBubble from '../../components/MessageBubble'
 import { useResultVisibility } from '../board/useResultVisibility'
 import type { TurnTimeline, ModelTimelineItem, LeftItem } from './types'
 import { presentedChangeSets } from './changeSetPresentation'
-import { failureTab, turnFailure, type TurnFailure } from './turnFailure'
+import { failureTab, failureText, turnFailure, type TurnFailure } from './turnFailure'
 import { AutoResume } from '../resume/AutoResume'
 import { useOptionalEngineCommands } from '../engine/EngineContext'
 import { useCalmMotion } from '../../lib/motion'
@@ -214,11 +215,11 @@ function TurnResult({ timeline, planActions, provisional }: TurnResultProps) {
  * seleccionado ahora). El mensaje del proveedor sigue debajo, tal cual.
  */
 /** Causas que no se arreglan reintentando con el mismo modelo: se ofrece otro. */
-const SWITCHABLE = new Set(['quota', 'rate', 'limit', 'auth', 'key', 'access', 'model', 'disabled'])
+const SWITCHABLE = new Set(['quota', 'rate', 'limit', 'auth', 'key', 'access', 'model', 'disabled', 'unlisted'])
 /** A provider limit: the conversation can continue by itself when it resets (#24). */
 const LIMITS = new Set(['quota', 'rate', 'limit'])
 /** Causas cuyo texto crudo es de Rinari (en inglés), no del proveedor. */
-const OWN_TEXT = new Set(['disabled', 'engine', 'stream', 'key'])
+const OWN_TEXT = new Set(['disabled', 'engine', 'stream', 'key', 'unlisted'])
 
 /** Datos del diagnóstico con su etiqueta; lo demás se lista con su nombre. */
 const DIAG_KEYS = ['reason', 'recoverable', 'reconciled', 'history_preserved', 'provider_alias', 'model', 'http_status', 'provider_error_code', 'provider_response_code', 'limit_kind', 'retry_after_s', 'resets_at', 'request_id', 'kind', 'close', 'attempts'] as const
@@ -281,30 +282,27 @@ function FailureDiagnostics({ details, code }: { details: Record<string, unknown
 
 function FailureCause({ timeline }: { timeline: TurnTimeline }) {
   const { t } = useI18n()
+  // Two environments can have a provider of the same name: this is about the one that failed.
+  const environment = engineOfSession(timeline.sessionId) ?? contextEngine()
   const openProvider = useUIStore((s) => s.openProvider)
   const requestModelPicker = useUIStore((s) => s.requestModelPicker)
   const cause = turnFailure(timeline.errorDetails, timeline.errorCode)
   const commands = useOptionalEngineCommands()
   const raw = timeline.error || t('turnResult.failed')
   if (!cause) {
-    // Sin causa acreditada, el error se dice por su código en el idioma de la app (#68).
     return (
       <div role="alert" className="flex items-center gap-2 py-1 text-[13px] text-[var(--danger)]">
-        <CircleAlert size={13} />{timeline.errorCode ? errorText(timeline.errorCode, timeline.error) : raw}
+        <CircleAlert size={13} />{failureText(timeline, t)}
       </div>
     )
   }
   const tab = failureTab(cause.kind)
   const provider = cause.providerAlias ?? t('failure.theProvider')
-  const model = cause.model ?? t('failure.thisModel')
   return (
     <div role="alert" data-failure={cause.kind} className="space-y-1.5 rounded-xl border border-red-500/25 bg-red-500/5 px-3 py-2.5">
       <div className="flex items-start gap-2 text-[13px] text-[var(--danger)]">
         <CircleAlert size={14} className="mt-0.5 shrink-0" />
-        <span>
-          {t(`failure.${cause.kind}` as I18nKey, { provider, model })}
-          {cause.retryAfterS !== undefined && <> {t('failure.retryAfter', { seconds: Math.ceil(cause.retryAfterS) })}</>}
-        </span>
+        <span>{failureText(timeline, t)}</span>
       </div>
       {/* Debajo van las palabras del proveedor. «Desactivado», el motor que se
           cerró y la respuesta cortada son textos de Rinari que la frase de
@@ -325,7 +323,7 @@ function FailureCause({ timeline }: { timeline: TurnTimeline }) {
           {tab && (
             <button
               type="button"
-              onClick={() => openProvider({ providerId: cause.providerId, alias: cause.providerAlias, tab })}
+              onClick={() => openProvider({ providerId: cause.providerId, alias: cause.providerAlias, tab }, environment)}
               className="btn btn-secondary btn-xs"
             >
               {cause.kind === 'key' ? t('failure.action.key', { provider }) : t(`failure.action.${tab}` as I18nKey)}
@@ -337,7 +335,7 @@ function FailureCause({ timeline }: { timeline: TurnTimeline }) {
               data-testid="failure-enable-provider"
               onClick={() => {
                 const alias = cause.providerAlias!
-                void engineApi.providerUpdate(alias, { enabled: true })
+                void engineApi.providerUpdate(alias, { enabled: true }, environment)
                   .then(() => {
                     toast.success(t('providers.enabledToast', { name: alias }))
                     return commands?.refreshCatalog(false)

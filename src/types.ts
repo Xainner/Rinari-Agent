@@ -36,6 +36,8 @@ export interface PendingApproval {
   status?: 'pending' | 'resolving' | 'expired'
   /** Cuándo caduca, en ms, si el Engine lo dijo (auditoría 2026-11 A7). */
   expires_at?: number
+  /** The request as its card shows it: what it can be answered, and what that covers. */
+  card?: import('./features/activity/types').ApprovalTimelineItem
 }
 
 export interface TurnStopReason {

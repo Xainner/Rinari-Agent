@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { I18nProvider } from '../../i18n'
 import { engineApi, type ChildSession } from '../../services/engine'
@@ -7,6 +7,7 @@ import { desktopApi, type QuestionRequest } from '../../services/desktop'
 import { ChildRow, OpenedSessions, childrenByTurn, useSessionChildren } from './ChildrenDock'
 import { OfferCard, offerOf } from './OfferCard'
 import { applyChildEvent, useChildrenStore } from './childrenStore'
+import { rememberSessionEngine, resetEnvironmentsForTests } from '../../platform/environments'
 
 vi.mock('../../services/engine', () => ({
   engineApi: {
@@ -45,9 +46,12 @@ const child = (overrides: Partial<ChildSession> = {}): ChildSession => ({
 
 beforeEach(() => {
   useChildrenStore.setState({ byParent: {}, loaded: {}, hidden: {} })
+  // The mother is of a server; nobody has listed the child yet.
+  rememberSessionEngine('ses_mother', 'srv_1')
 })
 afterEach(() => {
   cleanup()
+  resetEnvironmentsForTests()
   vi.clearAllMocks()
 })
 
@@ -80,6 +84,16 @@ it('shows a working child, then its report with the owner\'s merge decision', as
   fireEvent.click(screen.getByRole('button', { name: /Integrar rama/ }))
   await waitFor(() => expect(screen.getByText(/Rama integrada/)).toBeTruthy())
   expect(screen.queryByRole('button', { name: /Integrar rama/ })).toBeNull()
+  expect(vi.mocked(engineApi.sessionChildIntegrate).mock.calls).toEqual([['ses_child', 'srv_1'], ['ses_child', 'srv_1']])
+})
+
+it('discarding a branch is asked for where its conversation lives', async () => {
+  vi.mocked(engineApi.sessionChildrenList).mockResolvedValue({ session_id: 'ses_mother', children: [child({ state: 'completed' })] })
+  dock()
+  fireEvent.click(await screen.findByRole('button', { name: /Descartar/ }))
+  const sure = await screen.findByRole('alertdialog')
+  fireEvent.click(within(sure).getByRole('button', { name: /Descartar/ }))
+  await waitFor(() => expect(engineApi.sessionChildDiscard).toHaveBeenCalledWith('ses_child', 'srv_1'))
 })
 
 it('a child that paused on a permission waits for you: no shimmer, no decision yet', async () => {
@@ -141,7 +155,7 @@ it('a note lets the owner change how its child opens before starting it', async 
   expect(screen.getByTestId('note-context').textContent).toBe('Con esta conversación')
   expect(screen.getByTestId('note-isolation').textContent).toBe('Misma carpeta')
   fireEvent.click(screen.getByRole('button', { name: /Hacer en otra conversación/ }))
-  await waitFor(() => expect(accept).toHaveBeenCalledWith('n1', { context: 'fork', isolation: 'same' }))
+  await waitFor(() => expect(accept).toHaveBeenCalledWith('n1', { context: 'fork', isolation: 'same' }, 'srv_1'))
 })
 
 it('the chat shows a brief, a message from the mother and a report as folded lines', async () => {

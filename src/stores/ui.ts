@@ -10,6 +10,7 @@ import {
   type Accent,
 } from '../lib/appearance'
 import type { Language } from '../types'
+import { useEnvironments } from './environments'
 
 /**
  * `chat` es la vista Normal (nombre interno conservado); `board` es Boards.
@@ -248,18 +249,20 @@ interface UIState {
   shortcutBindings: ShortcutBindings
   /** Home del proyecto abierto (root). Solo con view 'project'. */
   projectRoot: string | null
+  /** Which project that page is: two environments can have the same folder. */
+  projectId: string | null
   /** Skill cuya ficha abre la biblioteca al entrar (aviso «Revisar»); en memoria. */
   skillFocus: string | null
-  /** Ajustes > Skills con la ficha de `name` abierta. */
-  openSkill: (name: string) => void
+  /** Ajustes > Skills con la ficha de `name` abierta, en el entorno `engine` (el que esté en uso, si no se dice). */
+  openSkill: (name: string, engine?: string | null) => void
   clearSkillFocus: () => void
   /** Ajustes > Proveedores con esa tarjeta abierta en `tab`; en memoria. */
   providerFocus: ProviderFocus | null
-  openProvider: (focus: ProviderFocus) => void
+  openProvider: (focus: ProviderFocus, engine?: string | null) => void
   clearProviderFocus: () => void
   /** Ajustes > Conectores con el detalle de ese servidor abierto (la tarjeta del Resumen); en memoria. */
   connectorFocus: string | null
-  openConnector: (name: string) => void
+  openConnector: (name: string, engine?: string | null) => void
   clearConnectorFocus: () => void
   /** Abre el selector de modelo del compositor de esa sesión (p. ej. tras un error de créditos); en memoria. */
   modelPickerRequest: { sessionId: string; seq: number } | null
@@ -276,9 +279,18 @@ interface UIState {
   goEngine: () => void
   /** Tareas programadas (`scheduled_tasks_v1`). */
   goSchedules: () => void
+  /** The task that screen opens with (a notice about it); in memory. */
+  scheduleFocus: string | null
+  /** Tareas programadas with that task chosen, or just the list, in the environment `engine`. */
+  openSchedule: (taskId: string | null, engine?: string | null) => void
+  clearScheduleFocus: () => void
+  /** Asks the bell to open: a new number, a new request; in memory. */
+  bellRequest: number
+  openBell: () => void
   goWorkspace: () => void
-  goProject: (root: string) => void
-  goSettings: (section?: SettingsSection) => void
+  goProject: (root: string, projectId?: string | null) => void
+  /** `engine`: el entorno cuyos ajustes se abren; sin él, el que esté en uso. */
+  goSettings: (section?: SettingsSection, engine?: string | null) => void
   setSettingsSection: (section: SettingsSection) => void
   setLang: (lang: Language) => void
   setSidebarOpen: (open: boolean) => void
@@ -306,11 +318,17 @@ if (typeof window !== 'undefined') {
   applyReduceMotion(initialMotion)
 }
 
+/** What a card or a notice names (a skill, a connector) is looked for where it lives. */
+function editIn(engine: string | null | undefined): void {
+  if (engine) useEnvironments.getState().setSettingsEngine(engine)
+}
+
 /** Estado de shell (vista, sidebar, paleta, tema, prefs). Lo caliente (sesiones, streaming) sigue en los servicios. */
 export const useUIStore = create<UIState>((set) => ({
   view: 'chat',
   lastWorkspaceView: 'chat',
   projectRoot: null,
+  projectId: null,
   settingsSection: 'general',
   lang: typeof window === 'undefined' ? 'es' : readLang(),
   sidebarOpen: false,
@@ -363,22 +381,43 @@ export const useUIStore = create<UIState>((set) => ({
     return { view: next, lastWorkspaceView: next, sidebarOpen: false, projectRoot: null }
   }),
   goEngine: () => set({ view: 'engine', sidebarOpen: false, projectRoot: null }),
-  goSchedules: () => set({ view: 'schedules', sidebarOpen: false, projectRoot: null }),
+  goSchedules: () => {
+    set({ view: 'schedules', sidebarOpen: false, projectRoot: null, scheduleFocus: null })
+    // Asked for from the app they are the ones of the environment in use, also
+    // when a notice had left another's on screen.
+    useEnvironments.getState().setSettingsEngine(null)
+  },
+  scheduleFocus: null,
+  openSchedule: (taskId, engine) => {
+    set({ view: 'schedules', sidebarOpen: false, projectRoot: null, scheduleFocus: taskId })
+    editIn(engine)
+  },
+  clearScheduleFocus: () => set({ scheduleFocus: null }),
+  bellRequest: 0,
+  openBell: () => set((s) => ({ bellRequest: s.bellRequest + 1 })),
   goWorkspace: () => set({ view: 'workspace', sidebarOpen: false, projectRoot: null }),
-  goProject: (root) => set({ view: 'project', sidebarOpen: false, projectRoot: root }),
-  goSettings: (section = 'general') =>
-    set({ view: 'settings', sidebarOpen: false, settingsSection: section, projectRoot: null }),
+  goProject: (root, projectId = null) => set({ view: 'project', sidebarOpen: false, projectRoot: root, projectId }),
+  goSettings: (section = 'general', engine) => {
+    set({ view: 'settings', sidebarOpen: false, settingsSection: section, projectRoot: null })
+    editIn(engine)
+  },
   skillFocus: null,
-  openSkill: (name) =>
-    set({ view: 'settings', sidebarOpen: false, settingsSection: 'skills', projectRoot: null, skillFocus: name }),
+  openSkill: (name, engine) => {
+    set({ view: 'settings', sidebarOpen: false, settingsSection: 'skills', projectRoot: null, skillFocus: name })
+    editIn(engine)
+  },
   clearSkillFocus: () => set({ skillFocus: null }),
   providerFocus: null,
-  openProvider: (focus) =>
-    set({ view: 'settings', sidebarOpen: false, settingsSection: 'providers', projectRoot: null, providerFocus: focus }),
+  openProvider: (focus, engine) => {
+    set({ view: 'settings', sidebarOpen: false, settingsSection: 'providers', projectRoot: null, providerFocus: focus })
+    editIn(engine)
+  },
   clearProviderFocus: () => set({ providerFocus: null }),
   connectorFocus: null,
-  openConnector: (name) =>
-    set({ view: 'settings', sidebarOpen: false, settingsSection: 'mcp', projectRoot: null, connectorFocus: name }),
+  openConnector: (name, engine) => {
+    set({ view: 'settings', sidebarOpen: false, settingsSection: 'mcp', projectRoot: null, connectorFocus: name })
+    editIn(engine)
+  },
   clearConnectorFocus: () => set({ connectorFocus: null }),
   modelPickerRequest: null,
   requestModelPicker: (sessionId) =>
@@ -457,3 +496,9 @@ export const useUIStore = create<UIState>((set) => ({
     set({ shortcutBindings: DEFAULT_SHORTCUT_BINDINGS })
   },
 }))
+
+// The environment being edited belongs to the screen that edits it: another
+// screen lets it go, even when that one was left before it got to load.
+useUIStore.subscribe((state, before) => {
+  if (state.view !== before.view) useEnvironments.getState().setSettingsEngine(null)
+})

@@ -1,7 +1,9 @@
 import { Bell, BellOff, BellRing } from 'lucide-react'
-import { useI18n } from '../../i18n'
+import { useI18n, type I18nKey } from '../../i18n'
 import { Select } from '../../components/ui/select'
 import type { ScheduleNotify } from '../../services/engine'
+import { notificationSupport } from '../../services/notifications'
+import { notificationPrefs } from '../../stores/notificationPrefs'
 
 const ICONS = { all: Bell, problems: BellRing, none: BellOff } as const
 
@@ -41,6 +43,18 @@ export function NotifyMark({ notify }: { notify: ScheduleNotify | undefined }) {
       <Icon size={12} aria-hidden="true" />
     </span>
   )
+}
+
+/**
+ * Where a reminder stays when this computer's settings do not let it
+ * interrupt: said when it is scheduled, not the day nobody sees it. `null` if
+ * it will go out through the system, or if its own «Avisos» already silence it.
+ */
+export function quietReminder(task: { kind?: string; notify?: ScheduleNotify }): I18nKey | null {
+  if (task.kind !== 'reminder' || !runNotifies(task.notify, false)) return null
+  const { system, toasts } = notificationPrefs()
+  if (system && notificationSupport.canSend) return null
+  return toasts ? 'schedules.reminderInApp' : 'schedules.reminderInBell'
 }
 
 /** Si una vuelta con este resultado debe saltar a la vista (toast, sistema o sonido). */

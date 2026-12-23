@@ -39,6 +39,7 @@ import { ENGINE_BROKER_CAPABILITY, NativeBrowserHost } from './browser/NativeBro
 import { bundleFileName, createDiagnostics, logsDirFor } from './diagnostics'
 import { EngineCommandError, EngineSupervisor } from './engine/EngineSupervisor'
 import { EnginePool, EngineRoutes, LOCAL_ENGINE } from './engine/EnginePool'
+import { flowServices } from './engine/flowServices'
 import { commandParamText, translateCommand } from './engine/translateCommand'
 import { EngineTargets, RemoteSetupError, enginesFile, type EngineTarget, type EnginesView } from './remote/engineTargets'
 import { RemoteFileError, createRemoteFiles, uploadLocalPaths } from './remote/remoteFiles'
@@ -52,13 +53,14 @@ import { PROTOCOL_NAME, type EnvironmentIdentity, type Hello } from '../shared/p
 import { registerIpc, type HostServices } from './ipc/register'
 import { SenderRegistry, originOf } from './ipc/validateSender'
 import { canPush } from './ipc/pushGuard'
-import { QuitCoordinator, confirmsQuit, quitQuestion } from './lifecycle/QuitCoordinator'
+import { QuitCoordinator, confirmsQuit, quitQuestion, quitStops } from './lifecycle/QuitCoordinator'
 import { defaultMigrationDirectory, MigrationService } from './migration/MigrationService'
 import { createBackground, HIDDEN_START_ARG, type Background } from './native/background'
 import { HandoffQueue, openRequestFromData, parseOpenRequest } from './native/handoff'
 import { runRequestedUpdate, updateRequestFromData, wantsUpdate } from './updates/cliRequest'
 import { markAllReadFromData, markAllReadTask, wantsMarkAllRead } from './native/jumpList'
 import { buildApplicationMenu } from './native/menu'
+import { createNoticeMemory } from './native/noticeMemory'
 import { createNotifications } from './native/notifications'
 import { createMediaRegistry, mediaToken, serveMedia } from './native/mediaFiles'
 import { createContextMenu, createDialogs, createOpener } from './native/services'
@@ -948,9 +950,10 @@ function applyOutside(): void {
 const notifications = createNotifications({
   onActivate: (target) => send(PUSH.notificationActivated, target),
   onReply: (reply) => send(PUSH.notificationReplied, reply),
-  focusWindow: () => {
-    if (mainWindow && !mainWindow.isDestroyed()) presentWindow(mainWindow)
-  },
+  // Also with no window left: the notice outlives it.
+  focusWindow: showMainWindow,
+  memory: createNoticeMemory(join(app.getPath('userData'), 'notices.json')),
+  replyLabel: () => currentHostText().noticeReply,
 })
 
 /** Rutas que el Engine aprobó para verse dentro de la app, tras un token. */
@@ -1106,24 +1109,6 @@ async function runBrowserShortcut(context: ContextEntry, action: BrowserShortcut
 function retirePresentation(sessionId: string): void {
   const context = browserRegistry?.contextForSession(sessionId)
   if (context) browserRegistry?.hidePresentation(context)
-}
-
-/**
- * Flujos (`project_flow_v1`).
- *
- * El renderer manda un alcance; main lo traduce al método del Engine. No hay
- * forma de nombrar el método desde el otro lado: si la hubiera, `command()`
- * volvería a ser un `invoke` con otro nombre.
- */
-function flowServices(): HostServices['flow'] {
-  return {
-    get: (scope) =>
-      engines.get((scope.session_id && engineRoutes.sessionOwner(scope.session_id)) || LOCAL_ENGINE).request('flow.get', {
-        project_id: scope.project_id ?? null,
-        session_id: scope.session_id ?? null,
-        ...(scope.before ? { before: scope.before } : {}),
-      }),
-  }
 }
 
 /**
@@ -1416,7 +1401,7 @@ function buildServices(): HostServices {
   const getWindow = () => mainWindow
   return {
     browser: (browserIntents = browserServices()),
-    flow: flowServices(),
+    flow: flowServices(engines, engineRoutes),
     engine: {
       status: () => engine.status(),
       start: () => engine.start(),
@@ -1792,19 +1777,21 @@ const quitCoordinator = new QuitCoordinator({
       // ofrece seguir en la bandeja, que deja la bandeja encendida.
       const toTray = reason === 'window-close'
       const buttons = toTray ? [text.quitTurnsTray, text.quitTurnsQuit, text.updateCancel] : [text.quitTurnsQuit, text.updateCancel]
+      const schedules = await engine.request('schedule.list', {}, 3_000).catch(() => null)
       const turnsOptions = {
         type: 'question' as const,
         buttons,
         defaultId: 0,
         cancelId: buttons.length - 1,
         message: (turns === 1 ? text.quitTurnsQuestionOne : text.quitTurnsQuestion).replace('{n}', String(turns)),
-        detail: toTray ? text.quitTurnsDetailTray : text.quitTurnsDetail,
+        detail: quitStops(text, toTray, schedules),
       }
       const { response } = target ? await dialog.showMessageBox(target, turnsOptions) : await dialog.showMessageBox(turnsOptions)
       if (toTray && response === 0) {
         background?.update({ backgroundMode: true })
-        target?.hide()
-        notifications.send({ title: text.trayNoticeTitle, body: text.trayNoticeBody })
+        // The tray may have been off until now: its icon first, then the window.
+        await tray.show()
+        if (target && !target.isDestroyed() && tray.putAway(target)) sayItIsInTheTray()
         return false
       }
       return response === (toTray ? 1 : 0)
@@ -1935,9 +1922,17 @@ async function runUpdateE2E(resultPath: string): Promise<void> {
   }
 }
 
+/** Where the app went and how to really quit it. Said once it is in the tray, not before. */
+function sayItIsInTheTray(): void {
+  const text = currentHostText()
+  void background?.sayTrayNotice(() => notifications.send({ title: text.trayNoticeTitle, body: text.trayNoticeBody }))
+}
+
 function openWindow(): void {
   const preloadPath = join(__dirname, 'preload.cjs')
   const startUrl = DEV_SERVER ?? `${APP_ORIGIN}/index.html`
+  // Solo la primera ventana: el sistema la abrió al iniciar sesión.
+  const startHidden = !mainWindow && (background?.startsHidden(process.argv) ?? false)
 
   mainWindow = createMainWindow({
     preloadPath,
@@ -1950,11 +1945,7 @@ function openWindow(): void {
       // La primera vez se dice dónde quedó la app y cómo salir de verdad.
       const decision = background?.onCloseRequested() ?? { action: 'quit' as const, notice: false }
       if (decision.action === 'hide') {
-        window.hide()
-        if (decision.notice) {
-          const text = currentHostText()
-          notifications.send({ title: text.trayNoticeTitle, body: text.trayNoticeBody })
-        }
+        if (tray.putAway(window) && decision.notice) sayItIsInTheTray()
         return
       }
       // El manejador de ventana no detiene el Engine por su cuenta: delega.
@@ -1962,9 +1953,15 @@ function openWindow(): void {
     },
     isQuitCommitted: () => quitCoordinator.isCommitted(),
     onRevealed: () => markStartup('window'),
-    // Solo la primera ventana: el sistema la abrió al iniciar sesión.
-    startHidden: !mainWindow && (background?.startsHidden(process.argv) ?? false),
+    startHidden,
   })
+  if (startHidden) {
+    // Already hidden, but only the icon brings it back: without one it goes to the taskbar.
+    const window = mainWindow
+    void tray.show().then(() => {
+      if (!window.isDestroyed() && !window.isVisible()) tray.putAway(window)
+    })
+  }
 
   registry.trust(mainWindow.webContents.id)
   const spellWindow = mainWindow
@@ -2036,6 +2033,8 @@ function openWindow(): void {
     // la cadena "null" por no ser un esquema especial.
     if (originOf(url) === TRUSTED_ORIGIN) registry.trust(mainWindow!.webContents.id)
     else registry.revoke()
+    // A click on a notice waits until this page says it can open it.
+    notifications.pageGone()
 
     // El renderer que reservó los slots ya no es el de antes. Una recarga no
     // ejecuta la limpieza de React, así que nadie soltaría esos leases y las
@@ -2045,9 +2044,12 @@ function openWindow(): void {
     for (const lease of layoutCoordinator?.detachAll() ?? []) retirePresentation(lease.sessionId)
   })
 
+  mainWindow.webContents.on('render-process-gone', () => notifications.pageGone())
+
   mainWindow.on('closed', () => {
     registry.revoke()
     handoff.close()
+    notifications.pageGone()
     // Cerrar la ventana no libera las vistas agregadas por sí solo (§6.2,
     // [E8]): se desmontan aquí, y el Engine se entera de que su host se fue.
     inboxWatcher.stop()
@@ -2336,6 +2338,9 @@ function attachSmoke(window: BrowserWindow): void {
  * acceso en ese minuto): avisa y sale sin arrancar nada. La versión vieja
  * abierta bloquearía la carpeta que el instalador tiene que mover, y antes
  * encontraba la actualización otra vez y lanzaba un segundo instalador.
+ *
+ * It answers the click that opened the app, and nothing else would: this one
+ * notice does not follow the switch of «Notificaciones del sistema».
  */
 function announceUpdateRunning(): void {
   logUpdate('info', 'an update is being installed (the installer holds its lock); this launch exits')
@@ -2452,6 +2457,8 @@ if (!app.requestSingleInstanceLock({ handoff: launchRequest, update: launchUpdat
     powerMonitor.on('unlock-screen', () => wakeWord.resume())
     powerMonitor.on('resume', () => wakeWord.resume())
     openWindow()
+    // Behind the window: the click that started Rinari brings that one forward.
+    notifications.start()
     if (launchUpdate) void runRequestedUpdate(updates)
 
     app.on('activate', () => {

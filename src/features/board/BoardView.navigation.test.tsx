@@ -116,6 +116,32 @@ describe('Ctrl+J', () => {
   })
 })
 
+describe('Ctrl+J, with failures', () => {
+  it('goes to what waits for a decision before a failure, and not to a failure you have already seen', async () => {
+    const engine = mount()
+    const [a, b, c] = useBoardStore.getState().panes
+    const kind = (paneId: string) => useBoardStatusStore.getState().byPane[paneId]?.kind
+    const next = () => { act(() => dispatchAction('board-next-needs-you')); return useBoardStore.getState().focusedPaneId }
+    const dispatch = engine.runtime.getState().dispatch
+    act(() => {
+      dispatch(event('turn.started', { turn_id: 'ta', session_id: 'ses_a' }))
+      dispatch(event('turn.failed', { turn_id: 'ta', session_id: 'ses_a', error: 'boom' }))
+    })
+    await waitFor(() => expect(kind(a.paneId)).toBe('failed'))
+    act(() => {
+      dispatch(event('turn.started', { turn_id: 'tc', session_id: 'ses_c' }))
+      dispatch(event('approval.requested', { turn_id: 'tc', session_id: 'ses_c', approval_id: 'apr_c', capability: 'shell.exec', target: 'ls', risk: 'medium', description: 'run', choices: ['deny', 'allow_once'] }))
+    })
+    await waitFor(() => expect(kind(c.paneId)).toBe('needs_you'))
+    act(() => useBoardStore.getState().focusPane(b.paneId))
+    expect([next(), next(), next()]).toEqual([c.paneId, a.paneId, c.paneId])
+    // Seen, it is not one of the pending things any more, even if it is still how the last turn ended.
+    act(() => useBoardAttentionStore.getState().markAllSeen())
+    expect(kind(a.paneId)).toBe('failed')
+    expect([next(), next()]).toEqual([c.paneId, c.paneId])
+  })
+})
+
 describe('dragging a conversation from the sidebar (B.4.2)', () => {
   it('drops between two panes, at the end, or moves one already on the board', () => {
     expect(dropIndex(50, [{ left: 0, width: 300 }, { left: 300, width: 300 }])).toBe(0)

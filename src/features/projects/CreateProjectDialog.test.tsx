@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { installMockPlatform } from '../../test/mockPlatform'
-const { invoke, openFiles } = installMockPlatform()
+const { bridge, invoke, openFiles } = installMockPlatform()
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { chooseOption } from '../../test/select'
@@ -109,6 +109,25 @@ it('a caller can create without a first conversation and take over what happens 
   expect(useCreateProjectStore.getState().options).toEqual({})
 })
 
+it('one for another environment is checked and created there, in its own profile if it does not have the one picked', async () => {
+  const answer = vi.mocked(invoke).getMockImplementation() as (name: string, args: Record<string, unknown>) => Promise<unknown>
+  vi.mocked(invoke).mockImplementation(async (name: string, args: Record<string, unknown> = {}) => {
+    if (name === 'project_create' && args.rinari_profile_id) throw { code: 'INVALID_PARAMS', message: "Unknown 'rinari_profile_id'." }
+    return answer(name, args)
+  })
+  const command = vi.spyOn(bridge, 'command')
+  const onCreated = mount()
+  act(() => useCreateProjectStore.getState().openWith(['/srv/web'], { engine: 'srv_1' }))
+  await screen.findAllByTestId('create-project-row')
+  await waitFor(() => expect((screen.getByTestId('create-project-submit') as HTMLButtonElement).disabled).toBe(false))
+  await userEvent.click(screen.getByTestId('create-project-submit'))
+  await waitFor(() => expect(onCreated).toHaveBeenCalled())
+  const sent = command.mock.calls.filter(([name]) => name === 'project_folders_validate' || name === 'project_create')
+  expect(sent.map(([, , options]) => options)).toEqual(sent.map(() => ({ engine: 'srv_1' })))
+  expect(sent.filter(([name]) => name === 'project_create').map(([, args]) => args?.rinari_profile_id)).toEqual(['default', null])
+  command.mockRestore()
+})
+
 it('«Confiar» starts on, already trusted folders say so, and folders with hooks or MCP start off with a warning (#60)', async () => {
   vi.mocked(invoke).mockImplementation(async (name: string, args: Record<string, unknown> = {}) => {
     if (name === 'project_folders_validate') {
@@ -168,4 +187,17 @@ it('the owner can still turn a warned folder on before creating (#60)', async ()
   await waitFor(() => expect(vi.mocked(invoke).mock.calls.some(([name]) => name === 'project_create')).toBe(true))
   const create = vi.mocked(invoke).mock.calls.find(([name]) => name === 'project_create')!
   expect(create[1]).toMatchObject({ folders: [{ path: '/a/hooked', trust: true }] })
+})
+
+it('the profile picked is switched on where the project was created', async () => {
+  const command = vi.spyOn(bridge, 'command')
+  const onCreated = mount()
+  act(() => useCreateProjectStore.getState().openWith(['/srv/web'], { engine: 'srv_1' }))
+  await screen.findAllByTestId('create-project-row')
+  await chooseOption(screen.getByLabelText('Perfil'), /Trabajo/)
+  await waitFor(() => expect((screen.getByTestId('create-project-submit') as HTMLButtonElement).disabled).toBe(false))
+  await userEvent.click(screen.getByTestId('create-project-submit'))
+  await waitFor(() => expect(onCreated).toHaveBeenCalled())
+  expect(command.mock.calls.filter(([name]) => name === 'bundle_activate').map(([, , options]) => options)).toEqual([{ engine: 'srv_1' }])
+  command.mockRestore()
 })

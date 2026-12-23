@@ -97,6 +97,7 @@ export const useUsageReports = create<UsageReportsState>((set, get) => ({
 }))
 
 const number = (value: number) => value.toLocaleString('en-US')
+const counted = (value: number, one: string) => `${value} ${one}${value === 1 ? '' : 's'}`
 
 /** El informe como texto para copiar o descargar, con el formato que pidió el dueño. */
 export function usageMarkdown(report: UsageReport, labels: { title: string; scope: string }): string {
@@ -130,12 +131,12 @@ export function usageMarkdown(report: UsageReport, labels: { title: string; scop
   }
   if (report.context?.window_tokens) {
     const { used_tokens: used, window_tokens: total } = report.context
-    lines.push('', 'Context:', `  ${used ? number(used) : '—'} of ${number(total)} tokens${used ? ` (${Math.round((100 * used) / total)}%)` : ''} · ${report.compactions} compactions`)
+    lines.push('', 'Context:', `  ${used ? number(used) : '—'} of ${number(total)} tokens${used ? ` (${Math.round((100 * used) / total)}%)` : ''} · ${counted(report.compactions, 'compaction')}`)
   }
   lines.push('', 'Session:')
   for (const row of report.models) {
     lines.push(
-      `  ${row.model_name}: ${row.calls} calls · ${number(row.input_tokens)} input · ${number(row.output_tokens)} output · ` +
+      `  ${row.model_name}: ${counted(row.calls, 'call')} · ${number(row.input_tokens)} input · ${number(row.output_tokens)} output · ` +
         `${number(row.cache_read_tokens)} cache read · ${number(row.cache_write_tokens)} cache write` +
         (row.reasoning_tokens ? ` · ${number(row.reasoning_tokens)} reasoning` : '') +
         (row.cost !== null ? ` · $${row.cost.toFixed(4)}` : ''),
@@ -143,7 +144,7 @@ export function usageMarkdown(report: UsageReport, labels: { title: string; scop
   }
   const totals = report.totals
   lines.push(
-    `  Total: ${totals.calls} calls · ${number(totals.input_tokens)} input · ${number(totals.output_tokens)} output` +
+    `  Total: ${counted(totals.calls, 'call')} · ${number(totals.input_tokens)} input · ${number(totals.output_tokens)} output` +
       (totals.cost !== null && totals.cost !== undefined ? ` · $${totals.cost.toFixed(4)}` : ''),
     '',
     `Tools: ${report.tools.total} (${report.tools.ok} ok, ${report.tools.failed} failed)` +

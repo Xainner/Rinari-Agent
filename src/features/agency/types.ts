@@ -138,6 +138,8 @@ export interface TeamSetupItem {
   catalog_id?: string
   name?: string
   need?: string
+  /** `agency_setup_ready_v1`: the owner's connector it waits for. */
+  connector?: string
   status: 'pending' | 'done'
   /** Cómo se resolvió: `connected:<nombre>`, `assigned:<nombre>` o `manual`. */
   resolution?: string
@@ -320,6 +322,8 @@ export interface PlanPending {
   catalog_id?: string
   name?: string
   need?: string
+  /** One of the owner's that still misses its sign-in. */
+  connector?: string
 }
 
 export interface PlanCheck {
@@ -362,7 +366,8 @@ export interface TeamRoutine {
   /** `flow`: arranca un flujo del equipo sin modelo (`agency_team_builder_v1`). */
   kind?: string
   flow?: { id: string; name: string | null; input: string } | null
-  last: { status: ScheduledRunStatus; finished_at: number | null; summary: string; session_id: string | null } | null
+  /** `reason`: why it ended so, as in the history of its rule; an Engine that does not send it leaves it out. */
+  last: { status: ScheduledRunStatus; finished_at: number | null; summary: string; session_id: string | null; reason?: string | null } | null
 }
 
 /** Quién acepta lo que entrega un paso antes de que empiece el siguiente. */

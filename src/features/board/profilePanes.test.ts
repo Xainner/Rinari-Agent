@@ -20,4 +20,19 @@ describe('one board per profile', () => {
     expect(paneInProfile(pane({ draft: { projectId: null } as BoardPane['draft'] }), data, 'default')).toBe(true)
     expect(paneInProfile(pane({ sessionId: 's_unknown' }), data, 'default')).toBe(true)
   })
+
+  it('until its conversation is loaded, a pane is on the board it was opened in', () => {
+    expect(paneInProfile(pane({ sessionId: 's_unknown', profileId: 'cafe' }), data, 'default')).toBe(false)
+    expect(paneInProfile(pane({ sessionId: 's_unknown', profileId: 'cafe' }), null, 'cafe')).toBe(true)
+    expect(paneInProfile(pane({ draft: { projectId: null } as BoardPane['draft'], profileId: 'cafe' }), data, 'default')).toBe(false)
+    // What the Engine says of the conversation wins over what was kept.
+    expect(paneInProfile(pane({ sessionId: 's_home', profileId: 'cafe' }), data, 'default')).toBe(true)
+  })
+
+  it('a conversation or a project that does not say its profile is not taken for one of the default', () => {
+    const silent = { sessionsById: { s_old: {} }, projects: [{ id: 'prj_old' }] }
+    expect(paneInProfile(pane({ sessionId: 's_old' }), silent, 'cafe')).toBe(true)
+    expect(paneInProfile(pane({ sessionId: 's_old', profileId: 'cafe' }), silent, 'cafe')).toBe(true)
+    expect(paneInProfile(pane({ draft: { projectId: 'prj_old' } as BoardPane['draft'], profileId: 'cafe' }), silent, 'cafe')).toBe(true)
+  })
 })

@@ -1,11 +1,14 @@
+import type { I18nKey } from '../../i18n'
+import { errorText } from '../../services/engine'
 import type { ProviderTab } from '../../stores/ui'
+import type { TurnTimeline } from './types'
 
 /**
  * Por qué falló un turno, a partir de lo que dijo el Engine (`provider_error_code`,
  * `limit_kind`, `http_status`), nunca del texto del mensaje. Sin una causa
  * acreditada devuelve `null` y la vista muestra solo el mensaje recibido.
  */
-export type FailureKind = 'quota' | 'rate' | 'limit' | 'auth' | 'key' | 'access' | 'model' | 'context' | 'request' | 'upstream' | 'stream' | 'engine' | 'disabled'
+export type FailureKind = 'quota' | 'rate' | 'limit' | 'auth' | 'key' | 'access' | 'model' | 'context' | 'request' | 'upstream' | 'stream' | 'engine' | 'disabled' | 'unlisted'
 
 export interface TurnFailure {
   kind: FailureKind
@@ -32,6 +35,8 @@ export function turnFailure(details: Record<string, unknown> | undefined, errorC
   let kind: FailureKind | null = null
   // The owner turned the provider off (#97): nothing was called.
   if (errorCode === 'PROVIDER_DISABLED') kind = 'disabled'
+  // Chosen before it left its provider's list: nothing was called either.
+  else if (errorCode === 'MODEL_NOT_LISTED') kind = 'unlisted'
   else if (code === 'QUOTA_EXHAUSTED') kind = 'quota'
   else if (code === 'RATE_LIMIT') kind = limit === 'rate' ? 'rate' : limit === 'quota' ? 'quota' : 'limit'
   // Uno que llegó de tu biblioteca sin su clave: no se llamó a nadie (E7c).
@@ -61,11 +66,31 @@ export function turnFailure(details: Record<string, unknown> | undefined, errorC
   }
 }
 
+/**
+ * Why a turn failed, in one sentence and in the app's language: its cause, or
+ * the error by its code when none is proven (#68). Where what the provider
+ * answered does not go below (`alone`), it does not send anybody to look there.
+ */
+export function failureText(
+  turn: Pick<TurnTimeline, 'error' | 'errorCode' | 'errorDetails'>,
+  t: (key: I18nKey, vars?: Record<string, string | number>) => string,
+  alone = false,
+): string {
+  const cause = turnFailure(turn.errorDetails, turn.errorCode)
+  if (!cause) return turn.errorCode ? errorText(turn.errorCode, turn.error) : turn.error || t('turnResult.failed')
+  const said = t(alone && cause.kind === 'request' ? 'failure.requestAlone' : `failure.${cause.kind}` as I18nKey, {
+    provider: cause.providerAlias ?? t('failure.theProvider'),
+    model: cause.model ?? t('failure.thisModel'),
+  })
+  return cause.retryAfterS === undefined ? said : `${said} ${t('failure.retryAfter', { seconds: Math.ceil(cause.retryAfterS) })}`
+}
+
 /** Dónde se revisa cada causa en Ajustes > Proveedores; `null` = no hay pantalla que ayude. */
 export function failureTab(kind: FailureKind): ProviderTab | null {
   if (kind === 'quota' || kind === 'rate' || kind === 'limit') return 'usage'
   if (kind === 'key') return 'summary'
   if (kind === 'auth' || kind === 'access') return 'connection'
-  if (kind === 'model') return 'models'
+  // «Probar» and the refresh of the list are there.
+  if (kind === 'model' || kind === 'unlisted') return 'models'
   return null
 }

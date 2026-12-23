@@ -38,7 +38,8 @@ it('shows limits, context, models, tools and warnings, and copies the report as 
   expect(card.textContent).toContain('4 en total')
   expect(card.textContent).toContain('4 veces')
   await waitFor(() => expect(card.textContent).toContain('42 %'))
-  await waitFor(() => expect(card.textContent).toContain('1 compactaciones'))
+  await waitFor(() => expect(card.textContent).toContain('1 compactación'))
+  expect(card.textContent).not.toContain('1 compactaciones')
   expect(card.textContent).not.toContain('Duración')
   await userEvent.click(screen.getByRole('button', { name: /Copiar/ }))
   expect(copied[0]).toContain('Sonnet: 3 calls')
@@ -62,7 +63,7 @@ it('a 0.4.0 snapshot paints its own limits of every provider, context and client
   render(<I18nProvider lang="es"><UsageReportCard report={snapshot} sessionId="ses_a" /></I18nProvider>)
   const card = screen.getByTestId('usage-report')
   expect(card.textContent).toContain('Duración: 1 h 5 min')
-  expect(screen.getByTestId('usage-report-client').textContent).toBe('Rinari Agent 0.4.0 · Engine 0.4.0 · Trabajo · claude-sub / sonnet')
+  expect(screen.getByTestId('usage-report-client').textContent).toBe('Rinari Agent 0.4.0 · Núcleo 0.4.0 · Trabajo · claude-sub / sonnet')
   const limits = card.querySelector('[data-block="limits"]')!
   // In the owner's language, not the Engine's English detail.
   expect(limits.querySelector('[data-provider="p1"]')!.textContent).toContain('aparecen después de la próxima')
@@ -72,12 +73,14 @@ it('a 0.4.0 snapshot paints its own limits of every provider, context and client
   expect(engineApi.contextStatus).not.toHaveBeenCalled()
   await userEvent.click(screen.getByRole('button', { name: /Copiar/ }))
   expect(copied[0]).toContain('Plan limits:\n  claude-sub: not reported (they show after the next one)\n  opencode · 5h: 64% used')
-  expect(copied[0]).toContain('Context:\n  30,000 of 200,000 tokens (15%)')
+  expect(copied[0]).toContain('Context:\n  30,000 of 200,000 tokens (15%) · 1 compaction\n')
 })
 
 it('each warning has its one-tap fix: compact, or see the models', async () => {
   const { engineApi } = await import('../../services/engine')
   const { useUIStore } = await import('../../stores/ui')
+  const { rememberSessionEngine, resetEnvironmentsForTests } = await import('../../platform/environments')
+  rememberSessionEngine('ses_a', 'srv')
   const goSettings = vi.spyOn(useUIStore.getState(), 'goSettings').mockImplementation(() => {})
   const warned: UsageReport = { ...REPORT, warnings: [{ kind: 'large_outputs', count: 2, max: 40_000 }, { kind: 'no_cache', count: 6, model: 'Sonnet' }] }
   render(<I18nProvider lang="es"><UsageReportCard report={warned} sessionId="ses_a" /></I18nProvider>)
@@ -86,7 +89,9 @@ it('each warning has its one-tap fix: compact, or see the models', async () => {
   await userEvent.click(within(card.querySelector('[data-warning="large_outputs"]') as HTMLElement).getByRole('button', { name: 'Compactar ahora' }))
   expect(engineApi.contextCompact).toHaveBeenCalledWith('ses_a')
   await userEvent.click(within(card.querySelector('[data-warning="no_cache"]') as HTMLElement).getByRole('button', { name: 'Ver modelos' }))
-  expect(goSettings).toHaveBeenCalledWith('models')
+  // The models of the environment that conversation is in.
+  expect(goSettings).toHaveBeenCalledWith('models', 'srv')
+  resetEnvironmentsForTests()
 })
 
 it('counts the images created and what they cost (plan 0.4.0 #28)', () => {

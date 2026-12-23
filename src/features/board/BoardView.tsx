@@ -1,13 +1,14 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { toast } from 'sonner'
 import { useI18n } from '../../i18n'
-import { commandMessage, engineApi, isCommandError, type SessionSummary } from '../../services/engine'
-import { workRoot } from '../projects/workRoot'
+import type { SessionSummary } from '../../services/engine'
+import { engineOfSession } from '../../platform/environments'
+import { folderKey, workRoot } from '../projects/workRoot'
 import { ResizeHandle } from '../../components/ui/resize-handle'
 import { useDragResize } from '../../hooks/useDragResize'
 import { useEngineCommands, useEngineData } from '../engine/EngineContext'
-import { isSessionHidden } from '../engine/sessionVisibility'
-import { useProfilePanes } from './profilePanes'
+import { focusedPane, paneEngine, useProfilePanes } from './profilePanes'
+import { resolutionForState, resolveSession } from './resolveSession'
 import { useUIStore } from '../../stores/ui'
 import {
   PANE_MAX_WIDTH,
@@ -22,6 +23,7 @@ import BoardEmptyState from './BoardEmptyState'
 import BoardToolbar from './BoardToolbar'
 import SessionPane from './SessionPane'
 import { COLUMN_WIDTH } from './CollapsedPaneStrip'
+import { openDraftOnBoard, openOnBoard } from './boardCommands'
 import { useBoardNavigation } from './useBoardNavigation'
 import { SESSION_DRAG_TYPE, dropIndex, isSessionDrag } from './boardDrag'
 import { useBoardAttentionStore } from '../../stores/boardAttention'
@@ -33,6 +35,10 @@ export interface BoardActions {
 
 /** Ancho mínimo de un panel desplegado con «Ajustar a la vista» (CSS `.is-fit-to-view`). */
 const FIT_MIN_PANE_WIDTH = 320
+/** After the unfolding of a pane (CSS `pane-unfold`, 0.34 s). */
+const UNFOLDED_MS = 380
+/** Just under the light on the edge of a pane you were taken to (CSS `pane-pointed`, 1.6 s). */
+const POINTED_MS = 1500
 /**
  * Plegado, un panel es una columna con su estado (~200 px) si caben todas
  * junto a los desplegados; si no, todos caen a la tira de 48 px (plan-boards
@@ -46,9 +52,10 @@ export function collapsedVariantFor(panes: BoardPane[], fitToView: boolean, avai
   return expanded + strips + columns * COLUMN_WIDTH <= available ? 'column' : 'strip'
 }
 
-function canonicalRoot(session: SessionSummary | undefined): string | null {
-  if (!session || session.kind !== 'PROJECT') return null
-  return workRoot(session)
+/** The folder where a conversation of a project works: the same path of two environments is two of them. */
+function workFolder(session: SessionSummary | undefined): string | null {
+  const root = session?.kind === 'PROJECT' ? workRoot(session) : null
+  return session && root ? folderKey(root, engineOfSession(session.id)) : null
 }
 
 /** Separador entre paneles: ajusta siempre el panel expandido a su izquierda. */
@@ -77,13 +84,6 @@ function PaneResizer({ pane }: { pane: BoardPane }) {
  * reconcile autoritativo de las sesiones persistidas. El runtime no depende
  * de que este componente esté montado.
  */
-/** Un panel solo se retira por un estado de archivo (closed/archived) o por
- * inexistencia. `interrupted`/`stopped` son estados de runtime: la sesión
- * sigue visible y `session.open` la reanuda, igual que en el sidebar. */
-function resolutionForState(state: SessionSummary['state']): SessionResolution {
-  return isSessionHidden({ state }) ? { status: state as 'closed' | 'archived' } : { status: 'active' }
-}
-
 export default function BoardView({ actionsRef }: { actionsRef?: MutableRefObject<BoardActions> }) {
   const { t } = useI18n()
   const commands = useEngineCommands()
@@ -93,8 +93,7 @@ export default function BoardView({ actionsRef }: { actionsRef?: MutableRefObjec
   const panes = useProfilePanes()
   const fitToView = useBoardStore((state) => state.fitToView)
   const focusedPaneId = useBoardStore((state) => state.focusedPaneId)
-  const softLimit = useBoardStore((state) => state.softLimit)
-  const addPane = useBoardStore((state) => state.addPane)
+  const pointed = useBoardStore((state) => state.pointedPane)
   const removePane = useBoardStore((state) => state.removePane)
   const focusPane = useBoardStore((state) => state.focusPane)
   const reconcile = useBoardStore((state) => state.reconcileResolvedSessions)
@@ -151,21 +150,9 @@ export default function BoardView({ actionsRef }: { actionsRef?: MutableRefObjec
   }, [fitToView, panes])
 
   // -- alta ----------------------------------------------------------------
-  const warnSoftLimit = useCallback(() => {
-    if (softLimit > 0 && panes.length >= softLimit) {
-      toast.warning(t('board.softLimit', { n: softLimit }), { id: 'board-soft-limit' })
-    }
-  }, [panes.length, softLimit, t])
-
   const addSession = useCallback((sessionId: string) => {
-    warnSoftLimit()
-    addPane(sessionId, { focus: true })
-  }, [addPane, warnSoftLimit])
-  const addDraftPane = useBoardStore((state) => state.addDraftPane)
-  const addDraft = useCallback((projectId: string | null) => {
-    warnSoftLimit()
-    addDraftPane(projectId, { focus: true })
-  }, [addDraftPane, warnSoftLimit])
+    if (!openOnBoard(sessionId)) toast.info(t('board.addPane.alreadyThere'), { id: 'board-already-there' })
+  }, [t])
 
   // -- soltar una conversación de la barra lateral (B.4.2) -------------------
   const [drop, setDrop] = useState<{ index: number; x: number } | null>(null)
@@ -208,17 +195,15 @@ export default function BoardView({ actionsRef }: { actionsRef?: MutableRefObjec
       const pane = all[existing]
       // Quitarlo de su sitio corre una posición lo que estaba detrás.
       useBoardStore.getState().movePane(pane.paneId, target > existing ? target - 1 : target)
-      focusPane(pane.paneId)
-      return
     }
-    warnSoftLimit()
-    addPane(sessionId, { focus: true, atIndex: target })
-  }, [addPane, dropAt, focusPane, panes, warnSoftLimit])
+    openOnBoard(sessionId, { atIndex: target })
+  }, [dropAt, panes])
 
   const openAddDialog = useCallback(() => setDialogOpen(true), [])
   const removeFocused = useCallback(() => {
-    if (focusedPaneId) removePane(focusedPaneId)
-  }, [focusedPaneId, removePane])
+    const pane = focusedPane()
+    if (pane) removePane(pane.paneId)
+  }, [removePane])
 
   useEffect(() => {
     if (!actionsRef) return
@@ -235,26 +220,8 @@ export default function BoardView({ actionsRef }: { actionsRef?: MutableRefObjec
     // La generación del Engine es dependencia del efecto: un cambio cancela
     // esta pasada y arranca otra sobre el proceso nuevo.
     let cancelled = false
-    void (async () => {
-      const resolved: Record<string, SessionResolution> = {}
-      for (const pane of useBoardStore.getState().panes) {
-        // Un borrador aún no tiene sesión que resolver.
-        if (isDraftPane(pane)) continue
-        const known = data.sessionsById[pane.sessionId]
-        if (known) {
-          resolved[pane.sessionId] = resolutionForState(known.state)
-          continue
-        }
-        try {
-          const row = (await engineApi.sessionGet(pane.sessionId)).session
-          resolved[pane.sessionId] = resolutionForState(row.state)
-        } catch (error) {
-          resolved[pane.sessionId] = isCommandError(error) && (error.code === 'NOT_FOUND' || error.code === 'SESSION_NOT_FOUND')
-            ? { status: 'not_found' }
-            : { status: 'unknown', message: commandMessage(error) }
-        }
-        if (cancelled) return
-      }
+    let dropped = 0
+    const settle = (resolved: Record<string, SessionResolution>) => {
       if (cancelled) return
       const outcome = reconcile(resolved)
       // Solo la eliminación autoritativa limpia los recibos de lectura; quitar
@@ -262,10 +229,20 @@ export default function BoardView({ actionsRef }: { actionsRef?: MutableRefObjec
       for (const removed of outcome.removed) {
         if (removed.status === 'not_found') useBoardAttentionStore.getState().forgetSession(removed.sessionId)
       }
-      if (outcome.removed.length > 0) {
-        toast.info(t('board.panesDropped', { n: outcome.removed.length }), { id: 'board-panes-dropped' })
-      }
-    })()
+      if (outcome.removed.length === 0) return
+      dropped += outcome.removed.length
+      toast.info(t('board.panesDropped', { n: dropped }), { id: 'board-panes-dropped' })
+    }
+    const known: Record<string, SessionResolution> = {}
+    for (const pane of useBoardStore.getState().panes) {
+      // Un borrador aún no tiene sesión que resolver.
+      if (isDraftPane(pane)) continue
+      const row = data.sessionsById[pane.sessionId]
+      if (row) known[pane.sessionId] = resolutionForState(row.state)
+      // Each on its own: an environment that takes long does not hold the rest.
+      else void resolveSession(pane.sessionId, t).then((resolution) => settle({ [pane.sessionId]: resolution }))
+    }
+    settle(known)
     return () => {
       cancelled = true
     }
@@ -276,20 +253,29 @@ export default function BoardView({ actionsRef }: { actionsRef?: MutableRefObjec
   useEffect(() => {
     if (!focusedPaneId || !canvasRef.current) return
     const element = [...canvasRef.current.querySelectorAll<HTMLElement>('[data-pane-id]')].find((node) => node.dataset.paneId === focusedPaneId)
+    if (typeof element?.scrollIntoView !== 'function') return
     const reduced = useUIStore.getState().reduceMotion || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    if (typeof element?.scrollIntoView === 'function') {
-      element.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: reduced ? 'auto' : 'smooth' })
-    }
-  }, [focusedPaneId])
+    const bring = () => element.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: reduced ? 'auto' : 'smooth' })
+    bring()
+    if (element.dataset.motion !== 'expand') return
+    // One that is unfolding is still narrow: once open, all of it comes into view.
+    const timer = window.setTimeout(bring, UNFOLDED_MS)
+    return () => window.clearTimeout(timer)
+  }, [focusedPaneId, pointed])
+  useEffect(() => {
+    if (!pointed) return
+    const timer = window.setTimeout(() => useBoardStore.setState({ pointedPane: null }), POINTED_MS)
+    return () => window.clearTimeout(timer)
+  }, [pointed])
 
-  // -- raíces compartidas ---------------------------------------------------
+  // -- carpetas compartidas -------------------------------------------------
   const sharedRoots = useMemo(() => {
     const counts = new Map<string, number>()
     for (const pane of panes) {
-      const root = canonicalRoot(data.sessionsById[pane.sessionId])
-      if (root) counts.set(root, (counts.get(root) ?? 0) + 1)
+      const folder = workFolder(data.sessionsById[pane.sessionId])
+      if (folder) counts.set(folder, (counts.get(folder) ?? 0) + 1)
     }
-    return new Set([...counts.entries()].filter(([, count]) => count > 1).map(([root]) => root))
+    return new Set([...counts.entries()].filter(([, count]) => count > 1).map(([folder]) => folder))
   }, [panes, data.sessionsById])
 
   const openSingle = useCallback((sessionId: string) => {
@@ -320,19 +306,20 @@ export default function BoardView({ actionsRef }: { actionsRef?: MutableRefObjec
           <>
             <div ref={paneRowRef} className="board-pane-row">
               {panes.map((pane, index) => {
-                const root = canonicalRoot(data.sessionsById[pane.sessionId])
+                const folder = workFolder(data.sessionsById[pane.sessionId])
                 return (
                   <Fragment key={pane.paneId}>
                     <SessionPane
                       pane={pane}
                       focused={pane.paneId === focusedPaneId}
-                      sharedRoot={root !== null && sharedRoots.has(root)}
+                      pointed={pane.paneId === pointed?.paneId}
+                      sharedRoot={folder !== null && sharedRoots.has(folder)}
                       canMoveLeft={index > 0}
                       canMoveRight={index < panes.length - 1}
                       onFocus={focusPane}
                       onOpenSingle={openSingle}
                       onRemove={removePane}
-                      onOpenProviders={() => goSettings('providers')}
+                      onOpenProviders={() => goSettings('providers', paneEngine(pane))}
                       collapsedVariant={collapsedVariant}
                     />
                     {!pane.collapsed && !fitToView && <PaneResizer pane={pane} />}
@@ -343,7 +330,7 @@ export default function BoardView({ actionsRef }: { actionsRef?: MutableRefObjec
           </>
         )}
       </div>
-      <AddPaneDialog open={dialogOpen} onOpenChange={setDialogOpen} onAdded={addSession} onAddDraft={addDraft} />
+      <AddPaneDialog open={dialogOpen} onOpenChange={setDialogOpen} onAdded={addSession} onAddDraft={openDraftOnBoard} />
     </div>
   )
 }

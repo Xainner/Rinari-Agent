@@ -2,10 +2,12 @@
 
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { I18nProvider } from '../../i18n'
 import { engineApi, type SkillCandidate, type SkillEntry } from '../../services/engine'
 import { useEnvironments, type EnvironmentView } from '../../stores/environments'
+import { useUIStore } from '../../stores/ui'
 import SkillsView from './SkillsView'
 import { runSkillJob } from './skillJobs'
 
@@ -93,6 +95,17 @@ describe('Ajustes > Skills', () => {
     await userEvent.click(await screen.findByRole('switch', { name: 'Desactivar debug' }))
     expect(engineApi.skillSetEnabled).toHaveBeenCalledWith('debug', false)
     await waitFor(() => expect(engineApi.skillList).toHaveBeenCalledTimes(2))
+  })
+
+  it('one opened from a notice that is gone says so and leaves its list, not a card that loads for ever', async () => {
+    const said = vi.spyOn(toast, 'error').mockReturnValue('')
+    vi.mocked(engineApi.skillGet).mockRejectedValue('Esa skill no existe.')
+    useUIStore.getState().openSkill('release-notes', 'local')
+    renderView()
+    await waitFor(() => expect(said).toHaveBeenCalledWith('Esa skill no existe.'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(await screen.findByText('pdf-tools')).toBeTruthy()
+    useUIStore.getState().goChat()
   })
 
   it('revisa antes de instalar y confirma el hash solo si hubo hallazgos', async () => {

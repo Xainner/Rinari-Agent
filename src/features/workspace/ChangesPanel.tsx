@@ -8,9 +8,12 @@ import { useI18n } from '../../i18n'
 /** Cambios del worktree: estado git + archivos + diff unificado por archivo. */
 export default function ChangesPanel({
   path,
+  engine,
   onFiles,
 }: {
   path: string
+  /** The environment of that folder, if it is not the one in use. */
+  engine?: string
   onFiles: (files: string[]) => void
 }) {
   const { t } = useI18n()
@@ -30,7 +33,7 @@ export default function ChangesPanel({
 
   const reload = useCallback(async () => {
     try {
-      const result = await engineApi.projectChanges(path)
+      const result = await engineApi.projectChanges(path, engine)
       setAvailable(result.available)
       setBranch(result.branch)
       setDirty(result.dirty)
@@ -41,7 +44,7 @@ export default function ChangesPanel({
       toast.error(commandMessage(err))
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path])
+  }, [path, engine])
 
   useEffect(() => {
     setSelected(null)
@@ -61,7 +64,7 @@ export default function ChangesPanel({
     setDiff(null)
     setLoadingDiff(true)
     try {
-      const result = await engineApi.projectDiff(path, file)
+      const result = await engineApi.projectDiff(path, file, undefined, engine)
       if (id !== request.current) return
       setBinary(Boolean(result.binary))
       setDiff(result.binary ? '' : result.diff)

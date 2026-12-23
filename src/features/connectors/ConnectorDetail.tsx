@@ -4,6 +4,7 @@ import { ArrowLeft, ExternalLink, Folder, LoaderCircle, RotateCcw, ShieldCheck, 
 import {
   commandMessage,
   engineApi,
+  type McpCatalog,
   type McpDecision,
   type McpHintKey,
   type McpTest,
@@ -15,12 +16,12 @@ import { ProgressBar } from '../../components/ui/progress-bar'
 import { Select } from '../../components/ui/select'
 import { SearchField } from '../../components/ui/SearchField'
 import { platform } from '../../platform'
-import { isOAuth, isRemote, type ConnectorCapabilities } from './connectorModel'
+import { isOAuth, isRemote, isUnbound, type ConnectorCapabilities } from './connectorModel'
 import { ConnectorLogo } from './ConnectorLogo'
 import { TestResult } from './McpServerDialog'
 import { SegChoice } from './SegChoice'
 import { SegTabPanel, SegTabs } from './SegTabs'
-import { useConnectorEvents, type ConnectorLogEntry } from './connectorStore'
+import { connectorsOf, useConnectorEvents, type ConnectorLogEntry } from './connectorStore'
 import { AccountLine, KindChip, PrimaryButton, serverSummary, StateChip, StateHint, type ConnectorActions } from './ConnectorParts'
 import type { ConnectorItem } from './useConnectors'
 
@@ -113,20 +114,20 @@ type HintChoice = 'server' | 'yes' | 'no'
 
 function ToolsPanel({ item, actions }: { item: ConnectorItem; actions: ConnectorActions }) {
   const { t } = useI18n()
-  const { server } = item
+  const { engine, server } = item
   const scope = server.scope === 'project' ? 'project' : undefined
   const [data, setData] = useState<McpToolPermissions | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [saving, setSaving] = useState<string | null>(null)
-  const tick = useConnectorEvents((state) => state.tick)
+  const tick = useConnectorEvents((state) => connectorsOf(state, engine).tick)
   // Cada lectura lleva su número y un cambio guardado sube el contador: una lectura
   // que empezó antes y vuelve después no deshace lo que el dueño acaba de elegir.
   const version = useRef(0)
 
   useEffect(() => {
     const id = ++version.current
-    engineApi.mcpToolsList(server.name, scope).then((result) => { if (id === version.current) { setData(result.server); setError(null) } }).catch((err) => { if (id === version.current) setError(commandMessage(err)) })
+    engineApi.mcpToolsList(server.name, scope, engine).then((result) => { if (id === version.current) { setData(result.server); setError(null) } }).catch((err) => { if (id === version.current) setError(commandMessage(err)) })
   }, [server.name, scope, tick])
 
   async function save(key: string, change: () => Promise<{ server: McpToolPermissions }>) {
@@ -154,6 +155,7 @@ function ToolsPanel({ item, actions }: { item: ConnectorItem; actions: Connector
   const decisionOptions = DECISIONS.map((value) => ({ value, label: t(`connectors.decision.${value}` as I18nKey) }))
   return (
     <div className="space-y-3" data-testid="connector-tools">
+      <CatalogNotes catalog={data.catalog ?? server.connection?.catalog} />
       <div className="connector-default">
         <div className="min-w-0 flex-1">
           <p className="text-[13px] font-semibold text-[var(--text)]" id="connector-default-label">{t('connectors.tools.default')}</p>
@@ -165,14 +167,14 @@ function ToolsPanel({ item, actions }: { item: ConnectorItem; actions: Connector
           disabled={saving !== null}
           testId="connector-default"
           options={[{ value: 'mode', label: t('connectors.decision.mode') }, ...decisionOptions]}
-          onChange={(value) => void save('default', () => engineApi.mcpToolsSetDefault({ name: server.name, decision: value === 'mode' ? null : value, scope }))}
+          onChange={(value) => void save('default', () => engineApi.mcpToolsSetDefault({ name: server.name, decision: value === 'mode' ? null : value, scope }, engine))}
         />
       </div>
 
       {data.tools.length === 0 ? (
         <div className="text-[13px] text-[var(--text-muted)]">
           <p>{t(server.enabled ? 'connectors.tools.empty' : 'connectors.tools.emptyDisabled')}</p>
-          {server.enabled && <button type="button" className="btn btn-secondary btn-sm mt-2" onClick={() => actions.reconnect(item)}><RotateCcw size={13} /> {t('connectors.action.reconnect')}</button>}
+          {server.enabled && !item.shadowed && !isUnbound(server) && <button type="button" className="btn btn-secondary btn-sm mt-2" onClick={() => actions.reconnect(item)}><RotateCcw size={13} /> {t('connectors.action.reconnect')}</button>}
         </div>
       ) : (
         <>
@@ -180,13 +182,28 @@ function ToolsPanel({ item, actions }: { item: ConnectorItem; actions: Connector
           <ul className="connector-tools" aria-label={t('connectors.tools.list')}>
             {tools.map((tool) => (
               <ToolRow key={tool.name} tool={tool} busy={saving === tool.name} options={decisionOptions}
-                onDecision={(decision) => void save(tool.name, () => engineApi.mcpToolsSet({ name: server.name, tool: tool.name, decision, scope }))}
-                onHint={(hint, choice) => void save(tool.name, () => engineApi.mcpToolsSet({ name: server.name, tool: tool.name, annotations: { [hint]: choice === 'server' ? null : choice === 'yes' }, scope }))}
+                onDecision={(decision) => void save(tool.name, () => engineApi.mcpToolsSet({ name: server.name, tool: tool.name, decision, scope }, engine))}
+                onHint={(hint, choice) => void save(tool.name, () => engineApi.mcpToolsSet({ name: server.name, tool: tool.name, annotations: { [hint]: choice === 'server' ? null : choice === 'yes' }, scope }, engine))}
               />
             ))}
           </ul>
         </>
       )}
+    </div>
+  )
+}
+
+/** What the last reading of the tools left short: said here, where the list is. */
+function CatalogNotes({ catalog }: { catalog?: McpCatalog | null }) {
+  const { t } = useI18n()
+  if (!catalog || (!catalog.partial && !catalog.refresh_error && !catalog.left_out?.length)) return null
+  return (
+    <div className="connector-hint" data-tone="warning" data-testid="connector-catalog">
+      {catalog.refresh_error && <p title={catalog.refresh_error.message}>{t('connectors.tools.refreshFailed')}</p>}
+      {catalog.partial && <p>{t('connectors.tools.partial')}</p>}
+      {catalog.left_out?.map((row) => (
+        <p key={row.reason}>{t(`connectors.tools.leftOut.${row.reason}.${row.count === 1 ? 'one' : 'many'}` as I18nKey, { n: row.count, names: row.names.join(', ') })}</p>
+      ))}
     </div>
   )
 }
@@ -262,7 +279,8 @@ function ToolRow({ tool, busy, options, onDecision, onHint }: {
 
 function ConnectionPanel({ item, caps, actions, testing, result }: { item: ConnectorItem; caps: ConnectorCapabilities; actions: ConnectorActions; testing: string | null; result?: McpTest }) {
   const { t, lang } = useI18n()
-  const { server, entry, auth } = item
+  const { server, entry, auth, shadowed } = item
+  const unbound = isUnbound(server)
   const remote = isRemote(server)
   const [trust, setTrust] = useState<boolean | null>(null)
   const root = server.scope === 'project' ? server.project_root ?? null : null
@@ -296,7 +314,7 @@ function ConnectionPanel({ item, caps, actions, testing, result }: { item: Conne
             </div>
           )}
         </dd>
-        {caps.background && connection && (
+        {caps.background && connection && !unbound && (
           <>
             <dt>{t('connectors.detail.attempts')}</dt>
             <dd>{t('connectors.detail.attemptsValue', { n: connection.attempts })}{connection.changed_at ? ` · ${formatTime(connection.changed_at, lang)}` : ''}</dd>
@@ -320,16 +338,16 @@ function ConnectionPanel({ item, caps, actions, testing, result }: { item: Conne
       )}
 
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="btn btn-secondary btn-sm" disabled={testing !== null} aria-busy={testing === server.name || undefined} onClick={() => actions.test(item)} data-testid="connector-detail-test">
-          {testing === server.name && <LoaderCircle size={13} className="r-spin" />} {t('mcp.test')}
-        </button>
-        {caps.remote && <button type="button" className="btn btn-ghost btn-sm" onClick={() => actions.edit(item)}>{t('mcp.edit')}</button>}
+        {!shadowed && !unbound && <button type="button" className="btn btn-secondary btn-sm" disabled={testing !== null} aria-busy={testing === item.key || undefined} onClick={() => actions.test(item)} data-testid="connector-detail-test">
+          {testing === item.key && <LoaderCircle size={13} className="r-spin" />} {t('mcp.test')}
+        </button>}
+        {!unbound && caps.remote && <button type="button" className="btn btn-ghost btn-sm" onClick={() => actions.edit(item)}>{t('mcp.edit')}</button>}
         {caps.oauth && isOAuth(server) && auth && (auth.signed_in || auth.reauth_required) && <button type="button" className="btn btn-ghost btn-sm" onClick={() => actions.signOut(item)}>{t('connectors.signOut')}</button>}
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => actions.toggle(item)}>{server.enabled ? t('connectors.action.disable') : t('connectors.action.enable')}</button>
+        {!unbound && <button type="button" className="btn btn-ghost btn-sm" onClick={() => actions.toggle(item)}>{server.enabled ? t('connectors.action.disable') : t('connectors.action.enable')}</button>}
         {entry?.docs_url && <button type="button" className="btn btn-quiet btn-sm" onClick={() => void platform().opener.openUrl(entry.docs_url).catch(() => undefined)}><ExternalLink size={13} /> {t('connectors.docs')}</button>}
         <button type="button" className="btn btn-quiet btn-sm text-[var(--danger)]" onClick={() => actions.remove(item)}>{t('connectors.remove')}</button>
       </div>
-      {result && testing !== server.name && <TestResult result={result} oauthSupported={caps.oauth} />}
+      {result && testing !== item.key && <TestResult result={result} oauthSupported={caps.oauth} />}
     </div>
   )
 }
@@ -347,7 +365,7 @@ function logText(t: (key: I18nKey, vars?: Record<string, string | number>) => st
 
 function ActivityPanel({ item }: { item: ConnectorItem }) {
   const { t, lang } = useI18n()
-  const log = useConnectorEvents((state) => state.log)
+  const log = useConnectorEvents((state) => connectorsOf(state, item.engine).log)
   const entries = log.filter((entry) => entry.server === item.server.name)
   return (
     <div className="space-y-2" data-testid="connector-activity">

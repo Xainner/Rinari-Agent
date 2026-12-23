@@ -1,6 +1,7 @@
 import { toast } from 'sonner'
 import { commandMessage, engineApi } from '../../services/engine'
 import { dispatchAction } from '../../services/actions'
+import { engineOfSession } from '../../platform/environments'
 import { useUIStore } from '../../stores/ui'
 import { translate } from '../../i18n'
 import { useGoalStore } from '../goal/goalStore'
@@ -112,11 +113,12 @@ async function autocompact(deps: UiCommandDeps, text: string): Promise<boolean> 
       toast.error(translate(lang, 'autocompact.invalid'))
       return false
     }
-    const settings = await engineApi.contextSettingsGet()
+    const engine = engineOfSession(deps.sessionId) ?? undefined
+    const settings = await engineApi.contextSettingsGet(engine)
     const own = { ...(settings.model_compact_at ?? {}) }
     if (amount === null) delete own[modelId]
     else own[modelId] = amount
-    await engineApi.contextSettingsSet({ ...settings, model_compact_at: own })
+    await engineApi.contextSettingsSet({ ...settings, model_compact_at: own }, engine)
   }
   const now = text.trim() ? await engineApi.contextStatus({ session_id: deps.sessionId }) : status
   const model = now.model_alias ?? modelId
@@ -173,7 +175,7 @@ export async function runUiCommand(name: string, text: string, deps: UiCommandDe
       case 'diff':
         return workspace('changes')
       case 'skills':
-        useUIStore.getState().goSettings('skills')
+        useUIStore.getState().goSettings('skills', engineOfSession(deps.sessionId))
         return true
       case 'fork':
         await deps.fork(deps.sessionId)

@@ -3,7 +3,7 @@
 // 2. La búsqueda filtra y abre las tarjetas que coinciden («proxy» → Red).
 // 3. Almacenamiento enseña su barra segmentada; «Probar conexión» una fila por proveedor.
 // 4. Abrir y cerrar una tarjeta no hace saltar a las demás de columna.
-// 5. Motor: límite de arranque, la barra del arranque y el entorno; Actualizaciones.
+// 5. Núcleo: límite de arranque, la barra del arranque y el entorno; Actualizaciones.
 const assert = require('node:assert/strict')
 const { clickText, evaluate, input, menuShortcut, report, scenario, screenshot, settleAnimations, useLocalModel, wait } = require('../harness.cjs')
 
@@ -42,10 +42,10 @@ scenario(async () => {
   await settleAnimations()
   await screenshot('open')
 
-  // 5. Motor (#70/#96): the startup limit as tabs, the startup as a bar and the environment table; Updates.
+  // 5. Núcleo (#70/#96): the startup limit as tabs, the startup as a bar and the environment table; Updates.
   await clickText('Almacenamiento', `${PAGE} .adv-card-head`, { includes: true })
   await clickText('Red', `${PAGE} .adv-card-head`, { includes: true })
-  await clickText('Motor', `${PAGE} .adv-card-head`, { includes: true })
+  await clickText('Núcleo', `${PAGE} .adv-card-head`, { includes: true })
   await wait(`Boolean(document.querySelector('[data-testid="startup-limit"] .seg-tab-pill'))`)
   await wait(`document.querySelectorAll('[data-testid="startup-timeline"] .adv-startup-bar span').length >= 2`)
   await clickText('Actualizaciones', `${PAGE} .adv-card-head`, { includes: true })
@@ -55,7 +55,7 @@ scenario(async () => {
   await screenshot('engine')
 
   // 6. Diagnóstico (#96): detailed logs, the logs folder, the diagnostic and «Exportar para revisión».
-  await clickText('Motor', `${PAGE} .adv-card-head`, { includes: true })
+  await clickText('Núcleo', `${PAGE} .adv-card-head`, { includes: true })
   await clickText('Actualizaciones', `${PAGE} .adv-card-head`, { includes: true })
   await clickText('Diagnóstico', `${PAGE} .adv-card-head`, { includes: true })
   await wait(`Boolean(document.querySelector('[data-testid="adv-review-export"]'))`)

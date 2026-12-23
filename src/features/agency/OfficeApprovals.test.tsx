@@ -31,6 +31,9 @@ describe('the office shows what its posts wait for', () => {
     expect(screen.getByText('fs.patch site/index.html')).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Permitir una vez' }))
     expect(resolveApproval).toHaveBeenCalledWith('ap1', 'allow_once')
+    // The lasting answer too, as on its card in the conversation.
+    await userEvent.click(screen.getByRole('button', { name: 'En este chat' }))
+    expect(resolveApproval).toHaveBeenCalledWith('ap1', 'allow_session')
     await userEvent.click(screen.getByRole('button', { name: /Abrir su puesto/ }))
     expect(selectSession).toHaveBeenCalledWith('ses_copy')
   })

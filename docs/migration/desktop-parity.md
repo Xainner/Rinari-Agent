@@ -6,8 +6,8 @@ iniciales vinieron de la captura de Tauri 0.1.3 hecha para la migración, y
 desde entonces el fichero es el inventario de Electron. La regla para añadir
 un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 
-- Comandos: **401**
-- Respaldados por Engine: **395**
+- Comandos: **403**
+- Respaldados por Engine: **397**
 - Resueltos por el host: **6**
 - Adaptadores manuales fail-closed: **8**
 - Imports Tauri activos: **0**
@@ -140,7 +140,6 @@ un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 | `mcp_catalog_add` | engine | `mcp.catalog.add` | `src/services/engine.ts` |
 | `mcp_catalog_list` | engine | `mcp.catalog.list` | `src/services/engine.ts` |
 | `mcp_create` | engine | `mcp.create` | `src/services/engine.ts` |
-| `mcp_get` | engine | `mcp.get` | **ninguno** |
 | `mcp_import_apply` | engine | `mcp.import.apply` | `src/services/engine.ts` |
 | `mcp_import_scan` | engine | `mcp.import.scan` | `src/services/engine.ts` |
 | `mcp_list` | engine | `mcp.list` | `src/services/engine.ts` |
@@ -175,7 +174,7 @@ un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 | `model_discovery_start` | engine | `model.discovery.start` | **ninguno** |
 | `model_get` | engine | `model.get` | `src/services/engine.ts` |
 | `model_hidden_list` | engine | `model.hidden.list` | `src/services/engine.ts` |
-| `model_list` | engine | `model.list` | `src/services/engine.ts` |
+| `model_list` | engine | `model.list` | **ninguno** |
 | `model_refresh` | engine | `model.refresh` | `src/services/engine.ts` |
 | `model_remove` | engine | `model.remove` | **ninguno** |
 | `model_test` | engine | `model.test` | **ninguno** |
@@ -208,8 +207,6 @@ un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 | `presence_set` | engine | `presence.set` | `src/services/engine.ts` |
 | `process_orphan_stop` | engine | `process.orphan.stop` | `src/services/processes.ts` |
 | `process_orphans_list` | engine | `process.orphans.list` | `src/services/processes.ts` |
-| `process_persistent_list` | engine | `process.persistent.list` | **ninguno** |
-| `process_persistent_stop` | engine | `process.persistent.stop` | **ninguno** |
 | `project_add` | engine | `project.add` | **ninguno** |
 | `project_changes` | engine | `project.changes` | `src/services/engine.ts` |
 | `project_create` | engine | `project.create` | **ninguno** |
@@ -267,12 +264,17 @@ un comando o una intención está en AGENTS.md, «Comandos e intenciones».
 | `resume_settings_set` | engine | `resume.settings.set` | `src/services/engine.ts` |
 | `schedule_create` | engine | `schedule.create` | `src/services/engine.ts` |
 | `schedule_delete` | engine | `schedule.delete` | `src/services/engine.ts` |
+| `schedule_delivery_confirm` | engine | `schedule.delivery.confirm` | `src/services/engine.ts` |
+| `schedule_delivery_retry` | engine | `schedule.delivery.retry` | `src/services/engine.ts` |
 | `schedule_get` | engine | `schedule.get` | **ninguno** |
 | `schedule_grant` | engine | `schedule.grant` | `src/services/engine.ts` |
 | `schedule_list` | engine | `schedule.list` | **ninguno** |
+| `schedule_preview` | engine | `schedule.preview` | `src/services/engine.ts` |
 | `schedule_rehearse` | engine | `schedule.rehearse` | **ninguno** |
+| `schedule_run_get` | engine | `schedule.run.get` | **ninguno** |
 | `schedule_run_now` | engine | `schedule.run_now` | `src/services/engine.ts` |
-| `schedule_runs` | engine | `schedule.runs` | `src/services/engine.ts` |
+| `schedule_runs` | engine | `schedule.runs` | **ninguno** |
+| `schedule_seen` | engine | `schedule.seen` | `src/services/engine.ts` |
 | `schedule_update` | engine | `schedule.update` | `src/services/engine.ts` |
 | `session_archive` | engine | `session.archive` | `src/services/engine.ts` |
 | `session_checklist_clear` | engine | `session.checklist.clear` | `src/services/engine.ts` |

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Folder, FolderOpen, MessageSquare, MessageSquarePlus, Search } from 'lucide-react'
 import { useI18n } from '../../i18n'
-import { engineApi, type ProjectSummary, type SessionSummary } from '../../services/engine'
+import { engineApi, type ProjectSummary } from '../../services/engine'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../../components/ui/dialog'
 import {
   AlertDialog,
@@ -15,10 +15,13 @@ import {
 } from '../../components/ui/alert-dialog'
 import { projectDisplayName } from '../projects/workspaceModel'
 import { useEngineCommands, useEngineData } from '../engine/EngineContext'
-import { isDraftPane, useBoardStore } from '../../stores/board'
+import { useBoardStore } from '../../stores/board'
+import { useProfilePanes } from './profilePanes'
+import { panesOnFolderOf } from './sharedFolder'
 import { useProjectExpansionStore } from '../../stores/projectExpansion'
-import { inProfile, useProfileStore } from '../profiles/profileStore'
+import { onBoardOf, useBoardProfile } from './profilePanes'
 import { useCreateProjectStore } from '../projects/createProjectStore'
+import { useEnvironments } from '../../stores/environments'
 import { SearchClearButton } from '../../components/ui/SearchField'
 import { useFolderPicker } from '../remote/useFolderPicker'
 
@@ -27,7 +30,7 @@ const SEARCH_THRESHOLD = 8
 export interface AddPaneDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** Se llama con una sesión existente elegida; el llamador añade el panel. */
+  /** Se llama con una sesión existente elegida; el llamador añade el panel, o lleva al que ya tiene. */
   onAdded: (sessionId: string) => void
   /**
    * Conversación nueva (general o de un proyecto): el llamador añade un panel
@@ -47,17 +50,21 @@ type PendingProject = { project: ProjectSummary; sharedWith: string[] }
  */
 export default function AddPaneDialog({ open, onOpenChange, onAdded, onAddDraft }: AddPaneDialogProps) {
   const { t } = useI18n()
-  const { pickFolders, dialog: folderDialog } = useFolderPicker()
+  // Una carpeta es de donde nacería una conversación nueva, no de lo que haya
+  // abierto en Normal: desde aquí no se ve.
+  const engine = useEnvironments((state) => state.defaultEngine)
+  const { pickFolders, dialog: folderDialog } = useFolderPicker(engine)
   const commands = useEngineCommands()
   const data = useEngineData()
   const panes = useBoardStore((state) => state.panes)
   const [query, setQuery] = useState('')
   const [pendingProject, setPendingProject] = useState<PendingProject | null>(null)
 
-  const boardSessionIds = useMemo(() => new Set(panes.map((pane) => pane.sessionId)), [panes])
-  const activeProfileId = useProfileStore((state) => state.activeId)
+  const shown = useProfilePanes()
+  const onBoard = useMemo(() => new Set(shown.map((pane) => pane.sessionId)), [shown])
+  const activeProfileId = useBoardProfile()
   const visibleProjects = useMemo(
-    () => data.projects.filter((project) => !project.archived && inProfile(project, activeProfileId)),
+    () => data.projects.filter((project) => !project.archived && onBoardOf(project.rinari_profile_id, activeProfileId)),
     [data.projects, activeProfileId],
   )
   const projects = useMemo(() => {
@@ -68,28 +75,15 @@ export default function AddPaneDialog({ open, onOpenChange, onAdded, onAddDraft 
   }, [visibleProjects, query])
   const existingSessions = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase()
+    // The ones of the sidebar: one that was interrupted is there too, to go on with it.
     return data.sessions.filter((session) =>
-      session.state === 'active' &&
-      inProfile(session, activeProfileId) &&
-      !boardSessionIds.has(session.id) &&
+      onBoardOf(session.rinari_profile_id, activeProfileId) &&
       (!needle || (session.title ?? '').toLocaleLowerCase().includes(needle)),
     )
-  }, [boardSessionIds, data.sessions, query, activeProfileId])
+  }, [data.sessions, query, activeProfileId])
 
-  /** Sesiones del board que ya trabajan sobre la misma raíz canónica. */
-  const sharedWith = (project: ProjectSummary): string[] => [
-    ...panes
-      .map((pane) => data.sessionsById[pane.sessionId])
-      .filter((session): session is SessionSummary => Boolean(session))
-      .filter((session) => {
-        if (session.project_id && session.project_id === project.id) return true
-        const root = session.project_root
-        return root !== null && (root === project.root || root === project.canonical_root)
-      })
-      .map((session) => session.title || session.id),
-    // Un borrador del mismo proyecto también ocupa esa raíz.
-    ...panes.filter((pane) => isDraftPane(pane) && pane.draft.projectId === project.id).map(() => t('sidebar.newChat')),
-  ]
+  /** Paneles del board que ya escriben en su carpeta. */
+  const sharedWith = (project: ProjectSummary) => panesOnFolderOf(project, panes, data.sessionsById, t('sidebar.newChat'))
 
   const finish = (sessionId: string) => {
     onAdded(sessionId)
@@ -127,7 +121,7 @@ export default function AddPaneDialog({ open, onOpenChange, onAdded, onAddDraft 
     // Una carpeta de un proyecto ya visible abre ese proyecto, como elegirlo en la
     // lista. Lo decide el Engine: compara rutas canónicas (nombres cortos de
     // Windows, enlaces, mayúsculas), cosa que el renderer no puede hacer.
-    const owner = await engineApi.projectFoldersValidate([picked])
+    const owner = await engineApi.projectFoldersValidate([picked], undefined, engine)
       .then((result) => result.folders[0]?.error)
       .catch(() => null)
     const existing = owner?.code === 'IN_PROJECT'
@@ -144,6 +138,7 @@ export default function AddPaneDialog({ open, onOpenChange, onAdded, onAddDraft 
     setQuery('')
     useCreateProjectStore.getState().openWith([picked], {
       openSession: false,
+      engine,
       onCreated: (project) => {
         void commands.refreshProjects()
         onAddDraft(project.id)
@@ -214,6 +209,8 @@ export default function AddPaneDialog({ open, onOpenChange, onAdded, onAddDraft 
                       <span className="block truncate text-sm text-[var(--text)]">{session.title || t('sidebar.newChat')}</span>
                       <span className="block truncate font-mono text-[11px] text-[var(--text-subtle)]">{session.project_root ?? t('board.addPane.generalChat')}</span>
                     </span>
+                    {/* Choosing it goes to its pane. */}
+                    {onBoard.has(session.id) && <span className="r-chip shrink-0">{t('sidebar.onBoard')}</span>}
                   </button>
                 ))}
               </section>

@@ -260,7 +260,11 @@ export interface HostServices {
   contextMenu: { show(request: ContextMenuRequest): Promise<void> }
   notifications: {
     support(): { canSend: boolean; canActivateTarget: boolean }
-    send(notification: SystemNotificationRequest): boolean
+    send(notification: SystemNotificationRequest): Promise<boolean>
+    /** El interruptor del dueño: apagado, tampoco salen los avisos propios de main. */
+    setEnabled(enabled: boolean): void
+    /** Hasta que la app puede abrir lo que dice un aviso, su clic espera en main. */
+    setListening(listening: boolean): void
   }
   updates: {
     check(): Promise<unknown>
@@ -700,6 +704,20 @@ export function registerIpc(registry: SenderRegistry, services: HostServices): (
     [
       CHANNEL.notificationsSend,
       guarded(registry, (_event, request) => services.notifications.send(assertNotification(request))),
+    ],
+    [
+      CHANNEL.notificationsSetEnabled,
+      guarded(registry, (_event, enabled) => {
+        if (typeof enabled !== 'boolean') throw new ValidationError('enabled must be a boolean')
+        services.notifications.setEnabled(enabled)
+      }),
+    ],
+    [
+      CHANNEL.notificationsSetListening,
+      guarded(registry, (_event, listening) => {
+        if (typeof listening !== 'boolean') throw new ValidationError('listening must be a boolean')
+        services.notifications.setListening(listening)
+      }),
     ],
     [CHANNEL.updatesCheck, guarded(registry, () => services.updates.check())],
     [CHANNEL.updatesDownload, guarded(registry, () => services.updates.download())],

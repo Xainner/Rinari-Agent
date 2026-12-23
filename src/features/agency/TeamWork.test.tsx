@@ -114,6 +114,17 @@ it('lists the routines in words and creates one for a teammate', async () => {
   expect(api.agencyCreateRoutine).toHaveBeenCalledWith('team_1', 'agent_w', 'Resumen', { kind: 'interval', minutes: 60 }, 'Resume el día')
 })
 
+it('a routine whose result never got here says so and why; one that comes without a reason, as it ended', async () => {
+  const [done] = overview().routines
+  const lost = { ...done, id: 'sch_2', last: { ...done.last!, reason: 'not delivered: Image is no longer in Diseño' } }
+  api.agencyTeamOverview.mockResolvedValueOnce({ ...overview(), routines: [done, lost] })
+  wrap(<TeamWorkPanel teamId="team_1" />)
+  const chip = await screen.findByText('Sin entregar')
+  expect(chip.dataset.tone).toBe('warning')
+  expect(chip.title).toBe('No se entregó: Image ya no está en Diseño.')
+  expect(screen.getByText('Completada').title).toBe('')
+})
+
 it('builds a flow step by step and runs one with what it starts from', async () => {
   wrap(<TeamWorkPanel teamId="team_1" />)
   await screen.findByTestId('agency-flow')
@@ -155,7 +166,7 @@ it('shows the spend of today and of 7 days, and the board in figures, on the tea
   await waitFor(() => expect(spent.textContent).toContain('Últimos 7 días'))
   expect(spent.textContent).toContain('9000')
   expect(spent.textContent).toContain('Image')
-  expect(screen.getByTestId('agency-team-board-counts').textContent).toContain('1 abiertos · 2 por revisar · 0 trabados')
+  expect(screen.getByTestId('agency-team-board-counts').textContent).toContain('1 abierto · 2 por revisar · 0 trabados')
 })
 
 it('words a flow in the office and folds what each step delivered', async () => {
@@ -200,4 +211,17 @@ it('pauses, resumes and deletes a routine from the panel without asking the agen
   expect(api.scheduleDelete).not.toHaveBeenCalled()
   await userEvent.click(screen.getByTestId('agency-routine-delete-confirm'))
   expect(api.scheduleDelete).toHaveBeenCalledWith('sch_1')
+})
+
+it("the routines of a server's team are paused and deleted there, whatever is in use", async () => {
+  render(
+    <I18nProvider lang="es">
+      <AgencyDataContext.Provider value={{ agents: [writer, image], teams: [team], engine: 'srv', reload: () => {} }}><TeamWorkPanel teamId="team_1" /></AgencyDataContext.Provider>
+    </I18nProvider>,
+  )
+  await userEvent.click(await screen.findByTestId('agency-routine-toggle'))
+  expect(api.scheduleUpdate).toHaveBeenCalledWith('sch_1', { enabled: false }, 'srv')
+  await userEvent.click(screen.getByTestId('agency-routine-delete'))
+  await userEvent.click(screen.getByTestId('agency-routine-delete-confirm'))
+  expect(api.scheduleDelete).toHaveBeenCalledWith('sch_1', 'srv')
 })

@@ -12,7 +12,7 @@ import AgentAvatar from './AgentAvatar'
 import { RinariAvatar } from '../rinari/RinariAvatar'
 import { OfficeApprovals } from './OfficeApprovals'
 import { openErrand } from './OfficePanels'
-import { useAgencyData } from './AgencyData'
+import { useAgencyData, useAgencyWhere } from './AgencyData'
 import { agencyReason } from './agencyReason'
 import { CHAIN_MAX_HOPS, chainReasonKey, chainResumeText } from './chainStop'
 import { postState, type PostState } from './postState'
@@ -157,6 +157,7 @@ function FlowNotice({ message, members }: { message: OfficeMessage; members: Age
  * último mensaje de esa cadena (una cadena nueva, con sus saltos a cero).
  */
 function ChainStopped({ message, messages, team }: { message: OfficeMessage; messages: OfficeMessage[]; team: AgencyTeam }) {
+  const where = useAgencyWhere()
   const { t } = useI18n()
   const notice = message.notice?.kind === 'stopped' ? message.notice : null
   const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle')
@@ -166,7 +167,7 @@ function ChainStopped({ message, messages, team }: { message: OfficeMessage; mes
     if (!text || state !== 'idle') return
     setState('sending')
     try {
-      await engineApi.agencyOfficePost(team.id, text)
+      await engineApi.agencyOfficePost(team.id, text, ...where)
       setState('sent')
     } catch (error) {
       setState('idle')
@@ -213,6 +214,7 @@ function stateLabel(state: PostState, t: ReturnType<typeof useI18n>['t']): strin
  * el mensaje abre el recado con ese título.
  */
 export default function OfficeView({ team, agents }: OfficeViewProps) {
+  const where = useAgencyWhere()
   const { t } = useI18n()
   const { status, halted, reload: reloadAgency } = useAgencyData()
   const [messages, setMessages] = useState<OfficeMessage[]>([])
@@ -242,14 +244,14 @@ export default function OfficeView({ team, agents }: OfficeViewProps) {
   const reload = useCallback(async () => {
     const mine = ++seq.current
     try {
-      const result = await engineApi.agencyTeam(team.id)
+      const result = await engineApi.agencyTeam(team.id, ...where)
       if (mine !== seq.current) return
       setMessages(result.messages)
       setErrands(result.errands)
     } catch (error) {
       toast.error(commandMessage(error))
     }
-  }, [team.id])
+  }, [team.id, where])
 
   useTeamEvents(team.id, useCallback(() => void reload(), [reload]))
 
@@ -372,7 +374,7 @@ export default function OfficeView({ team, agents }: OfficeViewProps) {
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              onClick={() => void engineApi.agencyResumeTeam(team.id)
+              onClick={() => void engineApi.agencyResumeTeam(team.id, ...where)
                 .then(() => { toast.success(t('agency.team.resumed', { name: team.name })); void reloadAgency() })
                 .catch((error) => toast.error(commandMessage(error)))}
               data-testid="agency-team-resume"
@@ -397,6 +399,7 @@ const COMPOSER_MAX = 220
  * texto, que sigue al cuadro); la lista de agentes sale encima, pegada a él.
  */
 function OfficeComposer({ team, members, onPosted }: { team: AgencyTeam; members: AgencyAgent[]; onPosted: () => void }) {
+  const where = useAgencyWhere()
   const { t } = useI18n()
   const [text, setText] = useState('')
   const [caret, setCaret] = useState(0)
@@ -463,7 +466,7 @@ function OfficeComposer({ team, members, onPosted }: { team: AgencyTeam; members
     setText('')
     setCaret(0)
     try {
-      await engineApi.agencyOfficePost(team.id, message)
+      await engineApi.agencyOfficePost(team.id, message, ...where)
       onPosted()
     } catch (error) {
       // Back in the box, unless the owner already wrote something new there.

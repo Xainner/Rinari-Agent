@@ -8,6 +8,7 @@ const toastWarning = vi.hoisted(() => vi.fn())
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { warning: toastWarning, error: vi.fn(), success: vi.fn(), info: vi.fn() }) }))
 
 import { I18nProvider } from '../../i18n'
+import { rememberSessionEngine } from '../../platform/environments'
 import type { EngineState, ModelSummary, SessionSummary } from '../../services/engine'
 import { useComposerStore } from '../../stores/composer'
 import { useSessionUiStore } from '../../stores/sessionUi'
@@ -199,6 +200,36 @@ describe('useEngineSession per-session primitives', () => {
     expect(sets[0][1]).toMatchObject({ reference: 's2', model: 'm-local', provider: 'ollama' })
   })
 
+  it('preparing files and adding a model are asked for where the conversation lives, not in the environment in use', async () => {
+    const hook = await mount([session('s1')])
+    rememberSessionEngine('ses_far', 'srv_1')
+    const base = vi.mocked(invoke).getMockImplementation() as (command: string, args?: unknown) => Promise<unknown>
+    let stopped = false
+    vi.mocked(invoke).mockImplementation(async (name: string, args?: unknown) => {
+      if (name === 'attachment_prepare_start') return { job_id: 'job_1', status: 'preparing' }
+      if (name === 'attachment_prepare_get') return { status: stopped ? 'cancelled' : 'preparing' }
+      if (name === 'attachment_prepare_cancel') { stopped = true; return {} }
+      if (name === 'model_add') return { model: models[1] }
+      return base(name, args)
+    })
+    const command = vi.spyOn(bridge, 'command')
+    const where = (name: string) => command.mock.calls.filter(([called]) => called === name).map(([, , options]) => options?.engine)
+    const files = [{ id: 'a1', path: 'C:/doc.pdf', name: 'doc.pdf' }] as never[]
+    await act(async () => {
+      const preparing = hook.result.current.prepareAttachmentsFor('ses_far', files).catch((error: Error) => error)
+      // The job has no more than a number: its conversation says whose it is.
+      await vi.waitFor(() => expect(where('attachment_prepare_get')).toContain('srv_1'))
+      await hook.result.current.cancelAttachmentPreparationFor('ses_far', files)
+      expect(await preparing).toBeInstanceOf(Error)
+      await hook.result.current.useModelFor('ses_far', { ...models[1], saved: false, capabilities: { source: 'catalog', vision: true } })
+    })
+    expect(new Set(where('attachment_prepare_get'))).toEqual(new Set(['srv_1']))
+    expect(where('attachment_prepare_cancel')).toEqual(['srv_1'])
+    expect(where('model_add')).toEqual(['srv_1'])
+    expect(command.mock.calls.find(([name]) => name === 'model_add')?.[1]).toMatchObject({ capabilities: { source: 'catalog', vision: true } })
+    command.mockRestore()
+  })
+
   it('a message is not sent with the old model when the one just picked could not be set; the next one goes', async () => {
     const hook = await mount([session('s1')])
     failNext('session_model_set')
@@ -365,6 +396,25 @@ describe('new conversations are drafts until their first message', () => {
     expect(commandsNamed('session_create')).toHaveLength(1)
   })
 
+  it('what is typed while the first message is on its way goes on in the new conversation', async () => {
+    const hook = await mount([session('s1')])
+    act(() => hook.result.current.openDraft('proj_a'))
+    const release = holdNext('turn_start')
+    let sent: Promise<boolean> = Promise.resolve(false)
+    await act(async () => {
+      sent = hook.result.current.send('Primero')
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(commandsNamed('session_create')).toHaveLength(1))
+    useComposerStore.getState().setTextFor('draft:project:proj_a', 'Y otra cosa')
+    await act(async () => {
+      release()
+      await sent
+    })
+    expect(useComposerStore.getState().getDraft('ses_new').text).toBe('Y otra cosa')
+    expect(useComposerStore.getState().getDraft('draft:project:proj_a').text).toBe('')
+  })
+
   it('a failed first turn keeps the draft and the retry reuses the created session', async () => {
     const hook = await mount([session('s1')])
     const base = vi.mocked(invoke).getMockImplementation() as (command: string, args?: unknown) => Promise<unknown>
@@ -413,6 +463,15 @@ describe('new conversations are drafts until their first message', () => {
       expect.objectContaining({ reference: 'ses_new', model: 'm-local' }),
     ])
     expect(commandsNamed('turn_start')[0][1]).toMatchObject({ session_id: 'ses_new', message: 'hola' })
+  })
+
+  it('a Boards draft is created in the environment of its pane, not in the one in use', async () => {
+    const hook = await mount([session('s1')])
+    const command = vi.spyOn(bridge, 'command')
+    const draft: ConversationDraft = { key: 'draft:pane:p1', projectId: null, mode: 'build', permissionProfile: 'workspace' }
+    await act(async () => { await hook.result.current.materializeDraft({ ...draft, engine: 'srv_1' }, { activate: false }) })
+    expect(command.mock.calls.find(([name]) => name === 'session_create')?.[2]).toEqual({ engine: 'srv_1' })
+    command.mockRestore()
   })
 
   it('a Normal draft whose new default model could not be set creates nothing and sends nothing', async () => {

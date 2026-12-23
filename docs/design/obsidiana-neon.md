@@ -105,7 +105,7 @@ Codex).
 3. ¿Dice la verdad? Un dato desconocido no se muestra como cero; «solicitado» no es «hecho»; una opción que no funciona no se ofrece.
 4. ¿Entra y sale con el movimiento de §5, y respeta «Reducir animaciones»?
 5. ¿Funciona con teclado, foco visible, etiquetas accesibles y sin depender solo del color?
-6. ¿Lenguaje llano? En la interfaz no se dice «Engine» ni «motor»: se dice Rinari, «esta versión de Rinari» o el núcleo cuando hace falta.
+6. ¿Lenguaje llano? En la interfaz no se dice «Engine» ni «motor»: se dice Rinari, «esta versión de Rinari» o el núcleo cuando hace falta. Un contador lleva su singular en el mismo texto, `{n} {n|agente|agentes}`; un test falla si dice «1 agentes».
 7. ¿Conserva los ganchos de las pruebas nativas (`tests/ui`)? Clases, `data-*` y `aria-label` que usan los escenarios no se renombran sin actualizar el escenario.
 8. Si añade movimiento, ¿las pruebas que miden geometría esperan a que acabe? Antes de medir, espera las animaciones finitas (`document.getAnimations()` sin las infinitas, como en `tests/ui/boards-fit`). Para comprobar que algo no rebota o sí se anima, muestrea cuadro a cuadro con `requestAnimationFrame` (como `dock-pill-resize` y `boards-fold` en `ui-tour`) en lugar de fiarte de una captura.
 9. ¿Rinari aparece una sola vez por contexto? En Boards su cara vive en la cabecera del panel y sigue el turno en curso; dentro del chat del panel no se repite.

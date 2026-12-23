@@ -13,6 +13,7 @@ import {
   AlertDialogTitle,
 } from '../../components/ui/alert-dialog'
 import { useProfileName } from '../../components/app-shell/SidebarIdentity'
+import { contextEngine, homeOfSession, LOCAL_ENGINE } from '../../platform/environments'
 import { useProfileStore } from './profileStore'
 
 interface PendingMove {
@@ -45,10 +46,15 @@ export function useProfileMoves(projects: ProjectSummary[]): {
     return profile ? nameOf(profile) : id
   }
 
-  function announce(message: string, profileId: string) {
+  // «View» activates the profile where what moved lives, not in the environment in use.
+  function view(profileId: string, home: string) {
+    return home === contextEngine() ? activate(profileId) : activate(profileId, home)
+  }
+
+  function announce(message: string, profileId: string, home: string) {
     touch()
     toast.success(message, {
-      action: { label: t('profiles.view', { name: profileName(profileId) }), onClick: () => void activate(profileId).catch(() => {}) },
+      action: { label: t('profiles.view', { name: profileName(profileId) }), onClick: () => void view(profileId, home).catch(() => {}) },
     })
   }
 
@@ -57,7 +63,7 @@ export function useProfileMoves(projects: ProjectSummary[]): {
     try {
       await engineApi.sessionMoveProfile(session.id, profileId, policy)
       const key = policy === 'move_project' ? 'profiles.movedProject' : 'profiles.moved'
-      announce(t(key, { name: profileName(profileId) }), profileId)
+      announce(t(key, { name: profileName(profileId) }), profileId, session.engine ?? homeOfSession(session.id))
       setPending(null)
     } catch (error) {
       toast.error(commandMessage(error))
@@ -76,7 +82,7 @@ export function useProfileMoves(projects: ProjectSummary[]): {
 
   function moveProject(project: ProjectSummary, profileId: string) {
     void engineApi.projectMoveProfile(project.id, profileId)
-      .then((result) => announce(t('profiles.movedProjectCount', { name: profileName(profileId), n: result.session_ids.length }), profileId))
+      .then((result) => announce(t('profiles.movedProjectCount', { name: profileName(profileId), n: result.session_ids.length }), profileId, project.engine ?? LOCAL_ENGINE))
       .catch((error) => toast.error(commandMessage(error)))
   }
 

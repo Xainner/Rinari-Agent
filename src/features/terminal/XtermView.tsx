@@ -21,6 +21,8 @@ function themeFromTokens(element: HTMLElement): ITheme {
 
 export interface XtermViewProps {
   ptyId: string
+  /** The environment it runs in. */
+  engine?: string
   fontSize: number
   exited: boolean
   /** Tomar el foco al montarse: solo si el usuario la acaba de abrir o elegir. */
@@ -35,7 +37,7 @@ export interface XtermViewProps {
  * en el repintado se descarta. Desmontarla (cambiar de pestaña o cerrar el
  * dock) no cierra el PTY: al volver se repinta igual.
  */
-export default function XtermView({ ptyId, fontSize, exited, autoFocus = false }: XtermViewProps) {
+export default function XtermView({ ptyId, engine, fontSize, exited, autoFocus = false }: XtermViewProps) {
   const host = useRef<HTMLDivElement>(null)
   const terminal = useRef<Terminal | null>(null)
   const refitRef = useRef<() => void>(() => undefined)
@@ -99,7 +101,7 @@ export default function XtermView({ ptyId, fontSize, exited, autoFocus = false }
       if (disposed) stop()
       else unlisten = stop
       // Repintar después de suscribirse: lo que llegue mientras tanto espera.
-      return engineApi.ptyRead(ptyId)
+      return engineApi.ptyRead(ptyId, engine)
     }).then((snapshot) => {
       if (disposed || !snapshot) return
       replaying = true
@@ -119,7 +121,7 @@ export default function XtermView({ ptyId, fontSize, exited, autoFocus = false }
 
     const input = term.onData((data) => {
       if (exitedRef.current || replaying) return
-      void engineApi.ptyWrite(ptyId, data).catch(() => undefined)
+      void engineApi.ptyWrite(ptyId, data, engine).catch(() => undefined)
     })
 
     let size = { cols: 0, rows: 0 }
@@ -138,7 +140,7 @@ export default function XtermView({ ptyId, fontSize, exited, autoFocus = false }
       size = { cols: term.cols, rows: term.rows }
       clearTimeout(timer)
       timer = setTimeout(() => {
-        if (!exitedRef.current) void engineApi.ptyResize(ptyId, size.cols, size.rows).catch(() => undefined)
+        if (!exitedRef.current) void engineApi.ptyResize(ptyId, size.cols, size.rows, engine).catch(() => undefined)
       }, 80)
     }
     refitRef.current = refit
@@ -159,7 +161,7 @@ export default function XtermView({ ptyId, fontSize, exited, autoFocus = false }
     }
     // fontSize se aplica abajo sin recrear la terminal.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ptyId])
+  }, [ptyId, engine])
 
   useEffect(() => {
     if (!terminal.current || terminal.current.options.fontSize === fontSize) return

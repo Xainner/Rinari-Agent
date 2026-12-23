@@ -171,6 +171,36 @@ describe('«Recordado» dice dónde quedó y deja moverlo (#75)', () => {
   })
 })
 
+it('undoes and approves where the conversation lives, whichever environment is in use', async () => {
+  const { TurnSessionContext } = await import('../activity/turnSession')
+  const { rememberSessionEngine, resetEnvironmentsForTests } = await import('../../platform/environments')
+  rememberSessionEngine('ses_far', 'srv')
+  // The environment in use does not know it: it used to answer «gone», and the card said «Olvidado».
+  bridge.mockCommand('memory_get', (args, engine) => {
+    if (engine !== 'srv') throw { code: 'NOT_FOUND', message: 'unknown memory' }
+    return { record: { id: args.id, revision: 3 } }
+  })
+  bridge.mockCommand('memory_forget', (args) => ({ id: args.id, forgotten: true }))
+  bridge.mockCommand('memory_candidate_resolve', (args) => ({ id: args.id, status: 'approved', memory_id: 'm7' }))
+  render(
+    <I18nProvider lang="es">
+      <TurnSessionContext.Provider value="ses_far">
+        <MemoryActivityCard item={rememberedItem} />
+        <MemoryActivityCard item={candidateItem} />
+      </TurnSessionContext.Provider>
+    </I18nProvider>,
+  )
+  await userEvent.click(within(screen.getByTestId('memory-remembered')).getByRole('button', { name: 'Deshacer' }))
+  await waitFor(() => expect(screen.getByTestId('memory-remembered').getAttribute('data-status')).toBe('forgotten'))
+  await userEvent.click(within(screen.getByTestId('memory-candidate')).getByRole('button', { name: 'Aprobar' }))
+  await waitFor(() => expect(screen.getByTestId('memory-candidate').getAttribute('data-status')).toBe('approved'))
+  expect(bridge.calls.filter((call) => /forget|resolve/.test(call.name))).toEqual([
+    { name: 'memory_forget', args: { id: 'm1', expected_revision: 3, undo: true }, engine: 'srv' },
+    { name: 'memory_candidate_resolve', args: { id: 'c1', decision: 'allow_once' }, engine: 'srv' },
+  ])
+  resetEnvironmentsForTests()
+})
+
 describe('al terminar el turno, «Recordé» queda en una línea (15-dic)', () => {
   const card = (live: boolean) => <I18nProvider lang="es"><MemoryActivityCard item={rememberedItem} live={live} /></I18nProvider>
 

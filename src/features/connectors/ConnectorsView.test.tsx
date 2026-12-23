@@ -3,6 +3,7 @@ import { installMockPlatform } from '../../test/mockPlatform'
 const { bridge } = installMockPlatform()
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { toast } from 'sonner'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { I18nProvider } from '../../i18n'
 import { engineApi, type McpCatalogEntry, type McpServer, type McpToolPermissions } from '../../services/engine'
@@ -63,12 +64,39 @@ it('shows each connector with its chip, its real state and the plain-language hi
   expect(document.body.textContent).not.toContain('Conectado')
 })
 
+it('what a notice names opens; one that is gone says so on the list, and an unread list says nothing', async () => {
+  const { useUIStore } = await import('../../stores/ui')
+  const said = vi.spyOn(toast, 'info').mockReturnValue('')
+  useUIStore.getState().openConnector('notion', 'local')
+  mount()
+  expect(await screen.findByTestId('connector-detail')).toBeTruthy()
+  expect(said).not.toHaveBeenCalled()
+  // Another notice, with that one still open: the list is the closest there is.
+  act(() => useUIStore.getState().openConnector('drive', 'local'))
+  await waitFor(() => expect(said).toHaveBeenCalledWith('drive', { description: 'Ya no existe: puede que se haya borrado o cerrado.' }))
+  expect(screen.queryByTestId('connector-detail')).toBeNull()
+  expect(await findCard('files')).toBeTruthy()
+  expect(useUIStore.getState().connectorFocus).toBeNull()
+  cleanup()
+
+  said.mockClear()
+  vi.spyOn(engineApi, 'mcpList').mockRejectedValue(new Error('offline'))
+  act(() => useUIStore.getState().openConnector('drive', 'local'))
+  mount()
+  await waitFor(() => expect(document.body.textContent).toContain('offline'))
+  expect(said).not.toHaveBeenCalled()
+  // Still to be opened when it can be read.
+  expect(useUIStore.getState().connectorFocus).toBe('drive')
+  act(() => useUIStore.getState().goChat())
+  useUIStore.getState().clearConnectorFocus()
+})
+
 it('reconnects and follows the state from the event, not from the click', async () => {
   const reconnect = vi.spyOn(engineApi, 'mcpReconnect').mockResolvedValue({ server: { ...local, status: 'connecting' } })
   mount()
   const user = userEvent.setup()
   await user.click(await within(await findCard('files')).findByRole('button', { name: 'Reconectar' }))
-  expect(reconnect).toHaveBeenCalledWith('files')
+  expect(reconnect).toHaveBeenCalledWith('files', 'local')
   act(() => bridge.emitEngineEvent({ type: 'event', event: 'mcp.status.changed', payload: { name: 'files', status: 'connected', connection: { tools: 3, resources: false, attempts: 4 } } }))
   await waitFor(() => expect(within(card('files')).getByText('Conectado')).toBeTruthy())
   expect(card('files').textContent).toContain('3 herramientas')
@@ -79,7 +107,7 @@ it('signs in with progress from the events and says «signed in», not «connect
   mount()
   const user = userEvent.setup()
   await user.click(await within(await findCard('notion')).findByRole('button', { name: 'Iniciar sesión' }))
-  expect(start).toHaveBeenCalledWith('notion')
+  expect(start).toHaveBeenCalledWith('notion', 'local')
   const dialog = await screen.findByTestId('connector-signin')
   expect(await within(dialog).findByText('Abrí tu navegador. Termina de iniciar sesión ahí.')).toBeTruthy()
   act(() => bridge.emitEngineEvent({ type: 'event', event: 'mcp.auth.progress', payload: { name: 'notion', flow_id: 'f1', stage: 'exchanging_code' } }))
@@ -98,7 +126,7 @@ it('cancels a pending sign-in and explains a refused one', async () => {
   const dialog = await screen.findByTestId('connector-signin')
   expect(await within(dialog).findByText(/No pude abrir el navegador/)).toBeTruthy()
   await user.click(within(dialog).getByRole('button', { name: 'Cancelar inicio de sesión' }))
-  expect(cancel).toHaveBeenCalledWith('notion')
+  expect(cancel).toHaveBeenCalledWith('notion', 'local')
   await waitFor(() => expect(screen.queryByTestId('connector-signin')).toBeNull())
 
   vi.spyOn(engineApi, 'mcpAuthStart').mockRejectedValueOnce({ code: 'MCP_AUTH_FAILED', message: 'no client', details: { code: 'OAUTH_CLIENT_REQUIRED', hint: 'oauth_client_required', message: 'needs a client' } })
@@ -120,7 +148,7 @@ it('cancelling while the sign-in still starts cancels it in the Engine, and the 
   act(() => bridge.emitEngineEvent({ type: 'event', event: 'mcp.auth.progress', payload: { name: 'notion', flow_id: 'f9', stage: 'registering' } }))
   await waitFor(() => expect(dialog.querySelector('[data-state="current"]')?.textContent).toContain('Preparar el cliente'))
   await user.click(within(dialog).getByRole('button', { name: 'Cancelar inicio de sesión' }))
-  expect(cancel).toHaveBeenCalledWith('notion')
+  expect(cancel).toHaveBeenCalledWith('notion', 'local')
   await waitFor(() => expect(screen.queryByTestId('connector-signin')).toBeNull())
   // If the Engine still answered with a sign-in waiting for the browser, it is cancelled too.
   await act(async () => resolve({ name: 'notion', flow_id: 'f9', authorize_url: 'https://auth.example/a', redirect_uri: 'http://127.0.0.1:5555/callback', browser_opened: true, client: 'registered' }))
@@ -135,12 +163,43 @@ it('leaving Conectores mid sign-in cancels it and does not start another on retu
   await user.click(await within(await findCard('notion')).findByRole('button', { name: 'Iniciar sesión' }))
   await screen.findByTestId('connector-signin')
   view.unmount()
-  expect(cancel).toHaveBeenCalledWith('notion')
+  expect(cancel).toHaveBeenCalledWith('notion', 'local')
   expect(useSignIn.getState().name).toBeNull()
   mount()
   await findCard('notion')
   expect(screen.queryByTestId('connector-signin')).toBeNull()
   expect(start).toHaveBeenCalledTimes(1)
+})
+
+it('cancels a sign-in where it was asked, whatever environment is in use by then', async () => {
+  const { setContextEngine } = await import('../../platform/environments')
+  vi.spyOn(engineApi, 'mcpAuthStart').mockReturnValue(new Promise(() => {}))
+  const cancel = vi.spyOn(engineApi, 'mcpAuthCancel').mockResolvedValue({ name: 'notion', cancelled: true })
+  const view = mount()
+  const user = userEvent.setup()
+  await user.click(await within(await findCard('notion')).findByRole('button', { name: 'Iniciar sesión' }))
+  await screen.findByTestId('connector-signin')
+  try {
+    // Leaving Settings goes back to the environment of the open conversation.
+    act(() => setContextEngine('srv'))
+    view.unmount()
+    expect(cancel).toHaveBeenCalledWith('notion', 'local')
+  } finally {
+    setContextEngine('local')
+  }
+})
+
+it('what a connector of the same name does in another environment is not told here', async () => {
+  mount()
+  const user = userEvent.setup()
+  const files = await findCard('files')
+  act(() => bridge.emitEngineEvent({ type: 'event', event: 'mcp.status.changed', payload: { name: 'files', status: 'connected', connection: { tools: 3, resources: false, attempts: 1 } } }))
+  act(() => bridge.emitEngineEvent({ type: 'event', event: 'mcp.status.changed', engine: 'srv', payload: { name: 'files', status: 'reauth_required' } }))
+  expect(await within(files).findByText('Conectado')).toBeTruthy()
+  expect(within(files).queryByText('Hay que reconectar')).toBeNull()
+  await user.click(within(files).getByRole('button', { name: 'Detalles' }))
+  await user.click(within(await screen.findByTestId('connector-detail')).getByRole('tab', { name: 'Actividad' }))
+  expect((await screen.findByTestId('connector-activity')).querySelectorAll('li')).toHaveLength(1)
 })
 
 it('sets Allow / Ask / Block per tool, the connector default and corrects an annotation', async () => {
@@ -156,18 +215,18 @@ it('sets Allow / Ask / Block per tool, the connector default and corrects an ann
   const row = tool.closest('[data-tool]') as HTMLElement
   expect(within(row).getByText('Destructiva')).toBeTruthy()
   await user.click(within(row).getByRole('radio', { name: 'Bloquear' }))
-  expect(set).toHaveBeenCalledWith({ name: 'files', tool: 'delete_file', decision: 'deny', scope: 'project' })
+  expect(set).toHaveBeenCalledWith({ name: 'files', tool: 'delete_file', decision: 'deny', scope: 'project' }, 'local')
   await waitFor(() => expect(within(row).getByRole('radio', { name: 'Bloquear' }).getAttribute('aria-checked')).toBe('true'))
   await user.click(within(row).getByRole('radio', { name: 'Por defecto' }))
-  expect(set).toHaveBeenLastCalledWith({ name: 'files', tool: 'delete_file', decision: null, scope: 'project' })
+  expect(set).toHaveBeenLastCalledWith({ name: 'files', tool: 'delete_file', decision: null, scope: 'project' }, 'local')
 
   await user.click(within(screen.getByTestId('connector-default')).getByRole('radio', { name: 'Preguntar' }))
-  expect(setDefault).toHaveBeenCalledWith({ name: 'files', decision: 'ask', scope: 'project' })
+  expect(setDefault).toHaveBeenCalledWith({ name: 'files', decision: 'ask', scope: 'project' }, 'local')
 
   await user.click(within(row).getByText('Anotaciones'))
   await user.click(within(row).getByRole('button', { name: /Puede borrar o cambiar datos/ }))
   await user.click(await screen.findByRole('menuitem', { name: 'No' }))
-  expect(set).toHaveBeenLastCalledWith({ name: 'files', tool: 'delete_file', annotations: { destructiveHint: false }, scope: 'project' })
+  expect(set).toHaveBeenLastCalledWith({ name: 'files', tool: 'delete_file', annotations: { destructiveHint: false }, scope: 'project' }, 'local')
 
   // Scope: this project, its folder and whether it is trusted.
   await user.click(within(detail).getByRole('tab', { name: 'Conexión' }))
@@ -187,7 +246,7 @@ it('adds from the catalog and goes straight to sign in when nothing else is need
   await user.click(await within(catalog).findByRole('button', { name: /Notion/ }))
   expect(within(catalog).getByText(/Ya lo tienes como notion/)).toBeTruthy()
   await user.click(within(catalog).getByRole('button', { name: 'Agregar e iniciar sesión' }))
-  expect(add).toHaveBeenCalledWith({ id: 'notion' })
+  expect(add).toHaveBeenCalledWith({ id: 'notion' }, 'local')
   expect(await screen.findByTestId('connector-signin')).toBeTruthy()
 })
 
@@ -222,7 +281,7 @@ it('guides Google step by step once it is out of preview, and asks only for the 
   await user.type(within(catalog).getByLabelText('Client Secret'), 'GOCSPX-secret')
   await user.type(within(catalog).getByLabelText(/Puerto de redirección/), '8765')
   await user.click(submit)
-  expect(add).toHaveBeenCalledWith({ id: 'google-gmail', client_id: 'id-123.apps.googleusercontent.com', client_secret: 'GOCSPX-secret', redirect_port: 8765 })
+  expect(add).toHaveBeenCalledWith({ id: 'google-gmail', client_id: 'id-123.apps.googleusercontent.com', client_secret: 'GOCSPX-secret', redirect_port: 8765 }, 'local')
 })
 
 it('without the new capabilities it offers only what works: the manual form, no import', async () => {
@@ -288,7 +347,7 @@ it('signs in with this computer\'s browser for a connector of another environmen
   useEnvironments.setState({
     environments: [
       { engine: 'local', name: null, machineName: 'pc', kind: 'local', state: 'ready', environmentId: 'env_pc', capabilities: {} },
-      { engine: 'srv', name: 'Servidor', machineName: 'srv', kind: 'remote', state: 'ready', environmentId: 'env_srv', capabilities: { oauth_relay_v1: true } },
+      { engine: 'srv', name: 'Servidor', machineName: 'srv', kind: 'remote', state: 'ready', environmentId: 'env_srv', capabilities: { ...ALL, oauth_relay_v1: true } },
     ],
   })
   setContextEngine('srv')
@@ -313,5 +372,90 @@ it('signs in with this computer\'s browser for a connector of another environmen
     await waitFor(() => expect(bridge.signInRelayCancels).toEqual([{ engine: 'srv', name: 'notion' }]))
   } finally {
     setContextEngine('local')
+  }
+})
+
+const SCOPED = { ...ALL, mcp_server_scope_v1: true }
+const up = { tools: 2, resources: false, attempts: 1 }
+const shared: McpServer = { name: 'docs', transport: 'http', command: '', url: 'https://docs.example/mcp', scope: 'global', enabled: true, connected: true, updated_at: null, status: 'connected', connection: up }
+const own: McpServer = { ...shared, scope: 'project', project_root: 'C:/repo' }
+const rows = () => [...document.querySelectorAll('[data-connector="docs"]')] as HTMLElement[]
+const projectRow = () => rows().find((row) => within(row).queryByText('Este proyecto'))!
+const more = (row: HTMLElement) => userEvent.click(within(row).getByRole('button', { name: /Más acciones/ }))
+
+it('two connectors of one name never act on each other: a change says which one', async () => {
+  vi.spyOn(engineApi, 'mcpList').mockResolvedValue({ servers: [shared, own] })
+  const toggled = vi.spyOn(engineApi, 'mcpSetEnabled').mockResolvedValue({ server: own })
+  const removed = vi.spyOn(engineApi, 'mcpRemove').mockResolvedValue({ removed: { name: 'docs' } })
+  mount(SCOPED)
+  await waitFor(() => expect(rows()).toHaveLength(2))
+  // By name alone the other one answers, so this row does not offer it.
+  expect(projectRow().textContent).toContain('Hay otro con este nombre')
+  await more(projectRow())
+  expect(screen.queryByRole('menuitem', { name: 'Probar' })).toBeNull()
+  expect(screen.queryByRole('menuitem', { name: 'Reconectar' })).toBeNull()
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Desactivar' }))
+  expect(toggled).toHaveBeenCalledWith('docs', false, { scope: 'project', path: 'C:/repo' }, 'local')
+  await more(projectRow())
+  await userEvent.click(screen.getByRole('menuitem', { name: /Eliminar|Quitar/ }))
+  await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: /Eliminar|Quitar/ }))
+  expect(removed).toHaveBeenCalledWith('docs', { scope: 'project', path: 'C:/repo' }, 'local')
+})
+
+it('an older Rinari is told nothing about where a connector is saved', async () => {
+  vi.spyOn(engineApi, 'mcpList').mockResolvedValue({ servers: [own] })
+  const toggled = vi.spyOn(engineApi, 'mcpSetEnabled').mockResolvedValue({ server: own })
+  mount()
+  await waitFor(() => expect(rows()).toHaveLength(1))
+  await more(rows()[0])
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Desactivar' }))
+  expect(toggled).toHaveBeenCalledWith('docs', false, undefined, 'local')
+})
+
+it('a connector saved without its folder says that no chat uses it, and only removing it is offered', async () => {
+  const lost: McpServer = { ...own, project_root: null, connected: false, status: 'error', connection: { code: 'MCP_PROJECT_UNKNOWN', hint: 'project_unknown', message: 'server docs was saved without its folder', tools: 0, resources: false, attempts: 0 } }
+  vi.spyOn(engineApi, 'mcpList').mockResolvedValue({ servers: [lost] })
+  mount(SCOPED)
+  await waitFor(() => expect(rows()).toHaveLength(1))
+  expect(rows()[0].textContent).toContain('Se guardó sin su proyecto, así que ningún chat lo usa.')
+  expect(within(rows()[0]).queryByRole('button', { name: 'Reconectar' })).toBeNull()
+  expect(rows()[0].querySelector('[data-action="remove"]')).toBeTruthy()
+})
+
+it('one that stopped retrying says so, and its list of tools says what it is missing', async () => {
+  const gaveUp: McpServer = { ...shared, connected: false, status: 'error', connection: { code: 'MCP_SPAWN_FAILED', tools: 0, resources: false, attempts: 9, retries_stopped: true } }
+  vi.spyOn(engineApi, 'mcpList').mockResolvedValue({ servers: [gaveUp] })
+  vi.spyOn(engineApi, 'mcpToolsList').mockResolvedValue({ server: { ...tools, name: 'docs', scope: 'global', catalog: {
+    read_at: '2026-01-01T00:00:00Z', received: 4, registered: 1, partial: 'page_limit', refresh_error: { code: 'MCP_TIMEOUT', message: 'timed out' },
+    left_out: [{ reason: 'no_name', count: 1, names: [] }, { reason: 'repeated_name', count: 2, names: ['find'] }],
+  } } })
+  mount(SCOPED)
+  await waitFor(() => expect(rows()).toHaveLength(1))
+  expect(rows()[0].textContent).toContain('Rinari dejó de intentarlo.')
+  expect(within(rows()[0]).getByRole('button', { name: 'Reconectar' })).toBeTruthy()
+  await userEvent.click(within(rows()[0]).getByRole('button', { name: 'Detalles' }))
+  const notes = await screen.findByTestId('connector-catalog')
+  expect(notes.textContent).toContain('La última lectura de herramientas falló')
+  expect(notes.textContent).toContain('Lista incompleta')
+  expect(notes.textContent).toContain('1 herramienta quedó fuera porque no tiene nombre.')
+  expect(notes.textContent).toContain('2 herramientas quedaron fuera por tener nombres repetidos (find).')
+})
+
+it('the Settings environment is where the catalog adds and where the sign-in is asked', async () => {
+  const { useEnvironments } = await import('../../stores/environments')
+  useEnvironments.setState({ settingsEngine: 'srv' })
+  const add = vi.spyOn(engineApi, 'mcpCatalogAdd').mockResolvedValue({ server: { ...notion, name: 'notion-2' }, entry_id: 'notion', next: 'sign_in' })
+  vi.spyOn(engineApi, 'mcpAuthStart').mockReturnValue(new Promise(() => {}))
+  try {
+    mount()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Agregar conector' }))
+    const catalog = await screen.findByTestId('connector-catalog')
+    await user.click(await within(catalog).findByRole('button', { name: /Notion/ }))
+    await user.click(within(catalog).getByRole('button', { name: 'Agregar e iniciar sesión' }))
+    expect(add).toHaveBeenCalledWith({ id: 'notion' }, 'srv')
+    await waitFor(() => expect(useSignIn.getState().engine).toBe('srv'))
+  } finally {
+    useEnvironments.setState({ settingsEngine: null })
   }
 })

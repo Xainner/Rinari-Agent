@@ -5,10 +5,11 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { engineApi, type McpServer } from '../../services/engine'
 import { connectorCapabilities } from './connectorModel'
-import { resetConnectorEvents, useConnectorEvents } from './connectorStore'
+import { useEnvironments } from '../../stores/environments'
+import { connectorsOf, resetConnectorEvents, useConnectorEvents } from './connectorStore'
 import { useConnectors } from './useConnectors'
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); resetConnectorEvents() })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); resetConnectorEvents(); useEnvironments.setState({ settingsEngine: null }) })
 
 const server = (name: string): McpServer => ({ name, transport: 'stdio', command: 'npx x', url: '', scope: 'global', enabled: true, connected: false, updated_at: null })
 
@@ -52,5 +53,21 @@ it('drops the live status of servers the list no longer has', async () => {
   useConnectorEvents.getState().apply({ type: 'event', event: 'mcp.status.changed', payload: { name: 'removed', status: 'connected' } })
   vi.spyOn(engineApi, 'mcpList').mockResolvedValue({ servers: [server('kept')] })
   renderHook(() => useConnectors(connectorCapabilities({})))
-  await waitFor(() => expect(useConnectorEvents.getState().live.removed).toBeUndefined())
+  await waitFor(() => expect(connectorsOf(useConnectorEvents.getState(), 'local').live.removed).toBeUndefined())
+})
+
+it('shows the state of the environment whose list it reads, not of another with the same name', async () => {
+  const list = vi.spyOn(engineApi, 'mcpList').mockResolvedValue({ servers: [server('notion')] })
+  const heard = (engine: string, status: string) => useConnectorEvents.getState().apply({ type: 'event', event: 'mcp.status.changed', engine, payload: { name: 'notion', status } })
+  const { result } = renderHook(() => useConnectors(connectorCapabilities({})))
+  await waitFor(() => expect(result.current.items).toHaveLength(1))
+  act(() => { heard('local', 'connected') })
+  act(() => { heard('srv', 'error') })
+  expect(result.current.items[0]).toMatchObject({ engine: 'local', state: 'connected' })
+  expect(list).toHaveBeenCalledWith('local')
+
+  // Settings of the other one: its list and its state.
+  act(() => useEnvironments.setState({ settingsEngine: 'srv' }))
+  await waitFor(() => expect(list).toHaveBeenLastCalledWith('srv'))
+  expect(result.current.items[0]).toMatchObject({ engine: 'srv', state: 'error' })
 })

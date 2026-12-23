@@ -39,7 +39,10 @@ vi.mock('../engine/EngineContext', () => ({
 }))
 
 import RulesView, { AGENCY_OPEN_RUN_EVENT } from './RulesView'
+import { formatWhen } from '../schedules/scheduleModel'
 import { useAgencyStore } from '../../stores/agency'
+import { rememberSessionEngine, resetEnvironmentsForTests } from '../../platform/environments'
+import { useEnvironments } from '../../stores/environments'
 import { AgencyDataContext } from './AgencyData'
 import type { AgencyTeam } from './types'
 
@@ -202,6 +205,23 @@ it('why a rule had nothing to do is told in the owner’s language', async () =>
   expect((await screen.findByTestId('agency-rule-runs')).textContent).toContain('No se cumplió su condición.')
 })
 
+it('a last run skipped for being late says the time it was for', async () => {
+  const at = 1_760_000_000
+  tasks.push(stored({ last_run: { id: 'run_4', task_id: 'sch_1', status: 'skipped', trigger: 'schedule', scheduled_for: at, started_at: null, finished_at: at + 50_000, session_id: null, turn_id: null, summary: null, reason: 'missed' } }))
+  render(<I18nProvider lang="es"><RulesView sessionId="ses_1" /></I18nProvider>)
+  expect((await screen.findByText(/^Última: Omitida/)).textContent).toContain(formatWhen(at, 'es'))
+})
+
+it('a result that never got to its office is «Sin entregar», in the rule and in its history', async () => {
+  const lost = { id: 'run_5', task_id: 'sch_1', status: 'completed', trigger: 'schedule', scheduled_for: null, started_at: 1_760_000_000, finished_at: null, session_id: null, turn_id: null, summary: 'Tres correos', reason: 'not delivered: its team no longer exists' } as const
+  tasks.push(stored({ last_run: lost }))
+  runs.push(lost)
+  render(<I18nProvider lang="es"><RulesView sessionId="ses_1" /></I18nProvider>)
+  expect((await screen.findByText(/^Última: Sin entregar/)).textContent).toMatch(/ · No se entregó: su equipo ya no existe\.$/)
+  await userEvent.click(await screen.findByTestId('agency-rule-history'))
+  expect(within(await screen.findByTestId('agency-rule-runs')).getByText('Sin entregar').dataset.tone).toBe('warning')
+})
+
 it('a new rule with something missing says what and creates nothing', async () => {
   render(<I18nProvider lang="es"><RulesView sessionId="ses_1" /></I18nProvider>)
   await userEvent.click(screen.getByTestId('agency-rule-new'))
@@ -268,4 +288,16 @@ it('a connector rule that hands the result to the agent says what to ask; a deli
     tool: { server: 'gmail', tool: 'search', on_result: 'agent' },
     deliver_to: null,
   })
+})
+
+it('offers what the Rinari where the rules live can do, not this computer\u2019s', async () => {
+  resetEnvironmentsForTests()
+  rememberSessionEngine('ses_1', 'srv')
+  useEnvironments.setState({ environments: [{ engine: 'srv', name: 'S', machineName: null, kind: 'remote', state: 'ready', environmentId: null, capabilities: { schedules_v1: true } }] as never })
+  tasks.push(stored())
+  render(<I18nProvider lang="es"><RulesView sessionId="ses_1" /></I18nProvider>)
+  await waitFor(() => expect(screen.getAllByTestId('agency-rule')).toHaveLength(1))
+  expect(screen.queryByTestId('agency-rule-rehearse')).toBeNull()
+  useEnvironments.setState({ environments: [] })
+  resetEnvironmentsForTests()
 })

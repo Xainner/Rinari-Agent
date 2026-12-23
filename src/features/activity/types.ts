@@ -164,6 +164,8 @@ export interface AgentTimelineItem extends TimelineItemBase {
   agentId: string
   phase: 'started' | 'terminal'
   status: 'running' | 'completed' | 'failed'
+  /** What the subagent reported of its own check (`validation_result`); `not_reported` is left unsaid. */
+  validation?: 'passed' | 'failed'
   agent: string
   /** Apodo para mostrar (#73): «Vega». El id sigue siendo la clave. */
   nickname?: string
@@ -182,6 +184,8 @@ export interface ContextTimelineItem extends TimelineItemBase {
   skipReason?: string
   /** Falló, pero el turno siguió con todo el historial porque aún cabía (auditoría 2026-11 A5). */
   continued?: boolean
+  /** The model chosen for summaries no longer exists: said by this one compaction. */
+  summaryModelMissing?: boolean
   contextDetails?: Record<string, unknown>
     type: 'context'
     status: 'running' | 'completed' | 'skipped' | 'failed' | 'cancelled'

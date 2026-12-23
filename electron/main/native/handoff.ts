@@ -38,13 +38,16 @@ export function parseOpenRequest(argv: readonly string[], skip = 1): OpenRequest
     } else if (argument === '--session') {
       session = valueAt(index + 1)
       if (session !== null) index += 1
-    } else if (!argument.startsWith('--') && project === null) {
+    } else if (!argument.startsWith('--') && !STARTED_BY_NOTICE.test(argument) && project === null) {
       // El primer posicional es el proyecto; los siguientes se ignoran.
       project = argument
     }
   }
   return { project, session }
 }
+
+/** Windows adds it when a click on a notice is what starts the app: it is nobody's project. */
+const STARTED_BY_NOTICE = /^[-/]embedding$/i
 
 const MAX_HANDOFF_TEXT = 4096
 

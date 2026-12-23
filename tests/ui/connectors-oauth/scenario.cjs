@@ -154,7 +154,7 @@ scenario(async () => {
     assert.match(github, /MCP remoto/)
     assert.match(github, /No se pudo llegar al servidor|Revisa la URL/)
     assert.equal(await evaluate(`document.body.innerText.includes('ghp-token-de-prueba')`), false, 'the token is never shown')
-    const saved = (await command('mcp_get', { name: 'github' })).server
+    const saved = (await command('mcp_list')).servers.find((server) => server.name === 'github')
     assert.equal(saved.auth.kind, 'bearer')
     assert.equal(saved.auth.token.configured, true)
     passed.push('catalog add asks only for the token; the token stays hidden')

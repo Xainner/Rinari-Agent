@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, History, MessageSquare, Pause, Pencil, Play, Plus, Trash2, Zap } from 'lucide-react'
 import { NotifyMark } from '../schedules/NotifyField'
 import { toast } from 'sonner'
@@ -7,9 +7,10 @@ import { cn } from '../../lib/utils'
 import { JobCancelledError, JobTimeoutError, runJob, useJobSignal } from './jobEvents'
 import { commandMessage, engineApi, onEngineEvent, type ScheduledRun, type ScheduledTask, type ScheduledTaskInput, type ScheduledToolSpec } from '../../services/engine'
 import { reasonText, runText } from '../schedules/runReason'
-import { describeSchedule, formatWhen, SCHEDULES_CHANGED_EVENT } from '../schedules/scheduleModel'
+import { describeSchedule, formatWhen, RUN_STATUS_KEYS, runOutcome, SCHEDULES_CHANGED_EVENT, type RunOutcome } from '../schedules/scheduleModel'
 import { useAgencyStore } from '../../stores/agency'
-import { useOptionalEngineData } from '../engine/EngineContext'
+import { engineOfSession } from '../../platform/environments'
+import { useCapabilities } from '../engine/capabilities'
 import { useAgencyData } from './AgencyData'
 import RuleForm from './RuleForm'
 
@@ -23,8 +24,9 @@ export interface AgencyOpenRunDetail {
   sessionId: string
 }
 
-const RUN_TONE: Partial<Record<ScheduledRun['status'], string>> = {
+const RUN_TONE: Partial<Record<RunOutcome, string>> = {
   completed: 'success',
+  undelivered: 'warning',
   failed: 'danger',
   blocked: 'danger',
   needs_you: 'warning',
@@ -104,6 +106,9 @@ function RuleParts({ rule }: { rule: Pick<ScheduledTaskInput, 'schedule' | 'tool
 /** Un ensayo lee como mucho una herramienta: si en un minuto no responde, se dice. */
 const REHEARSAL_TIMEOUT_MS = 60_000
 
+/** The environment of the chat whose rules these are, as the last argument of a call; none if nobody knows. */
+type Home = [engine: string] | []
+
 interface Rehearsal {
   outcome: 'nothing_new' | 'condition_not_met' | 'would_run' | 'blocked' | 'not_rehearsable' | 'failed'
   reason?: string
@@ -115,7 +120,7 @@ interface Rehearsal {
  * Las últimas ejecuciones de una regla (10.1.5): cuándo, cómo terminó y, si
  * tuvo conversación, el enlace para abrirla (no está en la lista de Rinari).
  */
-function RuleRuns({ rule, agentId }: { rule: ScheduledTask; agentId: string }) {
+function RuleRuns({ rule, agentId, where }: { rule: ScheduledTask; agentId: string; where: Home }) {
   const { t, lang } = useI18n()
   const locale = lang === 'es' ? 'es' : 'en'
   const [runs, setRuns] = useState<ScheduledRun[] | null>(null)
@@ -123,13 +128,13 @@ function RuleRuns({ rule, agentId }: { rule: ScheduledTask; agentId: string }) {
 
   const load = useCallback(async () => {
     try {
-      const result = await engineApi.scheduleRuns(rule.id, 10)
+      const result = await engineApi.scheduleRuns(rule.id, 10, ...where)
       setRuns(result.runs)
       setFailed(false)
     } catch {
       setFailed(true)
     }
-  }, [rule.id])
+  }, [rule.id, where])
 
   useEffect(() => {
     void load()
@@ -162,7 +167,7 @@ function RuleRuns({ rule, agentId }: { rule: ScheduledTask; agentId: string }) {
     <ol className="agency-rule-runs" data-testid="agency-rule-runs">
       {runs.map((run) => (
         <li key={run.id} className="agency-rule-run">
-          <span className="r-chip" data-tone={RUN_TONE[run.status]}>{t(`schedules.status.${run.status}` as I18nKey)}</span>
+          <span className="r-chip" data-tone={RUN_TONE[runOutcome(run)]}>{t(RUN_STATUS_KEYS[runOutcome(run)])}</span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[12px] text-[var(--text)]">
               {formatWhen(run.started_at ?? run.scheduled_for, locale)}
@@ -188,7 +193,7 @@ function RuleRuns({ rule, agentId }: { rule: ScheduledTask; agentId: string }) {
 }
 
 /** «Probar»: lo que la regla haría ahora, sin enviar nada (Agency 10.1.3). */
-function RehearseButton({ proposal }: { proposal: ScheduledTaskInput }) {
+function RehearseButton({ proposal, where }: { proposal: ScheduledTaskInput; where: Home }) {
   const { t } = useI18n()
   const [running, setRunning] = useState(false)
   const [result, setResult] = useState<Rehearsal | null>(null)
@@ -201,7 +206,7 @@ function RehearseButton({ proposal }: { proposal: ScheduledTaskInput }) {
     setRunning(true)
     try {
       setResult(await runJob(
-        () => engineApi.scheduleRehearse(proposal),
+        () => engineApi.scheduleRehearse(proposal, ...where),
         (event) => (event.event === 'schedule.rehearsed' ? (event.payload as unknown as Rehearsal) : null),
         REHEARSAL_TIMEOUT_MS,
         jobSignal(),
@@ -263,21 +268,25 @@ export default function RulesView({ sessionId }: RulesViewProps) {
   const [history, setHistory] = useState<Record<string, boolean>>({})
   const [rules, setRules] = useState<ScheduledTask[]>([])
   const [loaded, setLoaded] = useState(false)
-  const capabilities = useOptionalEngineData()?.status?.capabilities
-  const canRehearse = capabilities?.agency_rule_rehearsal_v1 === true
-  const deliverEnabled = capabilities?.agency_audit_v1 === true
+  // The rules live where this chat does, whatever environment is in use, and
+  // what that Rinari can do is what is offered for them.
+  const home = engineOfSession(sessionId)
+  const capabilities = useCapabilities(home)
+  const where = useMemo<Home>(() => (home ? [home] : []), [home])
+  const canRehearse = capabilities.agency_rule_rehearsal_v1 === true
+  const deliverEnabled = capabilities.agency_audit_v1 === true
 
   const reload = useCallback(async () => {
     if (!agentId) return
     try {
-      const result = await engineApi.scheduleList()
+      const result = await engineApi.scheduleList(...where)
       setRules(result.tasks.filter((task) => task.agent_id === agentId))
     } catch {
       // El Engine puede estar reiniciando: se conserva lo último.
     } finally {
       setLoaded(true)
     }
-  }, [agentId])
+  }, [agentId, where])
 
   useEffect(() => {
     void reload()
@@ -324,6 +333,7 @@ export default function RulesView({ sessionId }: RulesViewProps) {
         </button>
       </div>
       <RuleForm
+        engine={home ?? undefined}
         agentId={agentId}
         open={form !== null}
         rule={form === 'new' ? null : form}
@@ -356,14 +366,15 @@ export default function RulesView({ sessionId }: RulesViewProps) {
             {rule.last_run && (
               <p className="field-hint">
                 {t('agency.rules.lastRun', {
-                  status: t(`schedules.status.${rule.last_run.status}` as I18nKey),
-                  when: formatWhen(rule.last_run.started_at, locale),
+                  status: t(RUN_STATUS_KEYS[runOutcome(rule.last_run)]),
+                  // One that never started (it was late) has the time it was for.
+                  when: formatWhen(rule.last_run.started_at ?? rule.last_run.scheduled_for, locale),
                 })}
                 {rule.last_run.reason ? ` · ${reasonText(rule.last_run.reason, t)}` : ''}
               </p>
             )}
             <footer className="agency-rule-actions">
-              <button type="button" className="btn btn-quiet btn-xs" disabled={busy} onClick={() => void act(() => engineApi.scheduleDelete(rule.id))} aria-label={`${t('agency.rules.delete')} · ${rule.name}`} title={t('agency.rules.delete')}>
+              <button type="button" className="btn btn-quiet btn-xs" disabled={busy} onClick={() => void act(() => engineApi.scheduleDelete(rule.id, ...where))} aria-label={`${t('agency.rules.delete')} · ${rule.name}`} title={t('agency.rules.delete')}>
                 <Trash2 size={13} aria-hidden="true" />
               </button>
               <button type="button" className="btn btn-quiet btn-xs" onClick={() => setForm(rule)} aria-label={`${t('agency.rules.edit')} · ${rule.name}`} title={t('agency.rules.edit')} data-testid="agency-rule-edit">
@@ -380,16 +391,16 @@ export default function RulesView({ sessionId }: RulesViewProps) {
                 <ChevronDown size={12} aria-hidden="true" className="agency-rule-chevron" />
               </button>
               <span className="flex-1" />
-              {canRehearse && rule.kind === 'tool' && <RehearseButton proposal={ruleInput(rule)} />}
-              <button type="button" className="btn btn-ghost btn-xs" disabled={busy} onClick={() => void act(() => engineApi.scheduleUpdate(rule.id, { enabled: !rule.enabled }))}>
+              {canRehearse && rule.kind === 'tool' && <RehearseButton proposal={ruleInput(rule)} where={where} />}
+              <button type="button" className="btn btn-ghost btn-xs" disabled={busy} onClick={() => void act(() => engineApi.scheduleUpdate(rule.id, { enabled: !rule.enabled }, ...where))}>
                 {rule.enabled ? <Pause size={13} aria-hidden="true" /> : <Play size={13} aria-hidden="true" />}
                 {rule.enabled ? t('agency.rules.pause') : t('agency.rules.resume')}
               </button>
-              <button type="button" className="btn btn-secondary btn-xs" disabled={busy} onClick={() => void act(() => engineApi.scheduleRunNow(rule.id))}>
+              <button type="button" className="btn btn-secondary btn-xs" disabled={busy} onClick={() => void act(() => engineApi.scheduleRunNow(rule.id, ...where))}>
                 {t('agency.rules.runNow')}
               </button>
             </footer>
-            {open && <RuleRuns rule={rule} agentId={agentId} />}
+            {open && <RuleRuns rule={rule} agentId={agentId} where={where} />}
           </article>
         )
       })}

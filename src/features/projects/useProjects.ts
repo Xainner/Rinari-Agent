@@ -7,6 +7,7 @@ import {
   type ProjectPatch,
   type ProjectStatus,
   type ProjectSummary,
+  type DeletedFiles,
 } from '../../services/engine'
 import { sortProjects } from './workspaceModel'
 import { translate } from '../../i18n'
@@ -16,6 +17,7 @@ import { setProjectPermissionDefaults } from '../../stores/conversationDraft'
 import { useProjectOffersCheck } from '../connectors/connectorStore'
 import { useEnvironments } from '../../stores/environments'
 import { LOCAL_ENGINE } from '../../platform/environments'
+import { folderEngine, folderKey } from './workRoot'
 
 /** Este equipo y los servidores conectados ahora. */
 function onlineEngines(): string[] {
@@ -28,7 +30,8 @@ function onlineEngines(): string[] {
 /**
  * Projects: proyectos recientes del engine, apertura, estado Git vivo e
  * inteligencia. Identidad y metadata siempre engine-owned; aquí solo
- * cachés de lectura (status/intelligence por root) + mutación delegada.
+ * cachés de lectura (status/intelligence por carpeta: `folderKey`) + mutación
+ * delegada. Lo de una carpeta se pide donde está, no en el entorno en uso.
  */
 export function useProjects(options: { engineReady: boolean }) {
   const { engineReady } = options
@@ -74,15 +77,16 @@ export function useProjects(options: { engineReady: boolean }) {
   }, [engineReady, refreshProjects])
 
   /** Registra (sin inicializar) y devuelve proyecto + sesión recomendada. */
+  /** Una carpeta de este equipo, la que pide `rinari desktop <carpeta>`: aunque el entorno en uso sea otro. */
   const openProject = useCallback(async (path: string) => {
     try {
       // project.open.created describes the recommended session, not registration.
-      const added = await engineApi.projectAdd(path)
+      const added = await engineApi.projectAdd(path, undefined, undefined, LOCAL_ENGINE)
       if (added.created) {
         useProjectExpansionStore.getState().reveal(added.project.id)
         await refreshProjects()
       }
-      const opened = await engineApi.projectOpen(path)
+      const opened = await engineApi.projectOpen(path, LOCAL_ENGINE)
       if (opened.created) useProjectExpansionStore.getState().reveal(opened.project.id)
       return opened
     } catch (err) {
@@ -120,66 +124,68 @@ export function useProjects(options: { engineReady: boolean }) {
   }, [refreshProjects])
 
   /** Borrado definitivo de un proyecto ya archivado (el Engine lo exige). */
-  const deleteProject = useCallback(async (projectId: string): Promise<number | null> => {
+  const deleteProject = useCallback(async (projectId: string): Promise<{ files?: DeletedFiles } | null> => {
     try {
       const result = await engineApi.projectDelete(projectId)
       await refreshProjects()
-      return result.sessions_deleted
+      return { files: result.files }
     } catch (err) {
       toast.error(commandMessage(err))
       return null
     }
   }, [refreshProjects])
 
-  const loadStatus = useCallback((root: string, force = false): Promise<void> => {
+  const loadStatus = useCallback((root: string, force = false, engine?: string): Promise<void> => {
     if (!root) return Promise.resolve()
-    const pending = statusInFlight.current.get(root)
+    const key = folderKey(root, engine)
+    const pending = statusInFlight.current.get(key)
     if (pending) return pending
-    const loadedAt = statusLoadedAt.current.get(root) ?? 0
+    const loadedAt = statusLoadedAt.current.get(key) ?? 0
     if (!force && Date.now() - loadedAt < 3_000) return Promise.resolve()
 
-    const request = engineApi.projectStatus(root)
+    const request = engineApi.projectStatus(root, folderEngine(root, engine))
       .then((status) => {
-        setStatusByRoot((prev) => ({ ...prev, [root]: status }))
+        setStatusByRoot((prev) => ({ ...prev, [key]: status }))
         const engineError = status.status.error?.message ?? null
         setStatusErrorByRoot((prev) => {
           const next = { ...prev }
-          if (engineError) next[root] = engineError
-          else delete next[root]
+          if (engineError) next[key] = engineError
+          else delete next[key]
           return next
         })
-        statusLoadedAt.current.set(root, Date.now())
+        statusLoadedAt.current.set(key, Date.now())
       })
       .catch((err) => {
         // Carpeta ausente, Git agotado o motor caído son estados distintos;
         // commandMessage conserva el código estructurado del puente.
-        setStatusErrorByRoot((prev) => ({ ...prev, [root]: commandMessage(err) }))
+        setStatusErrorByRoot((prev) => ({ ...prev, [key]: commandMessage(err) }))
       })
       .finally(() => {
-        statusInFlight.current.delete(root)
+        statusInFlight.current.delete(key)
       })
-    statusInFlight.current.set(root, request)
+    statusInFlight.current.set(key, request)
     return request
   }, [])
 
-  const loadIntelligence = useCallback(async (root: string): Promise<void> => {
+  const loadIntelligence = useCallback(async (root: string, engine?: string): Promise<void> => {
     if (!root) return
     try {
-      const intel = await engineApi.projectIntelligence(root)
-      setIntelByRoot((prev) => ({ ...prev, [root]: intel }))
+      const intel = await engineApi.projectIntelligence(root, folderEngine(root, engine))
+      setIntelByRoot((prev) => ({ ...prev, [folderKey(root, engine)]: intel }))
     } catch (err) {
       toast.error(commandMessage(err))
     }
   }, [])
 
-  const trustProject = useCallback(async (root: string): Promise<boolean> => {
+  const trustProject = useCallback(async (root: string, where?: string): Promise<boolean> => {
     try {
-      await engineApi.projectTrust(root)
-      const intel = await engineApi.projectIntelligence(root)
-      setIntelByRoot((prev) => ({ ...prev, [root]: intel }))
+      const engine = folderEngine(root, where)
+      await engineApi.projectTrust(root, engine)
+      const intel = await engineApi.projectIntelligence(root, engine)
+      setIntelByRoot((prev) => ({ ...prev, [folderKey(root, where)]: intel }))
       toast.success(translate(useUIStore.getState().lang, 'project.trusted'))
       // Confiar puede destapar servidores del .mcp.json: se pregunta ya.
-      useProjectOffersCheck.getState().check(root)
+      useProjectOffersCheck.getState().check(root, engine)
       return true
     } catch (err) {
       toast.error(commandMessage(err))

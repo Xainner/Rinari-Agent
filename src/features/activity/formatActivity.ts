@@ -87,7 +87,8 @@ export function toolCategory(tool: string): ToolCategory {
   return FAMILY[family] ?? 'other'
 }
 
-function details(item: ToolTimelineItem): Record<string, unknown> {
+/** What a tool was called with; empty when it is not known. */
+export function toolArguments(item: ToolTimelineItem): Record<string, unknown> {
   try {
     return item.arguments ? JSON.parse(item.arguments) as Record<string, unknown> : {}
   } catch {
@@ -98,7 +99,7 @@ function details(item: ToolTimelineItem): Record<string, unknown> {
 /** Lo que el agente principal le escribió a un subagente con `agent.message`. */
 export function agentInstruction(item: ToolTimelineItem): { agentId: string; text: string } | null {
   if (item.tool !== 'agent.message') return null
-  const args = details(item)
+  const args = toolArguments(item)
   const text = typeof args.text === 'string' ? args.text.trim() : ''
   return text ? { agentId: typeof args.agent_id === 'string' ? args.agent_id : '', text } : null
 }
@@ -305,6 +306,30 @@ function host(value: unknown): string {
 }
 
 
+/**
+ * `file.present`: what was shown, by name when it is one thing. What could not
+ * be shown is named under the row, so it is not counted here.
+ */
+function presentLabel(item: ToolTimelineItem, args: Record<string, unknown>, es: boolean): string {
+  const items = Array.isArray(args.items) ? args.items as Array<{ path?: unknown; url?: unknown } | null> : []
+  const data = item.presentation?.data as { presented?: unknown; failed?: Array<{ item?: unknown }> } | undefined
+  const nameAt = (index: number) => basename(items[index]?.path) || host(items[index]?.url)
+  if (item.status === 'failed' || item.status === 'cancelled') {
+    if (items.length > 1) return es ? 'No pudo mostrar los archivos' : 'Could not show the files'
+    return es ? `No pudo mostrar ${nameAt(0) || 'el archivo'}` : `Could not show ${nameAt(0) || 'the file'}`
+  }
+  if (item.status !== 'completed') {
+    if (items.length > 1) return es ? `Mostrando ${items.length} archivos…` : `Showing ${items.length} files…`
+    return es ? `Mostrando ${nameAt(0) || 'un archivo'}…` : `Showing ${nameAt(0) || 'a file'}…`
+  }
+  const failed = new Set((Array.isArray(data?.failed) ? data.failed : []).map((entry) => entry?.item))
+  const count = typeof data?.presented === 'number' ? data.presented : items.length - failed.size
+  if (count > 1) return es ? `Te mostró ${count} archivos` : `Showed you ${count} files`
+  if (count === 0) return es ? 'No mostró ningún archivo' : 'Showed no files'
+  const name = nameAt(items.findIndex((_, index) => !failed.has(index)))
+  return es ? `Te mostró ${name || 'un archivo'}` : `Showed you ${name || 'a file'}`
+}
+
 const AGENT: Record<string, Pair> = {
   spawn: ['Lanzó un subagente', 'Started a subagent'],
   wait: ['Esperó al subagente', 'Waited for subagent'],
@@ -339,7 +364,7 @@ const BROWSER_ACT = new Set([
 export function formatTool(item: ToolTimelineItem, lang: Language): string {
   const es = lang === 'es'
   const pick = ([spanish, english]: Pair) => (es ? spanish : english)
-  const args = details(item)
+  const args = toolArguments(item)
   if (item.tool.startsWith('agent.')) {
     const label = AGENT[item.tool.slice('agent.'.length)]
     const agentId = typeof args.agent_id === 'string' ? args.agent_id : ''
@@ -357,6 +382,7 @@ export function formatTool(item: ToolTimelineItem, lang: Language): string {
   if (item.tool === 'session.message') return pick(['Escribió a una sesión hija', 'Wrote to a child session'])
   if (item.tool === 'session.children') return pick(['Revisó sus sesiones hijas', 'Checked its child sessions'])
   if (item.tool === 'schedule.propose') return scheduleLabel(item, args, es)
+  if (item.tool === 'file.present') return presentLabel(item, args, es)
   const target = basename(args.path ?? args.file ?? args.cwd)
   const query = String(args.query ?? args.pattern ?? '').trim()
   const site = host(args.url)

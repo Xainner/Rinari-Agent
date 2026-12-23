@@ -1,3 +1,4 @@
+import { useAgencyWhere } from './AgencyData'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Check, ClipboardList, RotateCcw, Undo2, X } from 'lucide-react'
 import { toast } from 'sonner'
@@ -67,6 +68,7 @@ interface ErrandCardProps {
  * cancela. El resultado se lee con el formato del chat.
  */
 export function ErrandCard({ errand, names, compact = false, onChanged }: ErrandCardProps) {
+  const where = useAgencyWhere()
   const { t } = useI18n()
   const [returning, setReturning] = useState(false)
   const [reason, setReason] = useState('')
@@ -120,7 +122,7 @@ export function ErrandCard({ errand, names, compact = false, onChanged }: Errand
             className="btn btn-secondary btn-xs"
             disabled={!reason.trim()}
             onClick={() => void act(async () => {
-              await engineApi.agencyReviewErrand(errand.id, false, reason.trim())
+              await engineApi.agencyReviewErrand(errand.id, false, reason.trim(), ...where)
               setReturning(false)
               setReason('')
             })}
@@ -132,7 +134,7 @@ export function ErrandCard({ errand, names, compact = false, onChanged }: Errand
         <div className="agency-errand-actions">
           {errand.status === 'delivered' && (
             <>
-              <button type="button" className="btn btn-secondary btn-xs" onClick={() => void act(() => engineApi.agencyReviewErrand(errand.id, true))} data-testid="agency-errand-accept">
+              <button type="button" className="btn btn-secondary btn-xs" onClick={() => void act(() => engineApi.agencyReviewErrand(errand.id, true, ...(where.length ? [undefined, ...where] as const : [])))} data-testid="agency-errand-accept">
                 <Check size={12} aria-hidden="true" /> {t('agency.errand.accept')}
               </button>
               <button type="button" className="btn btn-ghost btn-xs" onClick={() => setReturning(true)}>
@@ -141,12 +143,12 @@ export function ErrandCard({ errand, names, compact = false, onChanged }: Errand
             </>
           )}
           {errand.status === 'blocked' && (
-            <button type="button" className="btn btn-secondary btn-xs" onClick={() => void act(() => engineApi.agencyRetryErrand(errand.id))} data-testid="agency-errand-retry">
+            <button type="button" className="btn btn-secondary btn-xs" onClick={() => void act(() => engineApi.agencyRetryErrand(errand.id, ...where))} data-testid="agency-errand-retry">
               <RotateCcw size={12} aria-hidden="true" /> {t('agency.errand.retry')}
             </button>
           )}
           {open && (
-            <button type="button" className="btn btn-quiet btn-xs" onClick={() => void act(() => engineApi.agencyCancelErrand(errand.id))} aria-label={`${t('agency.errand.cancel')} · ${errand.title}`}>
+            <button type="button" className="btn btn-quiet btn-xs" onClick={() => void act(() => engineApi.agencyCancelErrand(errand.id, ...where))} aria-label={`${t('agency.errand.cancel')} · ${errand.title}`}>
               <X size={12} aria-hidden="true" /> {t('agency.errand.cancel')}
             </button>
           )}
@@ -196,6 +198,7 @@ export function useTeamEvents(teamId: string | null, reload: () => void) {
 
 /** Los recados de un equipo y los nombres de sus agentes, al día con los eventos del Engine. */
 export function useTeamBoard(teamId: string | null) {
+  const where = useAgencyWhere()
   const [errands, setErrands] = useState<Errand[]>([])
   const [names, setNames] = useState<Map<string, string>>(new Map())
   const [teamName, setTeamName] = useState('')
@@ -205,7 +208,7 @@ export function useTeamBoard(teamId: string | null) {
     if (!teamId) return
     const mine = ++seq.current
     try {
-      const [board, agents] = await Promise.all([engineApi.agencyTeam(teamId), engineApi.agencyAgents({ includeArchived: true })])
+      const [board, agents] = await Promise.all([engineApi.agencyTeam(teamId, ...where), engineApi.agencyAgents({ includeArchived: true }, ...where)])
       if (mine !== seq.current) return
       setErrands(board.errands)
       setTeamName(board.team.name)
@@ -213,7 +216,7 @@ export function useTeamBoard(teamId: string | null) {
     } catch {
       // El Engine puede estar reiniciando: queda lo último que se supo.
     }
-  }, [teamId])
+  }, [teamId, where])
 
   useTeamEvents(teamId, useCallback(() => void reload(), [reload]))
 

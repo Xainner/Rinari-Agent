@@ -127,3 +127,11 @@ it('in the wizard, a chosen model that is renamed stays chosen under its new ali
   await waitFor(() => expect(seen.at(-1)).toBe('rápido'))
   expect(seen).not.toContain(null)
 })
+
+it('a model that left its list stays, marked, to be tested and not used', async () => {
+  saved = [{ ...model('old'), selectable: false, selection: { reason: 'unlisted', verified: false, actions: ['test'], uses: {} } } as never]
+  render(<I18nProvider lang="es"><ModelCatalog providerAlias="opencode-go" onChanged={() => {}} /></I18nProvider>)
+  await screen.findByText('Ya no está en la lista de su proveedor')
+  expect(screen.getByRole('button', { name: /Probar/ })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Usar' })).toBeNull()
+})

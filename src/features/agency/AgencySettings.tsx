@@ -4,11 +4,13 @@ import { toast } from 'sonner'
 import { useI18n, type I18nKey } from '../../i18n'
 import { cn } from '../../lib/utils'
 import { Select } from '../../components/ui/select'
-import { commandMessage, engineApi, onEngineEvent, type McpServer, type ModelSummary, type ProviderSummary } from '../../services/engine'
+import { commandMessage, engineApi, onEngineEvent, type McpServer, type ModelSummary, type ProviderSummary, type DeletedFiles } from '../../services/engine'
 import ModelPicker from '../../components/composer/ModelPicker'
 import EffortPicker from '../../components/composer/EffortPicker'
 import type { ReasoningEffort } from '../../lib/reasoning'
 import { useUIStore } from '../../stores/ui'
+import { describeDeletedFiles } from '../engine/deletedFiles'
+import { useCapabilities } from '../engine/capabilities'
 import { memoryApi } from '../../services/memory'
 import type { MemoryRecord } from '../memory/types'
 import { CatalogDialog } from '../connectors/CatalogDialog'
@@ -20,7 +22,7 @@ import AgentAvatar from './AgentAvatar'
 import { BudgetFields, ConnectorTiles, EditorSection } from './AgencyEditor'
 import { useConnectorDirectory } from './useConnectorDirectory'
 import AgentPersonality from './AgentPersonality'
-import { useAgencyData } from './AgencyData'
+import { useAgencyData, useAgencyWhere } from './AgencyData'
 import { useConfirm } from '../../components/ui/useConfirm'
 import type { AgencyAgent, AgencySettingsData, AgencyTeam, AgentBudget, AgentEffort, ErrandMode } from './types'
 
@@ -58,13 +60,14 @@ function useFormats() {
 
 /** La personalidad del agente (D-34): se guarda al elegir, como su modelo. */
 function AgentPersonalitySettings({ agent }: { agent: AgencyAgent }) {
+  const where = useAgencyWhere()
   const { t } = useI18n()
   const { reload } = useAgencyData()
   const [soulId, setSoulId] = useState<string | null>(agent.soul_id ?? null)
   const choose = (next: string | null) => {
     const previous = soulId
     setSoulId(next)
-    engineApi.agencyUpdateAgent(agent.id, { soul_id: next })
+    engineApi.agencyUpdateAgent(agent.id, { soul_id: next }, ...where)
       .then(() => { toast.success(t('agency.settings.saved')); void reload() })
       .catch((error) => { setSoulId(previous); toast.error(commandMessage(error)) })
   }
@@ -78,7 +81,8 @@ function AgentPersonalitySettings({ agent }: { agent: AgencyAgent }) {
  * conversaciones, reglas y memoria.
  */
 function ArchivedAgents({ teamsEnabled }: { teamsEnabled: boolean }) {
-  const { t } = useI18n()
+  const where = useAgencyWhere()
+  const { t, lang } = useI18n()
   const { reload: reloadAgency } = useAgencyData()
   const { ask, dialog } = useConfirm()
   const [archived, setArchived] = useState<AgencyAgent[] | null>(null)
@@ -89,8 +93,8 @@ function ArchivedAgents({ teamsEnabled }: { teamsEnabled: boolean }) {
     try {
       // Un Engine sin equipos archivados no deja la lista de agentes vacía.
       const [agents, archivedTeams] = await Promise.all([
-        engineApi.agencyAgents({ includeArchived: true }),
-        teamsEnabled ? engineApi.agencyArchivedTeams().catch(() => ({ teams: [] as AgencyTeam[] })) : Promise.resolve({ teams: [] as AgencyTeam[] }),
+        engineApi.agencyAgents({ includeArchived: true }, ...where),
+        teamsEnabled ? engineApi.agencyArchivedTeams(...where).catch(() => ({ teams: [] as AgencyTeam[] })) : Promise.resolve({ teams: [] as AgencyTeam[] }),
       ])
       setArchived(agents.agents.filter((agent) => agent.archived_at !== null))
       setTeams(archivedTeams.teams)
@@ -99,18 +103,21 @@ function ArchivedAgents({ teamsEnabled }: { teamsEnabled: boolean }) {
       setTeams((current) => current ?? [])
       toast.error(commandMessage(error))
     }
-  }, [teamsEnabled])
+  }, [teamsEnabled, where])
 
   useEffect(() => {
     void load()
   }, [load])
 
-  const act = async (key: string, work: () => Promise<unknown>, done: string) => {
+  const act = async (key: string, work: () => Promise<{ files?: DeletedFiles } | unknown>, done: string) => {
     if (busy) return
     setBusy(key)
     try {
-      await work()
-      toast.success(done)
+      const result = await work()
+      // A deletion says where files stayed; restoring says nothing of files.
+      const files = (result as { files?: DeletedFiles } | null | undefined)?.files
+      const description = describeDeletedFiles(lang, files)
+      toast.success(done, description ? { description } : undefined)
       await load()
       void reloadAgency()
     } catch (error) {
@@ -127,7 +134,7 @@ function ArchivedAgents({ teamsEnabled }: { teamsEnabled: boolean }) {
       confirmLabel: t('agency.archived.delete'),
       cancelLabel: t('agency.form.cancel'),
     })
-    if (ok) void act(agent.id, () => engineApi.agencyDeleteAgent(agent.id), t('agency.archived.deleted', { name: agent.name }))
+    if (ok) void act(agent.id, () => engineApi.agencyDeleteAgent(agent.id, ...where), t('agency.archived.deleted', { name: agent.name }))
   }
 
   const removeTeam = async (team: AgencyTeam) => {
@@ -137,7 +144,7 @@ function ArchivedAgents({ teamsEnabled }: { teamsEnabled: boolean }) {
       confirmLabel: t('agency.archived.delete'),
       cancelLabel: t('agency.form.cancel'),
     })
-    if (ok) void act(team.id, () => engineApi.agencyDeleteTeam(team.id), t('agency.archived.deleted', { name: team.name }))
+    if (ok) void act(team.id, () => engineApi.agencyDeleteTeam(team.id, ...where), t('agency.archived.deleted', { name: team.name }))
   }
 
   const loading = archived === null || teams === null
@@ -157,7 +164,7 @@ function ArchivedAgents({ teamsEnabled }: { teamsEnabled: boolean }) {
                 <span className="block truncate font-medium text-[var(--text)]">{team.name}</span>
                 <span className="block truncate text-[11.5px] text-[var(--text-subtle)]">{t('agency.archived.teamKind', { n: team.members.length })}</span>
               </span>
-              <button type="button" className="btn btn-secondary btn-sm" disabled={busy !== null} onClick={() => void act(team.id, () => engineApi.agencyUnarchiveTeam(team.id), t('agency.archived.teamRestored', { name: team.name }))} data-testid="agency-archived-team-restore">
+              <button type="button" className="btn btn-secondary btn-sm" disabled={busy !== null} onClick={() => void act(team.id, () => engineApi.agencyUnarchiveTeam(team.id, ...where), t('agency.archived.teamRestored', { name: team.name }))} data-testid="agency-archived-team-restore">
                 <ArchiveRestore size={13} aria-hidden="true" /> {t('agency.archived.restore')}
               </button>
               <button type="button" className="btn btn-ghost btn-sm" data-tone="danger" disabled={busy !== null} onClick={() => void removeTeam(team)} data-testid="agency-archived-team-delete">
@@ -172,7 +179,7 @@ function ArchivedAgents({ teamsEnabled }: { teamsEnabled: boolean }) {
                 <span className="block truncate font-medium text-[var(--text)]">{agent.name}</span>
                 {agent.role && <span className="block truncate text-[11.5px] text-[var(--text-subtle)]">{agent.role}</span>}
               </span>
-              <button type="button" className="btn btn-secondary btn-sm" disabled={busy !== null} onClick={() => void act(agent.id, () => engineApi.agencyUnarchiveAgent(agent.id), t('agency.archived.restored', { name: agent.name }))} data-testid="agency-archived-restore">
+              <button type="button" className="btn btn-secondary btn-sm" disabled={busy !== null} onClick={() => void act(agent.id, () => engineApi.agencyUnarchiveAgent(agent.id, ...where), t('agency.archived.restored', { name: agent.name }))} data-testid="agency-archived-restore">
                 <ArchiveRestore size={13} aria-hidden="true" /> {t('agency.archived.restore')}
               </button>
               <button type="button" className="btn btn-ghost btn-sm" data-tone="danger" disabled={busy !== null} onClick={() => void removeAgent(agent)} data-testid="agency-archived-delete">
@@ -266,6 +273,7 @@ interface Owner {
  * de conectores, a su nombre.
  */
 function MemoryAndAccounts({ owner, memoryEnabled = true }: { owner: Owner; memoryEnabled?: boolean }) {
+  const where = useAgencyWhere()
   const { t } = useI18n()
   const [records, setRecords] = useState<MemoryRecord[]>([])
   const [accounts, setAccounts] = useState<McpServer[]>([])
@@ -274,7 +282,7 @@ function MemoryAndAccounts({ owner, memoryEnabled = true }: { owner: Owner; memo
   const [catalogOpen, setCatalogOpen] = useState(false)
   // «Agregar servidor MCP» del catálogo: una cuenta propia que no está en él (MetaTrader…).
   const [manualOpen, setManualOpen] = useState(false)
-  const [caps, setCaps] = useState<Record<string, boolean> | undefined>(undefined)
+  const caps = useCapabilities(where[0])
   const openSignIn = useSignIn((state) => state.open)
   const { byName } = useConnectorDirectory()
   const tag = `${owner.kind}:${owner.id}`
@@ -284,15 +292,15 @@ function MemoryAndAccounts({ owner, memoryEnabled = true }: { owner: Owner; memo
       const [memory, servers] = await Promise.all([
         !memoryEnabled
           ? Promise.resolve({ records: [] as MemoryRecord[] })
-          : owner.kind === 'agent' ? engineApi.agencyAgentMemory(owner.id) : engineApi.agencyTeamMemory(owner.id),
-        engineApi.mcpList(),
+          : owner.kind === 'agent' ? engineApi.agencyAgentMemory(owner.id, ...where) : engineApi.agencyTeamMemory(owner.id, ...where),
+        engineApi.mcpList(...where),
       ])
       setRecords(memory.records)
       setAccounts(servers.servers.filter((server) => server.owner === tag))
     } catch (error) {
       toast.error(commandMessage(error))
     }
-  }, [owner.kind, owner.id, tag, memoryEnabled])
+  }, [owner.kind, owner.id, tag, memoryEnabled, where])
 
   useEffect(() => {
     void reload()
@@ -313,8 +321,8 @@ function MemoryAndAccounts({ owner, memoryEnabled = true }: { owner: Owner; memo
   const remember = async () => {
     if (!topic.trim() || !text.trim()) return
     try {
-      if (owner.kind === 'agent') await engineApi.agencyAgentRemember(owner.id, topic.trim(), text.trim())
-      else await engineApi.agencyTeamRemember(owner.id, topic.trim(), text.trim())
+      if (owner.kind === 'agent') await engineApi.agencyAgentRemember(owner.id, topic.trim(), text.trim(), ...where)
+      else await engineApi.agencyTeamRemember(owner.id, topic.trim(), text.trim(), ...where)
       setTopic('')
       setText('')
       await reload()
@@ -375,27 +383,28 @@ function MemoryAndAccounts({ owner, memoryEnabled = true }: { owner: Owner; memo
       <CatalogDialog
         open={catalogOpen}
         owner={tag}
+        engine={where[0]}
         onClose={() => setCatalogOpen(false)}
         onManual={() => {
           setCatalogOpen(false)
-          void Promise.resolve().then(() => engineApi.status()).then((status) => setCaps(status.capabilities ?? {})).catch(() => setCaps({}))
           setManualOpen(true)
         }}
         onAdded={(server, next, label) => {
           setCatalogOpen(false)
           void reload()
-          if (next === 'sign_in') openSignIn(server.name, label)
+          if (next === 'sign_in') openSignIn(server.name, label, ...where)
         }}
       />
       <McpServerDialog
         target={manualOpen ? 'new' : null}
         caps={connectorCapabilities(caps)}
         owner={tag}
+        engine={where[0]}
         onClose={() => setManualOpen(false)}
         onSaved={(server, { signIn }) => {
           setManualOpen(false)
           void reload()
-          if (signIn) openSignIn(server.name, server.name)
+          if (signIn) openSignIn(server.name, server.name, ...where)
         }}
       />
     </>
@@ -408,6 +417,7 @@ function MemoryAndAccounts({ owner, memoryEnabled = true }: { owner: Owner; memo
  * al marcarlos.
  */
 function OwnerConnectors({ owner, connectors }: { owner: Owner; connectors: string[] }) {
+  const where = useAgencyWhere()
   const { t } = useI18n()
   const { marks } = useConnectorDirectory()
   const [servers, setServers] = useState<McpServer[]>([])
@@ -415,9 +425,9 @@ function OwnerConnectors({ owner, connectors }: { owner: Owner; connectors: stri
 
   useEffect(() => {
     let alive = true
-    engineApi.mcpList().then((result) => { if (alive) setServers(result.servers) }).catch(() => {})
+    engineApi.mcpList(...where).then((result) => { if (alive) setServers(result.servers) }).catch(() => {})
     return () => { alive = false }
-  }, [])
+  }, [where])
 
   const own = `${owner.kind}:${owner.id}`
   const names = new Set(
@@ -432,8 +442,8 @@ function OwnerConnectors({ owner, connectors }: { owner: Owner; connectors: stri
     const next = previous.includes(name) ? previous.filter((value) => value !== name) : [...previous, name]
     setSelected(next)
     const saved = owner.kind === 'agent'
-      ? engineApi.agencyUpdateAgent(owner.id, { connectors: next })
-      : engineApi.agencyUpdateTeam(owner.id, { connectors: next })
+      ? engineApi.agencyUpdateAgent(owner.id, { connectors: next }, ...where)
+      : engineApi.agencyUpdateTeam(owner.id, { connectors: next }, ...where)
     saved
       .then(() => toast.success(t('agency.settings.saved')))
       .catch((error) => { setSelected(previous); toast.error(commandMessage(error)) })
@@ -474,6 +484,7 @@ function BudgetEditor({ budget, onSave, testId }: { budget: AgentBudget; onSave:
 
 /** El modelo y el esfuerzo del agente, como en su ficha: se guardan al elegir. */
 function AgentModelSettings({ agent }: { agent: AgencyAgent }) {
+  const where = useAgencyWhere()
   const { t } = useI18n()
   const [models, setModels] = useState<ModelSummary[]>([])
   const [providers, setProviders] = useState<ProviderSummary[]>([])
@@ -483,13 +494,13 @@ function AgentModelSettings({ agent }: { agent: AgencyAgent }) {
   const [effort, setEffort] = useState<ReasoningEffort>(agent.reasoning_effort ?? 'off')
 
   useEffect(() => {
-    engineApi.modelList().then((result) => setModels(result.models.filter((item) => item.saved !== false))).catch(() => {})
-    engineApi.providerList().then((result) => { setProviders(result.providers); setActiveAlias(result.active_alias) }).catch(() => {})
-  }, [])
+    engineApi.modelList(...(where.length ? [undefined, undefined, ...where] as const : [])).then((result) => setModels(result.models.filter((item) => item.saved !== false))).catch(() => {})
+    engineApi.providerList(...where).then((result) => { setProviders(result.providers); setActiveAlias(result.active_alias) }).catch(() => {})
+  }, [where])
 
   const save = async (patch: { model?: string | null; reasoning_effort?: AgentEffort | null }) => {
     try {
-      await engineApi.agencyUpdateAgent(agent.id, patch)
+      await engineApi.agencyUpdateAgent(agent.id, patch, ...where)
       toast.success(t('agency.settings.saved'))
       return true
     } catch (error) {
@@ -540,10 +551,11 @@ function AgentModelSettings({ agent }: { agent: AgencyAgent }) {
 }
 
 function TeamSettings({ team, agents, memoryEnabled }: { team: AgencyTeam; agents: AgencyAgent[]; memoryEnabled: boolean }) {
+  const where = useAgencyWhere()
   const { t } = useI18n()
   const save = async (patch: { budget?: AgentBudget; chief_agent_id?: string }) => {
     try {
-      await engineApi.agencyUpdateTeam(team.id, patch)
+      await engineApi.agencyUpdateTeam(team.id, patch, ...where)
       toast.success(t('agency.settings.saved'))
     } catch (error) {
       toast.error(commandMessage(error))
@@ -579,17 +591,18 @@ function TeamSettings({ team, agents, memoryEnabled }: { team: AgencyTeam; agent
 
 /** Lo de toda la Agency: el presupuesto global y cómo corre un recado (D-28). */
 function GlobalSettings() {
+  const where = useAgencyWhere()
   const { t } = useI18n()
   const { usd: usdFormat, count: countFormat } = useFormats()
   const [settings, setSettings] = useState<AgencySettingsData | null>(null)
 
   useEffect(() => {
-    engineApi.agencySettings().then(setSettings).catch((error) => toast.error(commandMessage(error)))
-  }, [])
+    engineApi.agencySettings(...where).then(setSettings).catch((error) => toast.error(commandMessage(error)))
+  }, [where])
 
   const update = async (patch: { budget?: AgentBudget; errand_mode?: ErrandMode }) => {
     try {
-      setSettings(await engineApi.agencySetSettings(patch))
+      setSettings(await engineApi.agencySetSettings(patch, ...where))
       toast.success(t('agency.settings.saved'))
     } catch (error) {
       toast.error(commandMessage(error))

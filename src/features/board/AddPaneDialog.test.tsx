@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { installMockPlatform } from '../../test/mockPlatform'
-const { invoke, openFiles: openFolderDialog } = installMockPlatform()
+const { bridge, invoke, openFiles: openFolderDialog } = installMockPlatform()
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 
+import { resetEnvironmentsForTests, setContextEngine } from '../../platform/environments'
 import { useBoardStore, defaultBoard } from '../../stores/board'
 import { useProjectExpansionStore } from '../../stores/projectExpansion'
 import { useCreateProjectStore } from '../projects/createProjectStore'
@@ -86,6 +87,19 @@ it('a new folder opens the «Nuevo proyecto» window; creating there adds a draf
   expect(engine.openProject).not.toHaveBeenCalled()
 })
 
+it('a folder is of where a new conversation goes, not of where the one open in Normal is', async () => {
+  // Normal has one of a server open: from here nobody sees it.
+  setContextEngine('srv_1')
+  vi.mocked(openFolderDialog).mockResolvedValue(['/repo/new'])
+  const command = vi.spyOn(bridge, 'command')
+  render(<BoardHarness engine={engineFixture({ projects, sessions })}><AddPaneDialog open onOpenChange={vi.fn()} onAdded={vi.fn()} onAddDraft={vi.fn()} /></BoardHarness>)
+  await userEvent.click(screen.getByRole('button', { name: /Abrir carpeta/ }))
+  await vi.waitFor(() => expect(useCreateProjectStore.getState()).toMatchObject({ open: true, paths: ['/repo/new'], options: { engine: 'local' } }))
+  expect(command.mock.calls.find(([name]) => name === 'project_folders_validate')?.[2]).toEqual({ engine: 'local' })
+  command.mockRestore()
+  resetEnvironmentsForTests()
+})
+
 it('a folder the Engine says belongs to a visible project adds that project without the window', async () => {
   // The renderer cannot compare canonical paths (8.3 names, links, case): the Engine decides.
   vi.mocked(openFolderDialog).mockResolvedValue(['C:\\Users\\RUNNER~1\\web'])
@@ -123,14 +137,36 @@ it('does not reveal an existing folder when duplicate creation is cancelled', as
   expect(useProjectExpansionStore.getState().query).toBe('hidden')
 })
 
-it('lists existing sessions not on the board and adds them without creating anything', async () => {
+it('lists the existing conversations, says which are on the board and creates nothing', async () => {
   useBoardStore.getState().addPane('ses_a')
   const onAdded = vi.fn()
   const engine = engineFixture({ projects, sessions })
   render(<BoardHarness engine={engine}><AddPaneDialog open onOpenChange={vi.fn()} onAdded={onAdded} onAddDraft={vi.fn()} /></BoardHarness>)
   const user = userEvent.setup()
-  expect(screen.queryByRole('button', { name: /Backend chat/ })).toBeNull()
+  expect(screen.getByRole('button', { name: /Backend chat/ }).textContent).toContain('En el board')
+  expect(screen.getByRole('button', { name: /Libre/ }).textContent).not.toContain('En el board')
   await user.click(screen.getByRole('button', { name: /Libre/ }))
+  await user.click(screen.getByRole('button', { name: /Backend chat/ }))
   expect(engine.createSession).not.toHaveBeenCalled()
-  expect(onAdded).toHaveBeenCalledWith('ses_free')
+  // Whoever opened the dialog adds the pane, or goes to the one there is.
+  expect(onAdded.mock.calls).toEqual([['ses_free'], ['ses_a']])
+})
+
+it('offers a conversation that was interrupted or stopped, as the sidebar does', async () => {
+  const onAdded = vi.fn()
+  const engine = engineFixture({ projects, sessions: [sessionFixture('ses_cut', 'A medias', null, { state: 'interrupted' }), sessionFixture('ses_stopped', 'Detenida', null, { state: 'stopped' })] })
+  render(<BoardHarness engine={engine}><AddPaneDialog open onOpenChange={vi.fn()} onAdded={onAdded} onAddDraft={vi.fn()} /></BoardHarness>)
+  await userEvent.click(screen.getByRole('button', { name: /A medias/ }))
+  await userEvent.click(screen.getByRole('button', { name: /Detenida/ }))
+  expect(onAdded.mock.calls).toEqual([['ses_cut'], ['ses_stopped']])
+})
+
+it('a conversation that works in its own copy of the project is not on the same folder', async () => {
+  useBoardStore.getState().addPane('ses_copy')
+  const onAddDraft = vi.fn()
+  const engine = engineFixture({ projects, sessions: [sessionFixture('ses_copy', 'En su copia', 'proj_a', { work_root: '/copies/proj_a-1' })] })
+  render(<BoardHarness engine={engine}><AddPaneDialog open onOpenChange={vi.fn()} onAdded={vi.fn()} onAddDraft={onAddDraft} /></BoardHarness>)
+  await userEvent.click(screen.getByRole('button', { name: /Backend API/ }))
+  expect(screen.queryByRole('alertdialog')).toBeNull()
+  expect(onAddDraft).toHaveBeenCalledWith('proj_a')
 })

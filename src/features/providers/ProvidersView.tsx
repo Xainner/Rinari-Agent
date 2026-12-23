@@ -39,6 +39,9 @@ import { useUIStore, type ProviderTab } from '../../stores/ui'
 import { art } from '../rinari/art'
 import { Select } from '../../components/ui/select'
 
+/** Whether the lists are those of the environment shown: until they are, an empty one is not «none». */
+export type CatalogLists = 'known' | 'loading' | 'unknown'
+
 type Status = 'connected' | 'error' | 'noCredential' | 'unchecked' | 'off'
 const STATUS_TONE: Record<Status, string | undefined> = { connected: 'success', error: 'danger', noCredential: 'warning', unchecked: undefined, off: undefined }
 
@@ -62,10 +65,12 @@ const seconds = (ms: number) => (ms / 1000).toLocaleString(undefined, { maximumF
  */
 export default function ProvidersView({
   providers,
+  lists = 'known',
   onChanged,
   engineCapabilities,
 }: {
   providers: ProviderSummary[]
+  lists?: CatalogLists
   onChanged: () => void
   engineCapabilities?: Record<string, boolean>
 }) {
@@ -236,7 +241,8 @@ export default function ProvidersView({
 
       {providers.length > 0 && <ModelRolesSetting />}
 
-      {providers.length === 0 && (
+      {lists === 'loading' && <div className="h-24 motion-safe:animate-pulse" aria-busy="true" />}
+      {providers.length === 0 && lists === 'known' && (
         <div className="dock-empty provider-empty">
           <img src={art.chibi('plug')} alt="" aria-hidden="true" />
           <p className="font-display text-base font-semibold text-[var(--text)]">{t('providers.emptyTitle')}</p>

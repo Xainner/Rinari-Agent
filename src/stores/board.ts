@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { engineOfSession } from '../platform/environments'
 import type { ModelSummary } from '../services/engine'
 import {
   followProjectPermission,
@@ -8,6 +9,7 @@ import {
   type DraftPermission,
 } from './conversationDraft'
 import { useComposerStore } from './composer'
+import { useEnvironments } from './environments'
 import {
   DOCK_MAX_WIDTH,
   DOCK_MIN_WIDTH,
@@ -26,12 +28,13 @@ import {
  * pestaña de workspace) es un layout **por sesión** compartido con Normal y
  * vive en `sessionDock`; el schema 2 lo guardaba por panel y se migra.
  *
- * Clave de almacenamiento `rinari.board.v1` con `version` interno 4 (la clave
+ * Clave de almacenamiento `rinari.board.v1` con `version` interno 5 (la clave
  * no es la versión del schema). La lectura de resultados vive aparte
- * (`boardAttention`).
+ * (`boardAttention`). The schema 5 keeps the focus and the focus mode of each
+ * profile, and with each pane whose it is and where its conversation lives.
  */
 export const BOARD_STORAGE_KEY = 'rinari.board.v1'
-export const BOARD_SCHEMA_VERSION = 4
+export const BOARD_SCHEMA_VERSION = 5
 
 export const PANE_MIN_WIDTH = 480
 /** Espacio para chat (480) + lateral (360) + separador cuando el usuario lo abra.
@@ -39,6 +42,8 @@ export const PANE_MIN_WIDTH = 480
 export const PANE_DEFAULT_WIDTH = 860
 export const PANE_MAX_WIDTH = 1600
 export const SOFT_LIMIT_DEFAULT = 6
+/** Draft panes closed with something written that are kept; past it the oldest goes. */
+export const CLOSED_DRAFTS_MAX = 30
 
 export interface BoardPane {
   paneId: string
@@ -51,6 +56,18 @@ export interface BoardPane {
    * crea con su primer mensaje. Un borrador nunca viaja al Engine como sesión.
    */
   draft?: PaneDraft
+  /**
+   * The profile it was opened in, corrected once its conversation or its
+   * project is known. It says whose the pane is while neither is loaded, and for
+   * a general draft, which has nothing else to say it. A pane saved before this
+   * was kept has none: nobody knows yet, and it is shown.
+   */
+  profileId?: string
+  /**
+   * The environment its conversation lives in, once known: only there does «not
+   * found» mean gone. For a draft, the one it will be created in.
+   */
+  engine?: string
 }
 
 export interface PaneDraft {
@@ -98,8 +115,24 @@ export function paneDraftKey(paneId: string): string {
   return `draft:pane:${paneId}`
 }
 
-export function isDraftPane(pane: BoardPane): pane is BoardPane & { draft: PaneDraft } {
+type DraftBoardPane = BoardPane & { draft: PaneDraft }
+
+export function isDraftPane(pane: BoardPane): pane is DraftBoardPane {
   return Boolean(pane.draft) && pane.sessionId === ''
+}
+
+/** Whether a draft pane has something of the owner's: its text or a file. Both live in the composer, under its key. */
+function isWritten(pane: DraftBoardPane): boolean {
+  const { text, attachments } = useComposerStore.getState().getDraft(paneDraftKey(pane.paneId))
+  return text.trim() !== '' || attachments.length > 0
+}
+
+/** Drafts whose first message is on its way: their composer is empty until it arrives or comes back. */
+const sending = new Set<string>()
+
+export function markDraftSending(paneId: string): () => void {
+  sending.add(paneId)
+  return () => { sending.delete(paneId) }
 }
 
 export interface BoardNotificationPrefs {
@@ -109,18 +142,29 @@ export interface BoardNotificationPrefs {
   systemDetails: boolean
 }
 
-export interface PersistedBoard {
-  version: typeof BOARD_SCHEMA_VERSION
-  boardId: string
-  panes: BoardPane[]
+/** What one profile's board remembers of itself: which pane has the focus, and its focus mode. */
+export interface BoardSelection {
   focusedPaneId: string | null
   lastExpandedPaneId: string | null
   focusMode: boolean
+  focusModeSnapshot: Record<string, boolean> | null
+}
+
+/** Its selection is the one of the profile on screen. */
+export interface PersistedBoard extends BoardSelection {
+  version: typeof BOARD_SCHEMA_VERSION
+  boardId: string
+  panes: BoardPane[]
   /** Preferencia persistida; los anchos automáticos pertenecen al layout CSS. */
   fitToView: boolean
-  focusModeSnapshot: Record<string, boolean> | null
   softLimit: number
   notifications: BoardNotificationPrefs
+  /** The profile on screen, whose selection it is; `null` until one is heard of. */
+  selectionProfile: string | null
+  /** The selection every other profile was left with. */
+  selections: Record<string, BoardSelection>
+  /** Draft panes that were closed, the last one at the end: asking for one there brings it back. */
+  closedDrafts: DraftBoardPane[]
 }
 
 export type SessionResolution =
@@ -142,15 +186,26 @@ interface BoardState extends PersistedBoard {
   paneErrors: Record<string, string>
   /** Última vez que no se pudo persistir (cuota/storage). */
   persistError: string | null
+  /** The pane someone was just taken to, for the board to bring it into view and point at it (efímero). */
+  pointedPane: { paneId: string } | null
   addPane: (sessionId: string, options?: { focus?: boolean; afterPaneId?: string; atIndex?: number }) => BoardPane
-  /** Panel de una conversación nueva que aún no existe (se crea al enviar). */
+  /**
+   * Panel de una conversación nueva que aún no existe (se crea al enviar). The
+   * last one closed there with something written comes back instead, as it was.
+   */
   addDraftPane: (projectId: string | null, options?: { focus?: boolean; afterPaneId?: string }) => BoardPane
   updatePaneDraft: (paneId: string, patch: Partial<PaneDraft>) => void
+  /** Where the conversation of a draft pane will be created, until it is. The model it had picked is of the other place. */
+  setDraftEngine: (paneId: string, engine: string) => void
   /** El borrador ya tiene sesión con su primer mensaje: el panel pasa a ella. */
   materializePane: (paneId: string, sessionId: string) => void
   removePane: (paneId: string) => void
-  /** Vacía la composición visual; conserva sesiones, borradores y layouts laterales. */
-  removeAllPanes: () => void
+  /**
+   * Removes the named panes at once; the ones already gone do not count. Solo
+   * toca la composición visual: conserva sesiones, borradores (`closedDrafts`) y
+   * layouts laterales.
+   */
+  removePanes: (paneIds: readonly string[]) => void
   movePane: (paneId: string, toIndex: number) => void
   focusPane: (paneId: string | null) => void
   /**
@@ -158,6 +213,8 @@ interface BoardState extends PersistedBoard {
    * plan-boards B.4.1). En modo foco no cambia nada: ahí enfocar es desplegar.
    */
   selectPane: (paneId: string) => void
+  /** Takes you to a pane that was already there: opened, focused and pointed at, also if it had the focus. */
+  showPane: (paneId: string) => void
   setPaneWidth: (paneId: string, width: number) => void
   setFitToView: (enabled: boolean) => void
   setSoftLimit: (limit: number) => void
@@ -177,6 +234,8 @@ interface BoardState extends PersistedBoard {
   reconcileResolvedSessions: (resolved: Record<string, SessionResolution>) => ReconcileOutcome
   hasSession: (sessionId: string) => boolean
   paneForSession: (sessionId: string) => BoardPane | undefined
+  /** Another profile's board comes on screen: each keeps its own focus and focus mode. */
+  showProfile: (profileId: string | null) => void
   /** Reemplaza la composición (tests y recuperación); valida como una carga. */
   hydrate: (layout: unknown) => void
 }
@@ -186,10 +245,23 @@ const DEFAULT_NOTIFICATIONS: BoardNotificationPrefs = { toasts: true, system: fa
 /** Instantánea mínima que `collapseFinished` acepta del controlador. */
 export interface CollapsibleStatus {
   kind: string
-  pendingInterventions: number
+  /** Something it has not told you, asked you or done yet: a request, a result, a message in its queue. */
+  pending: boolean
   availabilityReady: boolean
 }
 const COLLAPSIBLE_KINDS = new Set(['done', 'idle', 'cancelled'])
+
+/**
+ * Which panes are on screen. `profilePanes` says so, the only authority on a
+ * pane's profile: the store holds the panes of every profile, and whatever
+ * reaches more than one (collapse all, focus mode, the neighbour that takes the
+ * focus) stays within the visible ones. With nobody to say it, all of them are.
+ */
+let onScreen: (pane: BoardPane) => boolean = () => true
+
+export function setBoardScope(visible: (pane: BoardPane) => boolean): void {
+  onScreen = visible
+}
 
 function newId(prefix: string): string {
   const random = typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -240,29 +312,49 @@ function normalizeDraft(raw: unknown): PaneDraft | null {
   })
 }
 
+const text = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined)
+
 function normalizePane(raw: unknown, seen: Set<string>): BoardPane | null {
   if (!raw || typeof raw !== 'object') return null
   const item = raw as Partial<BoardPane>
-  if (item.sessionId === '' && item.draft) {
-    const draft = normalizeDraft(item.draft)
-    if (!draft) return null
-    return {
-      paneId: typeof item.paneId === 'string' && item.paneId ? item.paneId : newId('pane'),
-      sessionId: '',
-      width: clamp(item.width, PANE_MIN_WIDTH, PANE_MAX_WIDTH, PANE_DEFAULT_WIDTH),
-      collapsed: bool(item.collapsed, false),
-      draft,
-    }
-  }
-  if (typeof item.sessionId !== 'string' || item.sessionId === '') return null
-  if (seen.has(item.sessionId)) return null
-  seen.add(item.sessionId)
-  const paneId = typeof item.paneId === 'string' && item.paneId ? item.paneId : newId('pane')
-  return {
-    paneId,
-    sessionId: item.sessionId,
+  const profileId = text(item.profileId)
+  const engine = text(item.engine)
+  const layout = {
+    paneId: text(item.paneId) ?? newId('pane'),
     width: clamp(item.width, PANE_MIN_WIDTH, PANE_MAX_WIDTH, PANE_DEFAULT_WIDTH),
     collapsed: bool(item.collapsed, false),
+    ...(profileId ? { profileId } : {}),
+    ...(engine ? { engine } : {}),
+  }
+  if (item.sessionId === '' && item.draft) {
+    const draft = normalizeDraft(item.draft)
+    return draft && { ...layout, sessionId: '', draft }
+  }
+  const sessionId = text(item.sessionId)
+  if (!sessionId || seen.has(sessionId)) return null
+  seen.add(sessionId)
+  return { ...layout, sessionId }
+}
+
+/**
+ * A stored selection over the panes there are: what it names and is not there any
+ * more is left out. `everyPane`: before the schema 5 the focus mode reached all of
+ * them, also one its snapshot does not name.
+ */
+function normalizeSelection(raw: unknown, panes: BoardPane[], everyPane = false): BoardSelection {
+  const input = (raw && typeof raw === 'object' ? raw : {}) as Partial<BoardSelection>
+  const known = (value: unknown) => panes.find((pane) => pane.paneId === value) ?? null
+  // Invariante: el foco apunta a un panel expandido o es null.
+  const focused = known(input.focusedPaneId)
+  const focusMode = bool(input.focusMode, false)
+  const stored = (input.focusModeSnapshot && typeof input.focusModeSnapshot === 'object' ? input.focusModeSnapshot : {}) as Record<string, unknown>
+  return {
+    focusedPaneId: focused && !focused.collapsed ? focused.paneId : null,
+    lastExpandedPaneId: (known(input.lastExpandedPaneId) ?? focused)?.paneId ?? null,
+    focusMode,
+    focusModeSnapshot: focusMode
+      ? Object.fromEntries(panes.filter((pane) => everyPane || typeof stored[pane.paneId] === 'boolean').map((pane) => [pane.paneId, bool(stored[pane.paneId], pane.collapsed)]))
+      : null,
   }
 }
 
@@ -294,14 +386,18 @@ export function defaultBoard(): PersistedBoard {
     focusModeSnapshot: null,
     softLimit: SOFT_LIMIT_DEFAULT,
     notifications: { ...DEFAULT_NOTIFICATIONS },
+    selectionProfile: null,
+    selections: {},
+    closedDrafts: [],
   }
 }
 
 /**
- * Valida un layout persistido (v1 del plan original hasta v4) y devuelve uno
+ * Valida un layout persistido (v1 del plan original hasta v5) y devuelve uno
  * completo. Datos ausentes → defaults; entradas inválidas se descartan;
  * ids de pane duplicados y sesiones repetidas se deduplican; el dock por
- * panel de v≤2 migra al layout por sesión. Nunca lanza.
+ * panel de v≤2 migra al layout por sesión; the selection v≤4 kept for every
+ * profile goes to the first one on screen (`showProfile`). Nunca lanza.
  */
 export function normalizeBoard(raw: unknown): PersistedBoard {
   const base = defaultBoard()
@@ -324,32 +420,20 @@ export function normalizeBoard(raw: unknown): PersistedBoard {
     if (version < 3) migrateLegacyPaneDock(item, pane.sessionId)
     panes.push(pane)
   }
-  const focusedPaneId =
-    typeof input.focusedPaneId === 'string' && panes.some((pane) => pane.paneId === input.focusedPaneId)
-      ? input.focusedPaneId
-      : null
-  const lastExpandedPaneId =
-    typeof input.lastExpandedPaneId === 'string' && panes.some((pane) => pane.paneId === input.lastExpandedPaneId)
-      ? input.lastExpandedPaneId
-      : focusedPaneId
-  const focusMode = bool(input.focusMode, false)
-  let focusModeSnapshot: Record<string, boolean> | null = null
-  if (focusMode) {
-    const snapshot = input.focusModeSnapshot && typeof input.focusModeSnapshot === 'object' ? input.focusModeSnapshot : null
-    focusModeSnapshot = Object.fromEntries(
-      panes.map((pane) => [pane.paneId, snapshot ? bool(snapshot[pane.paneId], pane.collapsed) : pane.collapsed]),
-    )
-  }
+  const closedDrafts = (Array.isArray(input.closedDrafts) ? input.closedDrafts : [])
+    .map((item) => normalizePane(item, new Set()))
+    .filter((pane): pane is DraftBoardPane => pane !== null && isDraftPane(pane) && !seenPaneIds.has(pane.paneId))
+  const selections = input.selections && typeof input.selections === 'object' ? input.selections : {}
   const notificationsInput = (input.notifications && typeof input.notifications === 'object' ? input.notifications : {}) as Partial<BoardNotificationPrefs>
-  const board: PersistedBoard = {
+  return {
     version: BOARD_SCHEMA_VERSION,
     boardId: typeof input.boardId === 'string' && input.boardId ? input.boardId : base.boardId,
     panes,
-    focusedPaneId,
-    lastExpandedPaneId,
-    focusMode,
+    ...normalizeSelection(input, panes, version < 5),
+    selectionProfile: text(input.selectionProfile) ?? null,
+    selections: Object.fromEntries(Object.entries(selections).map(([profileId, selection]) => [profileId, normalizeSelection(selection, panes)])),
+    closedDrafts,
     fitToView: bool(input.fitToView, base.fitToView),
-    focusModeSnapshot,
     softLimit: clamp(input.softLimit, 0, 100, SOFT_LIMIT_DEFAULT),
     notifications: {
       toasts: bool(notificationsInput.toasts, DEFAULT_NOTIFICATIONS.toasts),
@@ -358,10 +442,11 @@ export function normalizeBoard(raw: unknown): PersistedBoard {
       systemDetails: bool(notificationsInput.systemDetails, DEFAULT_NOTIFICATIONS.systemDetails),
     },
   }
-  // Invariante: el foco apunta a un panel expandido o es null.
-  const focused = board.panes.find((pane) => pane.paneId === board.focusedPaneId)
-  if (focused?.collapsed) board.focusedPaneId = null
-  return board
+}
+
+/** Only the selection, out of whatever carries one. */
+function selectionOf({ focusedPaneId, lastExpandedPaneId, focusMode, focusModeSnapshot }: BoardSelection): BoardSelection {
+  return { focusedPaneId, lastExpandedPaneId, focusMode, focusModeSnapshot: focusModeSnapshot ? { ...focusModeSnapshot } : null }
 }
 
 export function serializeBoardLayout(state: PersistedBoard): PersistedBoard {
@@ -369,13 +454,13 @@ export function serializeBoardLayout(state: PersistedBoard): PersistedBoard {
     version: BOARD_SCHEMA_VERSION,
     boardId: state.boardId,
     panes: state.panes.map((pane) => ({ ...pane })),
-    focusedPaneId: state.focusedPaneId,
-    lastExpandedPaneId: state.lastExpandedPaneId,
-    focusMode: state.focusMode,
+    ...selectionOf(state),
     fitToView: state.fitToView,
-    focusModeSnapshot: state.focusModeSnapshot ? { ...state.focusModeSnapshot } : null,
     softLimit: state.softLimit,
     notifications: { ...state.notifications },
+    selectionProfile: state.selectionProfile,
+    selections: Object.fromEntries(Object.entries(state.selections).map(([profileId, selection]) => [profileId, selectionOf(selection)])),
+    closedDrafts: state.closedDrafts.map((pane) => ({ ...pane })),
   }
 }
 
@@ -405,41 +490,82 @@ function loadBoard(): PersistedBoard {
   }
 }
 
-/**
- * Vecino expandido más cercano en el orden del board: primero derecha, luego
- * izquierda. `eligible` excluye paneles que se están retirando.
- */
+/** The closest eligible pane in board order: right first, then left. */
+function nearest(panes: BoardPane[], paneId: string, eligible: (pane: BoardPane) => boolean): string | null {
+  const index = panes.findIndex((pane) => pane.paneId === paneId)
+  if (index < 0) return panes.find(eligible)?.paneId ?? null
+  for (let offset = 1; offset < panes.length; offset += 1) {
+    for (const pane of [panes[index + offset], panes[index - offset]]) if (pane && eligible(pane)) return pane.paneId
+  }
+  return null
+}
+
+/** Vecino expandido más cercano. `eligible` excluye paneles que se están retirando. */
 export function nearestExpandedNeighbor(
   panes: BoardPane[],
   paneId: string,
   eligible: (pane: BoardPane) => boolean = () => true,
 ): string | null {
-  const ok = (pane: BoardPane | undefined): pane is BoardPane => Boolean(pane) && !pane!.collapsed && eligible(pane!)
-  const index = panes.findIndex((pane) => pane.paneId === paneId)
-  if (index < 0) return panes.find(ok)?.paneId ?? null
-  for (let offset = 1; offset < panes.length; offset += 1) {
-    const right = panes[index + offset]
-    if (ok(right)) return right.paneId
-    const left = panes[index - offset]
-    if (ok(left)) return left.paneId
-  }
-  return null
+  return nearest(panes, paneId, (pane) => !pane.collapsed && eligible(pane))
 }
 
-/** Vecino más cercano en el orden del board, colapsado o no. */
-function nearestNeighbor(panes: BoardPane[], paneId: string): string | null {
-  const index = panes.findIndex((pane) => pane.paneId === paneId)
-  if (index < 0) return panes[0]?.paneId ?? null
-  for (let offset = 1; offset < panes.length; offset += 1) {
-    const right = panes[index + offset]
-    if (right) return right.paneId
-    const left = panes[index - offset]
-    if (left) return left.paneId
+/** The first candidate that is on screen; with none, the first pane there is. */
+function firstShown(shown: BoardPane[], ...candidates: Array<string | null>): string | null {
+  return candidates.find((id) => id !== null && shown.some((pane) => pane.paneId === id)) ?? shown[0]?.paneId ?? null
+}
+
+/** Collapses or expands the panes on screen; another profile's are left alone. */
+function withCollapsed(panes: BoardPane[], collapsed: (pane: BoardPane) => boolean): BoardPane[] {
+  let changed = false
+  const next = panes.map((pane) => {
+    if (!onScreen(pane) || pane.collapsed === collapsed(pane)) return pane
+    changed = true
+    return { ...pane, collapsed: !pane.collapsed }
+  })
+  return changed ? next : panes
+}
+
+/** The panes a focus mode collapsed, back to how they were. */
+function asBefore(panes: BoardPane[], snapshot: Record<string, boolean> | null, which: (pane: BoardPane) => boolean): BoardPane[] {
+  if (!snapshot) return panes
+  return panes.map((pane) => (which(pane) && pane.paneId in snapshot && snapshot[pane.paneId] !== pane.collapsed ? { ...pane, collapsed: !pane.collapsed } : pane))
+}
+
+const NO_SELECTION: BoardSelection = { focusedPaneId: null, lastExpandedPaneId: null, focusMode: false, focusModeSnapshot: null }
+const NOTHING_GONE: ReadonlySet<string> = new Set()
+
+/**
+ * The board without these panes. A focus that is not on screen any more moves to
+ * its closest visible neighbour. In focus mode the rest are collapsed by design,
+ * so that neighbour is expanded; with nothing left on screen the mode ends.
+ */
+function withoutPanes(state: PersistedBoard & { paneErrors: Record<string, string> }, gone: ReadonlySet<string>) {
+  const stays = (pane: BoardPane) => !gone.has(pane.paneId) && onScreen(pane)
+  const there = (id: string | null) => id === null || state.panes.some((pane) => pane.paneId === id && stays(pane))
+  const kept = <T,>(map: Record<string, T>) => Object.fromEntries(Object.entries(map).filter(([paneId]) => !gone.has(paneId)))
+  const left = gone.size > 0 ? state.panes.filter((pane) => !gone.has(pane.paneId)) : state.panes
+  const focusMode = state.focusMode && left.some(onScreen)
+  let focusedPaneId = state.focusedPaneId
+  if (focusedPaneId !== null && !there(focusedPaneId)) {
+    focusedPaneId = nearestExpandedNeighbor(state.panes, focusedPaneId, stays)
+      ?? (focusMode ? nearest(state.panes, focusedPaneId, stays) : null)
   }
-  return null
+  return {
+    panes: focusMode && focusedPaneId !== null ? withCollapsed(left, (pane) => pane.collapsed && pane.paneId !== focusedPaneId) : left,
+    focusedPaneId,
+    lastExpandedPaneId: there(state.lastExpandedPaneId) ? state.lastExpandedPaneId : focusedPaneId,
+    focusMode,
+    focusModeSnapshot: focusMode && state.focusModeSnapshot ? kept(state.focusModeSnapshot) : null,
+    paneErrors: kept(state.paneErrors),
+  }
 }
 
 export const useBoardStore = create<BoardState>((set, get) => {
+  function newPane(): BoardPane {
+    const profileId = get().selectionProfile
+    return { paneId: newId('pane'), sessionId: '', width: PANE_DEFAULT_WIDTH, collapsed: false, ...(profileId ? { profileId } : {}) }
+  }
+
   /** Inserta un panel (tras `afterPaneId` o al final) respetando foco y modo foco. */
   function insertPane(pane: BoardPane, options: { focus?: boolean; afterPaneId?: string; atIndex?: number }): BoardPane {
     set((state) => {
@@ -456,7 +582,7 @@ export const useBoardStore = create<BoardState>((set, get) => {
         // Alta en modo foco: el nuevo panel queda expandido y enfocado; el resto colapsa.
         next = {
           ...next,
-          panes: panes.map((item) => (item.paneId === pane.paneId ? item : { ...item, collapsed: focus ? true : item.collapsed })),
+          panes: focus ? withCollapsed(panes, (item) => item.paneId !== pane.paneId) : panes,
           focusModeSnapshot: { ...(state.focusModeSnapshot ?? {}), [pane.paneId]: false },
           focusedPaneId: focus ? pane.paneId : state.focusedPaneId,
         }
@@ -470,6 +596,7 @@ export const useBoardStore = create<BoardState>((set, get) => {
   ...loadBoard(),
   paneErrors: {},
   persistError: null,
+  pointedPane: null,
 
   addPane: (sessionId, options = {}) => {
     const existing = get().panes.find((pane) => pane.sessionId === sessionId)
@@ -477,12 +604,7 @@ export const useBoardStore = create<BoardState>((set, get) => {
       if (options.focus !== false) get().focusPane(existing.paneId)
       return existing
     }
-    const pane: BoardPane = {
-      paneId: newId('pane'),
-      sessionId,
-      width: PANE_DEFAULT_WIDTH,
-      collapsed: false,
-    }
+    const pane: BoardPane = { ...newPane(), sessionId }
     // Sin preferencias, el lateral empieza cerrado. Una sesión con layout
     // propio (Normal o un panel anterior) lo conserva, abierto o cerrado.
     useSessionDockStore.getState().adoptIfAbsent(sessionId, { visible: false })
@@ -490,19 +612,23 @@ export const useBoardStore = create<BoardState>((set, get) => {
   },
 
   addDraftPane: (projectId, options = {}) => {
+    const closed = get().closedDrafts.filter((pane) => pane.draft.projectId === projectId && onScreen(pane) && isWritten(pane) && !sending.has(pane.paneId)).at(-1)
+    if (closed) {
+      set((state) => ({ closedDrafts: state.closedDrafts.filter((pane) => pane.paneId !== closed.paneId) }))
+      // Its project may have changed its permissions in the meantime.
+      return insertPane({ ...closed, collapsed: false, draft: followedDraft(closed.draft) }, options)
+    }
     // Volver a pedir un borrador vacío del mismo destino enfoca el que ya hay.
-    const empty = get().panes.find((pane) => isDraftPane(pane) && pane.draft.projectId === projectId && !pane.draft.sessionId
-      && !useComposerStore.getState().getDraft(paneDraftKey(pane.paneId)).text.trim()
-      && useComposerStore.getState().getDraft(paneDraftKey(pane.paneId)).attachments.length === 0)
+    // One being sent only looks empty: it is about to be a conversation.
+    const empty = get().panes.find((pane) => isDraftPane(pane) && onScreen(pane) && pane.draft.projectId === projectId && !pane.draft.sessionId && !isWritten(pane) && !sending.has(pane.paneId))
     if (empty) {
       if (options.focus !== false) get().focusPane(empty.paneId)
       return empty
     }
     const pane: BoardPane = {
-      paneId: newId('pane'),
-      sessionId: '',
-      width: PANE_DEFAULT_WIDTH,
-      collapsed: false,
+      ...newPane(),
+      // Where its project is or, a general one, where the last one was started.
+      engine: engineOfSession(projectId) ?? useEnvironments.getState().defaultEngine,
       // Con la de su proyecto, como en Normal: un proyecto de solo lectura no
       // abre un panel que escribe.
       draft: { projectId, mode: 'build', permissionProfile: projectPermissionDefault(projectId), permissionPicked: false },
@@ -510,8 +636,16 @@ export const useBoardStore = create<BoardState>((set, get) => {
     return insertPane(pane, options)
   },
 
-  updatePaneDraft: (paneId, patch) => set((state) => ({
-    panes: state.panes.map((pane) => (pane.paneId === paneId && pane.draft ? { ...pane, draft: patchedDraft(pane.draft, patch) } : pane)),
+  updatePaneDraft: (paneId, patch) => set((state) => {
+    const patched = <Pane extends BoardPane>(pane: Pane): Pane => (pane.paneId === paneId && pane.draft ? { ...pane, draft: patchedDraft(pane.draft, patch) } : pane)
+    // A first message that fails after its pane was closed: what comes back later knows its conversation.
+    return { panes: state.panes.map(patched), closedDrafts: state.closedDrafts.map(patched) }
+  }),
+
+  setDraftEngine: (paneId, engine) => set((state) => ({
+    panes: state.panes.map((pane) => (pane.paneId === paneId && isDraftPane(pane) && !pane.draft.sessionId && pane.engine !== engine
+      ? { ...pane, engine, draft: { ...pane.draft, model: null } }
+      : pane)),
   })),
 
   materializePane: (paneId, sessionId) => {
@@ -520,8 +654,8 @@ export const useBoardStore = create<BoardState>((set, get) => {
     if (!pane || !pane.draft) return
     const existing = state.panes.find((item) => item.sessionId === sessionId)
     if (existing) {
-      // La sesión ya tiene panel: el borrador sobra.
-      get().removePane(paneId)
+      // La sesión ya tiene panel: el borrador sobra. It was sent, so it is not one to bring back.
+      set(withoutPanes(state, new Set([paneId])))
       get().focusPane(existing.paneId)
       return
     }
@@ -536,49 +670,23 @@ export const useBoardStore = create<BoardState>((set, get) => {
   },
 
 
-  removeAllPanes: () => set((state) => {
-    if (state.panes.length === 0) return state
-    return {
-      panes: [],
-      focusedPaneId: null,
-      lastExpandedPaneId: null,
-      focusMode: false,
-      focusModeSnapshot: null,
-      paneErrors: {},
-    }
-  }),
+  removePane: (paneId) => get().removePanes([paneId]),
 
-  removePane: (paneId) => set((state) => {
-    if (!state.panes.some((pane) => pane.paneId === paneId)) return state
-    const panes = state.panes.filter((pane) => pane.paneId !== paneId)
-    let focusedPaneId = state.focusedPaneId
-    if (focusedPaneId === paneId) {
-      // En modo foco el resto está colapsado por diseño: el vecino más cercano
-      // (derecha, luego izquierda) pasa a ser el foco y se expande abajo.
-      focusedPaneId = state.focusMode
-        ? nearestExpandedNeighbor(state.panes, paneId, () => true) ?? nearestNeighbor(state.panes, paneId)
-        : nearestExpandedNeighbor(state.panes, paneId)
-      if (focusedPaneId === paneId) focusedPaneId = null
+  removePanes: (paneIds) => {
+    const state = get()
+    const named = new Set(paneIds)
+    const gone = state.panes.filter((pane) => named.has(pane.paneId))
+    if (gone.length === 0) return
+    // An empty one is kept too while it is the last: its first message may be on
+    // its way, and it comes back to the composer if it does not go out.
+    const closed = [...state.closedDrafts.filter((pane) => isWritten(pane) || sending.has(pane.paneId)), ...gone.filter(isDraftPane)]
+    const kept = closed.slice(-CLOSED_DRAFTS_MAX)
+    for (const pane of closed.slice(0, closed.length - kept.length)) {
+      useComposerStore.getState().clearFor(paneDraftKey(pane.paneId))
+      useComposerStore.getState().clearAttachmentsFor(paneDraftKey(pane.paneId))
     }
-    if (focusedPaneId && !panes.some((pane) => pane.paneId === focusedPaneId)) focusedPaneId = null
-    let next: Partial<BoardState> = {
-      panes,
-      focusedPaneId,
-      lastExpandedPaneId: state.lastExpandedPaneId === paneId ? focusedPaneId : state.lastExpandedPaneId,
-    }
-    if (state.focusModeSnapshot) {
-      const snapshot = { ...state.focusModeSnapshot }
-      delete snapshot[paneId]
-      next = { ...next, focusModeSnapshot: snapshot }
-    }
-    if (state.focusMode && focusedPaneId) {
-      // Baja del foco en modo foco: el vecino elegido queda expandido.
-      next = { ...next, panes: panes.map((pane) => (pane.paneId === focusedPaneId ? { ...pane, collapsed: false } : pane)) }
-    }
-    const paneErrors = { ...state.paneErrors }
-    delete paneErrors[paneId]
-    return { ...next, paneErrors }
-  }),
+    set({ ...withoutPanes(state, new Set(gone.map((pane) => pane.paneId))), closedDrafts: kept })
+  },
 
   movePane: (paneId, toIndex) => set((state) => {
     const from = state.panes.findIndex((pane) => pane.paneId === paneId)
@@ -594,21 +702,21 @@ export const useBoardStore = create<BoardState>((set, get) => {
   focusPane: (paneId) => set((state) => {
     if (paneId === null) return state.focusedPaneId === null ? state : { focusedPaneId: null }
     const pane = state.panes.find((item) => item.paneId === paneId)
-    if (!pane) return state
-    let panes = state.panes
-    if (state.focusMode) {
-      panes = state.panes.map((item) => ({ ...item, collapsed: item.paneId !== paneId }))
-    } else if (pane.collapsed) {
-      panes = state.panes.map((item) => (item.paneId === paneId ? { ...item, collapsed: false } : item))
-    }
+    if (!pane || !onScreen(pane)) return state
+    const panes = withCollapsed(state.panes, (item) => (state.focusMode ? item.paneId !== paneId : item.paneId !== paneId && item.collapsed))
     if (panes === state.panes && state.focusedPaneId === paneId) return state
     return { panes, focusedPaneId: paneId, lastExpandedPaneId: paneId }
   }),
 
   selectPane: (paneId) => set((state) => {
-    if (state.focusMode || state.focusedPaneId === paneId || !state.panes.some((item) => item.paneId === paneId)) return state
+    if (state.focusMode || state.focusedPaneId === paneId || !state.panes.some((item) => item.paneId === paneId && onScreen(item))) return state
     return { focusedPaneId: paneId }
   }),
+
+  showPane: (paneId) => {
+    get().focusPane(paneId)
+    if (get().focusedPaneId === paneId) set({ pointedPane: { paneId } })
+  },
 
   setFitToView: (enabled) => set({ fitToView: enabled }),
   setPaneWidth: (paneId, width) => set((state) => state.fitToView ? state : ({
@@ -626,7 +734,7 @@ export const useBoardStore = create<BoardState>((set, get) => {
       if (state.focusMode) {
         // En modo foco solo queda expandido uno: expandir es enfocar.
         return {
-          panes: state.panes.map((item) => ({ ...item, collapsed: item.paneId !== paneId })),
+          panes: withCollapsed(state.panes, (item) => item.paneId !== paneId),
           focusedPaneId: paneId,
           lastExpandedPaneId: paneId,
         }
@@ -636,7 +744,7 @@ export const useBoardStore = create<BoardState>((set, get) => {
     // Colapsar: el ancho preferido se conserva; el foco pasa al vecino expandido.
     const panes = state.panes.map((item) => (item.paneId === paneId ? { ...item, collapsed: true } : item))
     let focusedPaneId = state.focusedPaneId
-    if (focusedPaneId === paneId) focusedPaneId = nearestExpandedNeighbor(panes, paneId)
+    if (focusedPaneId === paneId) focusedPaneId = nearestExpandedNeighbor(panes, paneId, onScreen)
     const next: Partial<BoardState> = { panes, focusedPaneId, lastExpandedPaneId: paneId }
     if (state.focusMode && state.focusedPaneId === paneId) {
       // Colapsar el foco a mano sale del modo sin restaurar el snapshot: nada se
@@ -657,32 +765,31 @@ export const useBoardStore = create<BoardState>((set, get) => {
   },
 
   collapseAll: () => set((state) => {
-    if (state.panes.length === 0 && !state.focusMode) return state
-    const cursor = state.focusedPaneId ?? state.lastExpandedPaneId ?? state.panes[0]?.paneId ?? null
+    const shown = state.panes.filter(onScreen)
+    if (shown.length === 0 && !state.focusMode) return state
     return {
-      panes: state.panes.map((pane) => (pane.collapsed ? pane : { ...pane, collapsed: true })),
+      panes: withCollapsed(state.panes, () => true),
       focusedPaneId: null,
-      lastExpandedPaneId: cursor,
+      lastExpandedPaneId: firstShown(shown, state.focusedPaneId, state.lastExpandedPaneId),
       focusMode: false,
       focusModeSnapshot: null,
     }
   }),
 
-  expandAll: () => set((state) => {
-    const panes = state.panes.map((pane) => (pane.collapsed ? { ...pane, collapsed: false } : pane))
-    const focusedPaneId = state.focusedPaneId && panes.some((pane) => pane.paneId === state.focusedPaneId)
-      ? state.focusedPaneId
-      : panes.some((pane) => pane.paneId === state.lastExpandedPaneId) ? state.lastExpandedPaneId : panes[0]?.paneId ?? null
-    return { panes, focusedPaneId, focusMode: false, focusModeSnapshot: null }
-  }),
+  expandAll: () => set((state) => ({
+    panes: withCollapsed(state.panes, () => false),
+    focusedPaneId: firstShown(state.panes.filter(onScreen), state.focusedPaneId, state.lastExpandedPaneId),
+    focusMode: false,
+    focusModeSnapshot: null,
+  })),
 
   collapseFinished: (statusByPane) => {
     const state = get()
     if (state.focusMode) return 0
     const targets = state.panes.filter((pane) => {
-      if (pane.collapsed || pane.paneId === state.focusedPaneId) return false
+      if (pane.collapsed || pane.paneId === state.focusedPaneId || !onScreen(pane)) return false
       const status = statusByPane[pane.paneId]
-      return Boolean(status) && COLLAPSIBLE_KINDS.has(status.kind) && status.pendingInterventions === 0 && status.availabilityReady
+      return Boolean(status) && COLLAPSIBLE_KINDS.has(status.kind) && !status.pending && status.availabilityReady
     })
     if (targets.length === 0) return 0
     const ids = new Set(targets.map((pane) => pane.paneId))
@@ -693,39 +800,37 @@ export const useBoardStore = create<BoardState>((set, get) => {
   setFocusMode: (enabled) => set((state) => {
     if (enabled === state.focusMode) return state
     if (enabled) {
-      const snapshot = Object.fromEntries(state.panes.map((pane) => [pane.paneId, pane.collapsed]))
-      const focus = state.focusedPaneId && state.panes.some((pane) => pane.paneId === state.focusedPaneId)
-        ? state.focusedPaneId
-        : state.panes.some((pane) => pane.paneId === state.lastExpandedPaneId) ? state.lastExpandedPaneId : state.panes[0]?.paneId ?? null
+      const shown = state.panes.filter(onScreen)
+      const focus = firstShown(shown, state.focusedPaneId, state.lastExpandedPaneId)
       return {
         focusMode: true,
-        focusModeSnapshot: snapshot,
+        focusModeSnapshot: Object.fromEntries(shown.map((pane) => [pane.paneId, pane.collapsed])),
         focusedPaneId: focus,
         lastExpandedPaneId: focus ?? state.lastExpandedPaneId,
-        panes: state.panes.map((pane) => ({ ...pane, collapsed: focus !== null && pane.paneId !== focus })),
+        panes: withCollapsed(state.panes, (pane) => focus !== null && pane.paneId !== focus),
       }
     }
+    // What the mode collapsed goes back to how it was, also a pane that turned
+    // out to be of another profile meanwhile.
     const snapshot = state.focusModeSnapshot ?? {}
-    const panes = state.panes.map((pane) => ({ ...pane, collapsed: pane.paneId in snapshot ? snapshot[pane.paneId] : false }))
+    const panes = withCollapsed(asBefore(state.panes, snapshot, () => true), (pane) => pane.collapsed && pane.paneId in snapshot)
     let focusedPaneId = state.focusedPaneId
     const focused = panes.find((pane) => pane.paneId === focusedPaneId)
-    if (!focused || focused.collapsed) focusedPaneId = focusedPaneId ? nearestExpandedNeighbor(panes, focusedPaneId) : null
+    if (!focused || focused.collapsed) focusedPaneId = focusedPaneId ? nearestExpandedNeighbor(panes, focusedPaneId, onScreen) : null
     return { focusMode: false, focusModeSnapshot: null, panes, focusedPaneId }
   }),
 
   reconcileResolvedSessions: (resolved) => {
     const outcome: ReconcileOutcome = { removed: [], unresolved: [] }
     const state = get()
-    const keep: BoardPane[] = []
-    const paneErrors: Record<string, string> = {}
+    // What was not asked about this time keeps what is known of it.
+    const paneErrors = { ...state.paneErrors }
     for (const pane of state.panes) {
       const resolution = resolved[pane.sessionId]
-      if (!resolution || resolution.status === 'active') {
-        keep.push(pane)
-        continue
-      }
+      if (!resolution) continue
+      delete paneErrors[pane.paneId]
+      if (resolution.status === 'active') continue
       if (resolution.status === 'unknown') {
-        keep.push(pane)
         paneErrors[pane.paneId] = resolution.message
         outcome.unresolved.push({ paneId: pane.paneId, sessionId: pane.sessionId, message: resolution.message })
         continue
@@ -735,27 +840,38 @@ export const useBoardStore = create<BoardState>((set, get) => {
     if (outcome.removed.length === 0 && Object.keys(paneErrors).length === 0 && Object.keys(state.paneErrors).length === 0) {
       return outcome
     }
-    let focusedPaneId = state.focusedPaneId
-    if (focusedPaneId && !keep.some((pane) => pane.paneId === focusedPaneId)) {
-      const kept = new Set(keep.map((pane) => pane.paneId))
-      focusedPaneId = nearestExpandedNeighbor(state.panes, focusedPaneId, (pane) => kept.has(pane.paneId))
-    }
-    const snapshot = state.focusModeSnapshot
-      ? Object.fromEntries(Object.entries(state.focusModeSnapshot).filter(([id]) => keep.some((pane) => pane.paneId === id)))
-      : null
-    set({
-      panes: keep,
-      focusedPaneId,
-      lastExpandedPaneId: keep.some((pane) => pane.paneId === state.lastExpandedPaneId) ? state.lastExpandedPaneId : focusedPaneId,
-      focusModeSnapshot: snapshot,
-      paneErrors,
-    })
+    set({ ...withoutPanes(state, new Set(outcome.removed.map((item) => item.paneId))), paneErrors })
     return outcome
   },
 
   hasSession: (sessionId) => get().panes.some((pane) => pane.sessionId === sessionId),
   paneForSession: (sessionId) => get().panes.find((pane) => pane.sessionId === sessionId),
-  hydrate: (layout) => set({ ...normalizeBoard(layout), paneErrors: {} }),
+
+  showProfile: (profileId) => set((state) => {
+    if (profileId === null) return state
+    let board: BoardState = state
+    if (state.selectionProfile !== profileId) {
+      const { [profileId]: own, ...others } = state.selections
+      // The first profile heard of takes the selection there was: it was kept
+      // before each profile had its own.
+      board = state.selectionProfile === null
+        ? { ...state, selectionProfile: profileId, selections: others }
+        : {
+          ...state,
+          ...(own ?? NO_SELECTION),
+          // What a focus mode collapsed on the board you leave is not collapsed on this one.
+          panes: asBefore(state.panes, state.focusModeSnapshot, onScreen),
+          selectionProfile: profileId,
+          selections: { ...others, [state.selectionProfile]: selectionOf(state) },
+        }
+    }
+    const next = withoutPanes(board, NOTHING_GONE)
+    const same = board === state && next.panes === state.panes && next.focusMode === state.focusMode
+      && next.focusedPaneId === state.focusedPaneId && next.lastExpandedPaneId === state.lastExpandedPaneId
+    return same ? state : { ...board, ...next }
+  }),
+
+  hydrate: (layout) => set({ ...normalizeBoard(layout), paneErrors: {}, pointedPane: null }),
   }
 })
 

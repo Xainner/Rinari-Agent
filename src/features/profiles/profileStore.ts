@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { contextEngine, LOCAL_ENGINE } from '../../platform/environments'
 import { engineApi, type ProfileBundle } from '../../services/engine'
 
 /** Engine events that change which profile is active or what belongs to each. */
@@ -7,12 +8,26 @@ export const PROFILE_EVENTS = new Set(['profile_bundle.activated', 'profile_bund
 interface ProfileState {
   /** null until loaded, or with an Engine that has no active profile. */
   activeId: string | null
+  /** The environment that said so: each one has its own active profile. */
+  engine: string | null
   profiles: ProfileBundle[]
   loaded: boolean
+  /**
+   * What this computer answered last. Boards follows it, whatever environment
+   * Normal is using.
+   */
+  local: { activeId: string | null; profiles: ProfileBundle[] } | null
   /** Bumps whenever what each profile holds may have changed (refetch lists). */
   revision: number
-  load(): Promise<void>
-  activate(id: string): Promise<boolean>
+  /**
+   * The active profile that the last reading again answered, when nobody asked
+   * for a switch: it never takes the open conversation off the screen.
+   */
+  reread: string | null
+  /** `on` asks one environment; without it, the one in use. `again`: only reads again what was known. */
+  load(on?: string, again?: boolean): Promise<void>
+  /** In the environment in use, or in `on`: where the conversation being opened lives. */
+  activate(id: string, on?: string): Promise<boolean>
   touch(): void
 }
 
@@ -23,26 +38,51 @@ interface ProfileState {
  */
 export const useProfileStore = create<ProfileState>((set, get) => ({
   activeId: null,
+  engine: null,
   profiles: [],
   loaded: false,
   revision: 0,
-  load: async () => {
+  local: null,
+  reread: null,
+  load: async (on, again) => {
+    const engine = on ?? contextEngine()
+    const answerHere = (result: { profiles: ProfileBundle[]; active_id?: string }) =>
+      set({ local: { profiles: result.profiles, activeId: result.active_id ?? null } })
+    // With a server in use its answer says nothing of this computer's.
+    const here = engine === LOCAL_ENGINE ? null : engineApi.bundleList(LOCAL_ENGINE).then(answerHere, () => undefined)
     try {
-      const result = await engineApi.bundleList()
-      set({ profiles: result.profiles, activeId: result.active_id ?? null, loaded: true })
+      const result = await (on ? engineApi.bundleList(on) : engineApi.bundleList())
+      if (engine === LOCAL_ENGINE) answerHere(result)
+      const activeId = result.active_id ?? null
+      // Reading again what a switch just set keeps it a switch.
+      set((state) => ({
+        profiles: result.profiles,
+        activeId,
+        engine,
+        loaded: true,
+        reread: again && state.loaded && state.activeId !== activeId ? activeId : state.activeId === activeId ? state.reread : null,
+      }))
     } catch {
-      set({ loaded: true })
+      // No answer is not «no profiles»: what was known stays. A server that did
+      // not answer must not pass for this computer either.
+      if (engine !== LOCAL_ENGINE && get().engine === null) set({ engine })
     }
+    await here
   },
-  activate: async (id) => {
-    if (get().activeId === id) return true
-    const result = await engineApi.bundleActivate(id)
+  activate: async (id, on) => {
+    const engine = on ?? contextEngine()
+    // Already active, unless it is another environment's settings that ask.
+    if (get().activeId === id && (get().engine ?? engine) === engine) return true
+    const result = await (on ? engineApi.bundleActivate(id, on) : engineApi.bundleActivate(id))
     set((state) => ({
       activeId: result.active_id,
+      reread: null,
+      engine,
       profiles: state.profiles.map((profile) => ({ ...profile, active: profile.id === result.active_id })),
+      local: engine === LOCAL_ENGINE && state.local ? { ...state.local, activeId: result.active_id } : state.local,
       revision: state.revision + 1,
     }))
-    void get().load()
+    void get().load(on)
     return true
   },
   touch: () => set((state) => ({ revision: state.revision + 1 })),
@@ -59,8 +99,7 @@ export function useActiveProfile(): ProfileBundle | null {
  * so nothing disappears by mistake.
  */
 export function inProfile(item: { rinari_profile_id?: string | null }, activeId: string | null): boolean {
-  if (!activeId) return true
-  return (item.rinari_profile_id ?? 'default') === activeId
+  return !activeId || !item.rinari_profile_id || item.rinari_profile_id === activeId
 }
 
 /** Reacts to an Engine event that can change profiles or their contents. */

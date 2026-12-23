@@ -20,6 +20,8 @@ export interface ProjectChipProps {
   /** Proyecto del borrador; `null` es «Sin proyecto» (chat general). */
   projectId: string | null
   onChange: (projectId: string | null) => void
+  /** Dónde nacerá, si no es donde dice Normal: un panel de Boards tiene su propio entorno. */
+  engine?: string
   /** Composer principal: el atajo lo abre si ningún otro composer tiene el foco. */
   primary?: boolean
   disabled?: boolean
@@ -32,9 +34,9 @@ export interface ProjectChipProps {
  * desde la barra lateral. La lista son los proyectos del perfil activo por uso
  * reciente, con buscador y «Abrir carpeta…» (el mismo flujo de «Añadir panel»).
  */
-export function ProjectChip({ projectId, onChange, primary = false, disabled = false }: ProjectChipProps) {
+export function ProjectChip({ projectId, onChange, engine, primary = false, disabled = false }: ProjectChipProps) {
   const { t } = useI18n()
-  const { pickFolders, dialog: folderDialog } = useFolderPicker()
+  const { pickFolders, dialog: folderDialog } = useFolderPicker(engine)
   const data = useOptionalEngineData()
   const commands = useOptionalEngineCommands()
   const activeProfile = useProfileStore((state) => state.activeId)
@@ -43,7 +45,7 @@ export function ProjectChip({ projectId, onChange, primary = false, disabled = f
   const trigger = useRef<HTMLButtonElement>(null)
 
   // Los proyectos del entorno donde nacerá la conversación (plan «Entornos», E2).
-  const draftEngine = useEnvironments((state) => state.draftEngine ?? state.defaultEngine)
+  const draftEngine = useEnvironments((state) => engine ?? state.draftEngine ?? state.defaultEngine)
   const projects = useMemo(() => (data?.projects ?? [])
     .filter((project) => !project.archived && inProfile(project, activeProfile) && (project.engine ?? LOCAL_ENGINE) === draftEngine)
     .sort((a, b) => (b.last_opened_at ?? '').localeCompare(a.last_opened_at ?? '')), [data?.projects, activeProfile, draftEngine])
@@ -74,7 +76,7 @@ export function ProjectChip({ projectId, onChange, primary = false, disabled = f
     if (typeof picked !== 'string') return
     // Una carpeta que ya es de un proyecto elige ese proyecto: lo decide el
     // Engine, que compara rutas canónicas.
-    const owner = await engineApi.projectFoldersValidate([picked])
+    const owner = await engineApi.projectFoldersValidate([picked], undefined, engine)
       .then((result) => result.folders[0]?.error)
       .catch(() => null)
     if (owner?.code === 'IN_PROJECT' && owner.project_id) {
@@ -83,6 +85,7 @@ export function ProjectChip({ projectId, onChange, primary = false, disabled = f
     }
     useCreateProjectStore.getState().openWith([picked], {
       openSession: false,
+      engine,
       onCreated: (project: ProjectSummary) => {
         void commands?.refreshProjects()
         onChange(project.id)

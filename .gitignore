@@ -12,6 +12,8 @@ dist
 dist-ssr
 # Bundles de main y preload del host Electron
 dist-electron
+# What `tsc` leaves of a build
+*.tsbuildinfo
 m03-dist/
 m03-evidence/
 *.local

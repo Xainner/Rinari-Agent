@@ -1,3 +1,4 @@
+import { isUnlisted, offersModel } from '../../lib/modelOffer'
 import { useCallback, useEffect, useState } from 'react'
 import { Check, ChevronRight, Copy, PanelLeft, Pencil, Sparkles, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -199,7 +200,11 @@ export default function ProfilesView({ onChanged }: { activeSessionId?: string |
     }
     return rows
   }
-  const modelOptions = [{ value: INHERIT, label: t('rbundles.inheritShort') }, ...models.map((model) => ({ value: model.alias, label: model.alias, detail: model.provider ?? undefined }))]
+  const modelOptions = (chosen: string, use: 'subagent' | 'fallback') => [
+    { value: INHERIT, label: t('rbundles.inheritShort') },
+    ...models.filter((model) => model.alias === chosen || offersModel(model, use))
+      .map((model) => ({ value: model.alias, label: isUnlisted(model) ? `${model.alias} · ${t('models.unlisted.short')}` : model.alias, detail: model.provider ?? undefined })),
+  ]
 
   return (
     <div className="space-y-4" data-testid="profiles-view">
@@ -307,8 +312,8 @@ export default function ProfilesView({ onChanged }: { activeSessionId?: string |
                     return (
                       <div key={agent.name} className="profile-agent-row" role="group" aria-label={agent.name} data-agent={agent.name}>
                         <span className="profile-agent-name" title={agent.name}>{capitalize(typeOf(agent.name))}</span>
-                        <Select<string> value={value.model} label={t('rbundles.model', { agent: agent.name })} options={modelOptions} onChange={(model) => setAgent(agent.name, { model })} testId={`profile-agent-model-${agent.name}`} />
-                        <Select<string> value={value.fallback} label={t('rbundles.fallback', { agent: agent.name })} options={modelOptions} onChange={(fallback) => setAgent(agent.name, { fallback })} testId={`profile-agent-fallback-${agent.name}`} />
+                        <Select<string> value={value.model} label={t('rbundles.model', { agent: agent.name })} options={modelOptions(value.model, 'subagent')} onChange={(model) => setAgent(agent.name, { model })} testId={`profile-agent-model-${agent.name}`} />
+                        <Select<string> value={value.fallback} label={t('rbundles.fallback', { agent: agent.name })} options={modelOptions(value.fallback, 'fallback')} onChange={(fallback) => setAgent(agent.name, { fallback })} testId={`profile-agent-fallback-${agent.name}`} />
                         <Select<string> value={value.effort} label={t('rbundles.effort', { agent: agent.name })} options={effortOptions} onChange={(effort) => setAgent(agent.name, { effort })} testId={`profile-agent-effort-${agent.name}`} />
                       </div>
                     )

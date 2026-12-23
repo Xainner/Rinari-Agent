@@ -53,8 +53,9 @@ function PointFile({ path, note, className }: { path: string; note: string | nul
 /**
  * Checkpoints: timeline + vista previa + restauración.
  * Restaurar siempre pasa por preview y confirmación; la seguridad la pone el engine.
+ * `engine`: el entorno de esa carpeta, si no es el que está en uso.
  */
-export default function CheckpointsPanel({ path }: { path: string }) {
+export default function CheckpointsPanel({ path, engine }: { path: string; engine?: string }) {
   const { t } = useI18n()
   const [points, setPoints] = useState<Checkpoint[]>([])
   const [detail, setDetail] = useState<Checkpoint | null>(null)
@@ -77,7 +78,7 @@ export default function CheckpointsPanel({ path }: { path: string }) {
     // A stale request (including StrictMode's first mount) must not report
     // errors after the panel has been replaced. Loading errors belong here,
     // once, rather than in global toasts for every mounted workspace.
-    void engineApi.checkpointList(path).then(result => {
+    void engineApi.checkpointList(path, engine).then(result => {
       if (active) setPoints(result.checkpoints)
     }).catch(err => {
       if (active) setLoadError(commandMessage(err))
@@ -85,7 +86,7 @@ export default function CheckpointsPanel({ path }: { path: string }) {
       if (active) setLoading(false)
     })
     return () => { active = false }
-  }, [path, reload])
+  }, [path, engine, reload])
 
   async function openCheckpoint(id: string) {
     if (openId === id) {
@@ -95,7 +96,7 @@ export default function CheckpointsPanel({ path }: { path: string }) {
       return
     }
     try {
-      const result = await engineApi.checkpointShow(id)
+      const result = await engineApi.checkpointShow(id, engine)
       setDetail(result.checkpoint)
       setOpenId(id)
       setPreview(null)
@@ -112,7 +113,7 @@ export default function CheckpointsPanel({ path }: { path: string }) {
         path,
         checkpoint_id: openId,
         preview: true,
-      })
+      }, engine)
       setPreview(result.result)
     } catch (err) {
       toast.error(commandMessage(err))
@@ -125,7 +126,7 @@ export default function CheckpointsPanel({ path }: { path: string }) {
     if (!openId) return
     setWorking(true)
     try {
-      const { result } = await engineApi.checkpointRestore({ path, checkpoint_id: openId })
+      const { result } = await engineApi.checkpointRestore({ path, checkpoint_id: openId }, engine)
       const restored = rows(result['applied']).length
       const failed = rows(result['skipped']).filter(row => row['code'] === 'failed').map(row => str(row['path']))
       const more = failed.length > 3 ? ` (+${failed.length - 3})` : ''

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { useI18n } from '../../i18n'
 import { commandMessage, engineApi } from '../../services/engine'
+import { useTurnEngine } from './turnSession'
 
 /**
  * Lo que dice el aviso «siguió sin imágenes» según quién lo decidió (plan
@@ -11,6 +12,7 @@ import { commandMessage, engineApi } from '../../services/engine'
  */
 export function VisionWithheldNotice({ modelId, markedBy }: { modelId: string; markedBy?: string }) {
   const { t } = useI18n()
+  const engine = useTurnEngine()
   const [state, setState] = useState<'idle' | 'busy' | 'done'>('idle')
   const text = markedBy === 'auto'
     ? t('vision.withoutImagesAuto')
@@ -21,7 +23,7 @@ export function VisionWithheldNotice({ modelId, markedBy }: { modelId: string; m
   async function reenable() {
     setState('busy')
     try {
-      await engineApi.visionModelReset(modelId)
+      await engineApi.visionModelReset(modelId, engine)
       setState('done')
       toast.success(t('vision.reenabled'))
     } catch (error) {

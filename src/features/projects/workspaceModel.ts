@@ -40,7 +40,9 @@ export function buildWorkspaceModel(
   query = '',
 ): WorkspaceModel {
   const byId = new Map(projects.map((p) => [p.id, p] as const))
-  const byRoot = new Map(projects.map((p) => [p.root, p] as const))
+  // By environment too: two of them can have the same folder.
+  const at = (engine: string | undefined, root: string) => `${engine ?? 'local'}\n${root}`
+  const byRoot = new Map(projects.map((p) => [at(p.engine, p.root), p] as const))
   const buckets = new Map<string, SessionSummary[]>()
   const chats: SessionSummary[] = []
   const pinned: PinnedEntry[] = []
@@ -49,8 +51,8 @@ export function buildWorkspaceModel(
     let projectId: string | null = null
     if (session.project_id && byId.has(session.project_id)) {
       projectId = session.project_id
-    } else if (session.project_root && byRoot.has(session.project_root)) {
-      projectId = byRoot.get(session.project_root)!.id
+    } else if (session.project_root) {
+      projectId = byRoot.get(at(session.engine, session.project_root))?.id ?? null
     }
     if (session.pinned_at) {
       // Sale de su proyecto o de los chats: una fijada se ve una sola vez.

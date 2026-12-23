@@ -105,11 +105,27 @@ export interface NotificationSupport {
   canActivateTarget: boolean
 }
 
+/** The place a click opens by itself; without one, whoever sent the notice answers. */
+export type NotificationPlace = 'session' | 'schedules' | 'connector' | 'replies' | 'bell'
+
 export interface NotificationTarget {
+  kind?: NotificationPlace
   sessionId?: string
   turnId?: string
+  /** The permission or the question it is about. */
+  requestId?: string
   /** Una respuesta que Presencia propuso (plan 0.4.6 §11.2). */
   proposalId?: string
+  /** The scheduled task (`schedules`). */
+  taskId?: string
+  /** The run a conversation's notice tells of: opening it shows its result. */
+  runId?: string
+  /** The connector (`connector`): its name in its environment. */
+  name?: string
+  /** The environment it lives in. */
+  engine?: string
+  /** Said by the host: it went out before this window loaded, and whoever sent it no longer remembers it. */
+  earlier?: boolean
   /** Botón pulsado (#64); sin él, fue un clic. */
   action?: NotificationActionId
 }
@@ -440,8 +456,18 @@ export interface DesktopBridge {
      * como no disponible, nunca como éxito simulado (documento 02 §7).
      */
     support(): Promise<NotificationSupport>
-    /** `false` si no se mostró: por soporte o por deduplicación. */
+    /**
+     * `true` solo si el sistema dijo que la mostró. Apagadas, sin soporte,
+     * repetida, fallida o sin respuesta del sistema: `false`.
+     */
     send(notification: SystemNotification): Promise<boolean>
+    /** The owner's switch for system notices. The host's own ones follow it too. */
+    setEnabled(enabled: boolean): Promise<void>
+    /**
+     * Whether the app can open what a notice talks about. Until it can, the
+     * host keeps the clicks: also the one that started Rinari.
+     */
+    setListening(listening: boolean): Promise<void>
     /** Clic del usuario: el renderer resuelve el destino y no envía nada. */
     onActivated(callback: (target: NotificationTarget) => void): Promise<Unsubscribe>
     /** «Responder» desde la notificación: el texto va a esa conversación (#64). */

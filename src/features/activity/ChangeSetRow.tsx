@@ -13,6 +13,7 @@ import {
   AlertDialogTitle,
 } from '../../components/ui/alert-dialog'
 import { commandMessage, engineApi, type TurnChangedFile, type TurnUndoPreview } from '../../services/engine'
+import { engineOfSession } from '../../platform/environments'
 import type { ChangeSetTimelineItem } from './types'
 import { changeSetPresentation, hasPartialCoverage } from './changeSetPresentation'
 
@@ -52,10 +53,12 @@ export function FilePath({ file }: { file: Pick<TurnChangedFile, 'path' | 'previ
 /**
  * «Deshacer» los cambios de un turno: enseña antes qué se restaura y, si algún
  * archivo cambió después, ofrece deshacer solo los seguros. Lo usan el Resumen
- * y la vista Cambios.
+ * y la vista Cambios. The turn is of `sessionId`, and is undone where that
+ * conversation lives: next to it there can be one of another environment.
  */
-export function useTurnUndo(turnId: string | null): { working: boolean; prepare: () => void; dialog: ReactNode } {
+export function useTurnUndo(turnId: string | null, sessionId?: string): { working: boolean; prepare: () => void; dialog: ReactNode } {
   const { t } = useI18n()
+  const engine = engineOfSession(sessionId) ?? undefined
   const [preview, setPreview] = useState<TurnUndoPreview | null>(null)
   const [working, setWorking] = useState(false)
 
@@ -63,7 +66,7 @@ export function useTurnUndo(turnId: string | null): { working: boolean; prepare:
     if (!turnId) return
     setWorking(true)
     try {
-      setPreview(await engineApi.previewTurnUndo(turnId))
+      setPreview(await engineApi.previewTurnUndo(turnId, undefined, engine))
     } catch (error) {
       toast.error(commandMessage(error))
     } finally {
@@ -75,7 +78,7 @@ export function useTurnUndo(turnId: string | null): { working: boolean; prepare:
     if (!turnId) return
     setWorking(true)
     try {
-      const result = await engineApi.undoTurnChanges(turnId, undefined, safeOnly)
+      const result = await engineApi.undoTurnChanges(turnId, undefined, safeOnly, engine)
       toast.success(t(result.applied.length === 1 ? 'changes.undo.doneOne' : 'changes.undo.done', { n: result.applied.length }))
       window.dispatchEvent(new Event('rinari-workspace-refresh'))
       setPreview(null)
@@ -122,9 +125,11 @@ export function canUndoTurn(item: ChangeSetTimelineItem, turnActive: boolean): b
  * un archivo de la lista) abre la vista Cambios en ese turno, con el diff a
  * color y sin depender de git; «Deshacer» enseña antes qué se restaura.
  */
-export function ChangeSetList({ item, turnActive, onReview, heading }: {
+export function ChangeSetList({ item, turnActive, sessionId, onReview, heading }: {
   item: ChangeSetTimelineItem
   turnActive: boolean
+  /** La conversación del turno: se deshace donde vive. */
+  sessionId?: string
   /** El título de la lista; por defecto, «N archivos cambiados». */
   heading?: string
   /** Abre la vista Cambios en este turno; con `path`, en ese archivo. Sin él, no se ofrece. */
@@ -132,7 +137,7 @@ export function ChangeSetList({ item, turnActive, onReview, heading }: {
 }) {
   const { t } = useI18n()
   const [allFiles, setAllFiles] = useState(false)
-  const undo = useTurnUndo(item.turnId)
+  const undo = useTurnUndo(item.turnId, sessionId)
   if (changeSetPresentation(item) === 'hidden') return null
   const files = item.files
   const folds = files.length > FILES_SHOWN + 1

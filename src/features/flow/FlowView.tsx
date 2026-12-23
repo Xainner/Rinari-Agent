@@ -5,7 +5,9 @@ import { useI18n } from '../../i18n'
 import type { FlowStage } from '../../services/engine'
 import { dockNamespaceKey, useSessionDockStore } from '../../stores/sessionDock'
 import { useUIStore, type FlowScope } from '../../stores/ui'
+import { engineOfSession } from '../../platform/environments'
 import { useEngineCommands, useEngineData } from '../engine/EngineContext'
+import { useEnvironmentCatalog } from '../engine/environmentCatalog'
 import { requestTurnReveal, revealBoardAttention } from '../board/boardCommands'
 import { useProfilePanes } from '../board/profilePanes'
 import { projectDisplayName } from '../projects/workspaceModel'
@@ -44,6 +46,8 @@ export default function FlowView({ sessionId, embedded = false }: {
   // los eventos del Engine (useFlow), sin selector ni recarga manual.
   const wanted = sessionId ?? data.activeSession
   const activeSession = data.sessionsById[wanted] ? wanted : ''
+  // Los modelos se nombran con los de donde vive la conversación.
+  const catalog = useEnvironmentCatalog(engineOfSession(activeSession))
   // En el panel lateral (#43) se elige «Esta conversación · Proyecto»; el
   // proyecto es el de la conversación, y sin proyecto no se ofrece.
   const projectId = data.sessionsById[activeSession]?.project_id ?? null
@@ -307,8 +311,8 @@ export default function FlowView({ sessionId, embedded = false }: {
                         stage={stage}
                         order={order}
                         selected={stage.id === selectedStageId}
-                        models={data.models}
-                        providers={data.providers}
+                        models={catalog.models}
+                        providers={catalog.providers}
                         onOpen={(item) => setSelectedStageId((current) => (current === item.id ? null : item.id))}
                         onGoToTurn={goToStage}
                         onBoard={boardSessionIds.has(stage.anchor.session_id)}
@@ -323,7 +327,7 @@ export default function FlowView({ sessionId, embedded = false }: {
         {selected && (
           <FlowStageDetail
             stage={selected}
-            models={data.models}
+            models={catalog.models}
             onClose={() => setSelectedStageId(null)}
             onGoToTurn={goToStage}
             onOpenSession={openSession}

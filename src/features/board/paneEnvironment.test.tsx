@@ -13,13 +13,14 @@ vi.mock('../../services/desktop', () => ({
   desktopApi: { questions: vi.fn(async () => ({ questions: [] })), readFile: vi.fn(), answer: vi.fn() },
 }))
 vi.mock('../workspace/WorkspaceView', () => ({ default: () => null }))
+vi.mock('../terminal/XtermView', () => ({ default: () => null }))
 
 import type { ModelSummary } from '../../services/engine'
 import { engineForCall, rememberSessionEngine, resetEnvironmentsForTests, setContextEngine } from '../../platform/environments'
 import { useEnvironments, type EnvironmentView } from '../../stores/environments'
 import { BOARD_STORAGE_KEY, defaultBoard, flushBoardPersistence, paneDraftKey, useBoardStore } from '../../stores/board'
 import { useComposerStore } from '../../stores/composer'
-import { resetSessionDockForTests } from '../../stores/sessionDock'
+import { resetSessionDockForTests, useSessionDockStore } from '../../stores/sessionDock'
 import { resetEnvironmentCatalogsForTests } from '../engine/environmentCatalog'
 import { useCreateProjectStore } from '../projects/createProjectStore'
 import { resetPendingQuestionsForTests } from '../questions/usePendingQuestions'
@@ -54,6 +55,11 @@ beforeEach(() => {
     if (name === 'provider_list') return { providers: [...new Set(models.map((item) => item.provider))].map((alias) => ({ id: `prv_${alias}`, alias, enabled: true })) }
     if (name === 'model_refresh') return { providers: [] }
     if (name === 'command_list') return { commands: [] }
+    if (name === 'artifact_list') return { artifacts: [] }
+    if (name === 'pty_list') return { ptys: [] }
+    if (name === 'pty_shells') return { supported: true, shells: [{ id: 'bash', label: 'bash', command: '/bin/bash' }] }
+    if (name === 'pty_start') return { pty_id: 'pty_1', session_id: args.session_id }
+    if (name === 'checkpoint_list') return { checkpoints: [] }
     if (name === 'project_folders_validate') return { folders: [{ ok: true, error: null }] }
     return {}
   }) as typeof bridge.command
@@ -218,4 +224,24 @@ it('«Abrir carpeta…» asks for a folder of where the conversation will be', a
   await user.click(screen.getByRole('button', { name: 'Usar esta carpeta' }))
   await waitFor(() => expect(useCreateProjectStore.getState()).toMatchObject({ open: true, paths: ['/srv/web'], options: { engine: 'srv_1' } }))
   expect(asked('project_folders_validate')).toEqual(['srv_1'])
+})
+
+it('nothing that the side panel or the summary of a pane shows is asked anywhere else', async () => {
+  rememberSessionEngine('ses_far', 'srv_1')
+  useBoardStore.getState().hydrate({ ...defaultBoard(), panes: [{ paneId: 'far', sessionId: 'ses_far', engine: 'srv_1' }] })
+  const engine = fixture({
+    projects: [projectFixture('proj_far', 'Lejano', { engine: 'srv_1' })],
+    sessions: [sessionFixture('ses_far', 'Lejos', 'proj_far', { model_id: 'mdl_llama' })],
+    status: { state: 'ready', engine_version: '0.1.0', protocol_version: 1, detail: null, capabilities: { desktop_terminal_v1: true, scheduled_tasks_v1: true, session_summary_v1: true, repo_status_v1: true } },
+  })
+  render(<BoardHarness engine={engine}><BoardView /></BoardHarness>)
+  expect(engine.loadProjectStatus).toHaveBeenCalledWith('/repo/proj_far', false, 'srv_1')
+  act(() => useSessionDockStore.getState().openView('ses_far', 'changes', { section: 'checkpoints' }))
+  await waitFor(() => expect(asked('checkpoint_list')).toHaveLength(1))
+  act(() => useSessionDockStore.getState().openView('ses_far', 'terminal'))
+  await waitFor(() => expect(asked('pty_start')).toHaveLength(1))
+  act(() => useSessionDockStore.getState().openView('ses_far', 'files'))
+  act(() => useSessionDockStore.getState().toggleSummary('ses_far'))
+  await waitFor(() => expect(asked('schedule_list')).toHaveLength(1))
+  expect(calls.filter((call) => call.engine !== 'srv_1')).toEqual([])
 })

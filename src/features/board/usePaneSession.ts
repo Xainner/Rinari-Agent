@@ -121,7 +121,7 @@ export function usePaneSession(sessionId: string): PaneSession {
 
   const projectRoot = record?.kind === 'PROJECT' ? (record.project_root ?? null) : null
   const gitRoot = record?.kind === 'PROJECT' ? workRoot(record) : null
-  useProjectRootWatch(gitRoot, commands.loadProjectStatus, { enabled: data.ready })
+  useProjectRootWatch(gitRoot, commands.loadProjectStatus, { enabled: connected, engine: engineOfSession(sessionId) ?? undefined })
   const project = useMemo(() => {
     if (!record) return null
     if (record.project_id) return data.projects.find((item) => item.id === record.project_id) ?? null

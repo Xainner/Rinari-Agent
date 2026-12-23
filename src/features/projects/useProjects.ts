@@ -131,14 +131,14 @@ export function useProjects(options: { engineReady: boolean }) {
     }
   }, [refreshProjects])
 
-  const loadStatus = useCallback((root: string, force = false): Promise<void> => {
+  const loadStatus = useCallback((root: string, force = false, engine?: string): Promise<void> => {
     if (!root) return Promise.resolve()
     const pending = statusInFlight.current.get(root)
     if (pending) return pending
     const loadedAt = statusLoadedAt.current.get(root) ?? 0
     if (!force && Date.now() - loadedAt < 3_000) return Promise.resolve()
 
-    const request = engineApi.projectStatus(root)
+    const request = engineApi.projectStatus(root, engine)
       .then((status) => {
         setStatusByRoot((prev) => ({ ...prev, [root]: status }))
         const engineError = status.status.error?.message ?? null

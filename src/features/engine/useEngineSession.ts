@@ -342,10 +342,10 @@ export function useEngineSession() {
     return prepareAttachmentsFor(sessions.activeSession, attachments)
   }
 
-  const cancelAttachmentPreparationFor = useCallback(async (_sessionId: string, attachments: AttachmentRef[]): Promise<void> => {
+  const cancelAttachmentPreparationFor = useCallback(async (sessionId: string, attachments: AttachmentRef[]): Promise<void> => {
     const jobs = new Set(attachments.map((attachment) => attachmentJobsRef.current.get(attachment.id)).filter((id): id is string => Boolean(id)))
     attachments.forEach((attachment) => attachmentJobsRef.current.delete(attachment.id))
-    await Promise.allSettled([...jobs].map((jobId) => engineApi.attachmentPrepareCancel(jobId)))
+    await Promise.allSettled([...jobs].map((jobId) => engineApi.attachmentPrepareCancel(jobId, engineOfSession(sessionId) ?? undefined)))
   }, [])
 
   async function cancelAttachmentPreparation(attachments: AttachmentRef[]): Promise<void> {
@@ -377,7 +377,7 @@ export function useEngineSession() {
             provider: model.provider,
             provider_model_id: model.provider_model_id,
             alias: model.provider_model_id,
-          })
+          }, engineOfSession(sessionId) ?? undefined)
           selected = added.model
         }
         if (options.setGlobalDefault) await engineApi.modelUse(selected.alias, selected.provider ?? undefined)

@@ -27,7 +27,7 @@ export type PresenceRuleDraft = Omit<PresenceMessageRule, 'id'> & { id?: string 
 /** Lo que el dueño cambia de la autonomía de Presencia (`presence_autonomy_v1`). */
 export type PresenceAutonomyChange = Partial<Pick<PresenceAutonomy, 'paused' | 'quiet_hours' | 'budget_turn_usd' | 'budget_day_usd' | 'pulse_minutes'>>
 import type { AttachmentRef, Language } from '../types'
-import { contextEngine, rememberSessionEngine } from '../platform/environments'
+import { contextEngine, engineOfSession, rememberSessionEngine } from '../platform/environments'
 import type {
   AgencyAgent,
   AgencyAgentInput,
@@ -1608,18 +1608,18 @@ export const engineApi = {
       rinari_profile_id: filter.profile ?? null,
       status: filter.status ?? null,
     }),
-  followupDismiss: (suggestionId: string) =>
-    platform().command<{ suggestion: FollowupSuggestion }>('followup_dismiss', { suggestion_id: suggestionId }),
+  followupDismiss: (suggestionId: string, engine?: string) =>
+    platform().command<{ suggestion: FollowupSuggestion }>('followup_dismiss', { suggestion_id: suggestionId }, engine ? { engine } : undefined),
   /** Opens a new conversation (same project and profile) that starts the task. */
   /** `context` / `isolation`: how the child opens, as chosen on the card (plan-sesiones-hijas 5.5). */
   /** Con `here`, la nota se hace en su misma conversación: no abre nada (0.4.6). */
-  followupAccept: (suggestionId: string, options: { context?: 'brief' | 'fork'; isolation?: 'auto' | 'worktree' | 'same'; here?: boolean } = {}) =>
+  followupAccept: (suggestionId: string, options: { context?: 'brief' | 'fork'; isolation?: 'auto' | 'worktree' | 'same'; here?: boolean } = {}, engine?: string) =>
     platform().command<{ suggestion: FollowupSuggestion; session: SessionSummary; turn: { turn_id: string } | null; child?: ChildSession; already_accepted: boolean; here?: boolean }>('followup_accept', {
       suggestion_id: suggestionId,
       ...(options.context ? { context: options.context } : {}),
       ...(options.isolation ? { isolation: options.isolation } : {}),
       ...(options.here ? { here: true } : {}),
-    }),
+    }, engine ? { engine } : undefined),
   /**
    * «Recordármelo» (0.4.6 §9.3): keeps item `index` of the turn's «Queda» list
    * as the owner's note. Keeping it again returns the note already kept.
@@ -1637,10 +1637,10 @@ export const engineApi = {
   sessionChildrenList: (sessionId: string) =>
     platform().command<{ session_id: string; children: ChildSession[] }>('session_children_list', { sessionId }),
   /** Merge a child's branch into the project: the owner's decision, never the model's. */
-  sessionChildIntegrate: (childSessionId: string) =>
-    platform().command<ChildIntegrateResult>('session_child_integrate', { childSessionId }),
-  sessionChildDiscard: (childSessionId: string) =>
-    platform().command<{ child_session_id: string; discarded: boolean }>('session_child_discard', { childSessionId }),
+  sessionChildIntegrate: (childSessionId: string, engine?: string) =>
+    platform().command<ChildIntegrateResult>('session_child_integrate', { childSessionId }, engine ? { engine } : undefined),
+  sessionChildDiscard: (childSessionId: string, engine?: string) =>
+    platform().command<{ child_session_id: string; discarded: boolean }>('session_child_discard', { childSessionId }, engine ? { engine } : undefined),
   /** «Use the same folder in this project» (or back to a branch per child). */
   sessionChildrenIsolation: (sessionId: string, isolation: 'same' | 'worktree') =>
     platform().command<{ session_id: string; isolation: string }>('session_children_isolation', { sessionId, isolation }),
@@ -1728,20 +1728,22 @@ export const engineApi = {
     platform().command<{ auto_resume_on_limits: 'ask' | 'always' | 'never' }>('resume_settings_set', { auto_resume_on_limits: mode }),
   turnChanges: (turnId: string) =>
     platform().command<TurnChangeSet>('turn_changes_get', { turn_id: turnId }),
-  reviewTurnChanges: (turnId: string, path?: string) =>
+  reviewTurnChanges: (turnId: string, path?: string, engine?: string) =>
     platform().command<{ changeset_id: string; turn_id: string; files: TurnChangedFile[] }>(
       'turn_changes_review',
       { turn_id: turnId, path: path ?? null },
+      engine ? { engine } : undefined,
     ),
-  previewTurnUndo: (turnId: string, paths?: string[]) =>
+  previewTurnUndo: (turnId: string, paths?: string[], engine?: string) =>
     platform().command<TurnUndoPreview>('turn_changes_undo_preview', {
       turn_id: turnId,
       paths: paths ?? null,
-    }),
-  undoTurnChanges: (turnId: string, paths?: string[], applySafeOnly = false) =>
+    }, engine ? { engine } : undefined),
+  undoTurnChanges: (turnId: string, paths?: string[], applySafeOnly = false, engine?: string) =>
     platform().command<TurnUndoPreview & { status: string; applied: string[]; skipped: string[] }>(
       'turn_changes_undo',
       { turn_id: turnId, paths: paths ?? null, apply_safe_only: applySafeOnly },
+      engine ? { engine } : undefined,
     ),
   /** One folder of the conversation's workspace, for the Files tree (#98). */
   workspaceDirList: (sessionId: string, path = '') =>
@@ -1783,32 +1785,33 @@ export const engineApi = {
       path,
       changed_files,
     }),
-  checkpointList: (path?: string) =>
+  checkpointList: (path?: string, engine?: string) =>
     platform().command<{ checkpoints: Array<Record<string, unknown>> }>("checkpoint_list", {
       path: path ?? null,
-    }),
-  checkpointShow: (checkpoint_id: string) =>
+    }, engine ? { engine } : undefined),
+  checkpointShow: (checkpoint_id: string, engine?: string) =>
     platform().command<{ checkpoint: Record<string, unknown> }>("checkpoint_show", {
       checkpoint_id,
-    }),
+    }, engine ? { engine } : undefined),
   checkpointRestore: (input: {
     path: string;
     checkpoint_id?: string;
     preview?: boolean;
     allow_mixed?: boolean;
-  }) =>
+  }, engine?: string) =>
     platform().command<{ result: Record<string, unknown> }>("checkpoint_restore", {
       path: input.path,
       checkpoint_id: input.checkpoint_id ?? null,
       preview: input.preview ?? null,
       allow_mixed: input.allow_mixed ?? null,
-    }),
-  projectChanges: (path: string) =>
-    platform().command<ProjectChanges>("project_changes", { path }),
-  projectDiff: (path: string, file?: string, max_chars?: number) =>
+    }, engine ? { engine } : undefined),
+  projectChanges: (path: string, engine?: string) =>
+    platform().command<ProjectChanges>("project_changes", { path }, engine ? { engine } : undefined),
+  projectDiff: (path: string, file?: string, max_chars?: number, engine?: string) =>
     platform().command<{ diff: string; truncated: boolean; binary: boolean; chars: number }>(
       "project_diff",
       { path, file: file ?? null, max_chars: max_chars ?? null },
+      engine ? { engine } : undefined,
     ),
   agentList: () => platform().command<{ agents: AgentView[] }>("agent_list"),
   agentConfigGet: (agent: string) =>
@@ -2058,17 +2061,17 @@ export const engineApi = {
   skillDuplicatesDismiss: (skills: [string, string]) =>
     platform().command<{ pairs: SkillDuplicatePair[] }>('skill_duplicates_dismiss', { skills }),
   /** Dictado local (whisper.cpp en el Engine). */
-  speechStatus: () => platform().command<SpeechStatus>('speech_status'),
+  speechStatus: (engine?: string) => platform().command<SpeechStatus>('speech_status', undefined, engine ? { engine } : undefined),
   speechSettingsSet: (input: { model?: string; language?: string; vocabulary?: string }) =>
     platform().command<SpeechStatus>('speech_settings_set', input),
-  speechModelDownload: (model: string) =>
-    platform().command<{ model: string; status: string }>('speech_model_download', { model }),
+  speechModelDownload: (model: string, engine?: string) =>
+    platform().command<{ model: string; status: string }>('speech_model_download', { model }, engine ? { engine } : undefined),
   speechModelCancel: (model: string) => platform().command<{ cancelled: boolean }>('speech_model_cancel', { model }),
   speechModelRemove: (model: string) =>
     platform().command<{ removed: boolean; status: SpeechStatus }>('speech_model_remove', { model }),
   /** Empieza a transcribir; el texto llega en `speech.transcribed` con el mismo `job_id`. */
-  speechTranscribe: (audio: string, language?: string) =>
-    platform().command<{ job_id: string; status: string }>('speech_transcribe', { audio, language: language ?? null }),
+  speechTranscribe: (audio: string, language?: string, engine?: string) =>
+    platform().command<{ job_id: string; status: string }>('speech_transcribe', { audio, language: language ?? null }, engine ? { engine } : undefined),
   skillSettingsGet: () => platform().command<{ auto_learn: 'propose' | 'never' }>('skill_settings_get'),
   skillSettingsSet: (autoLearn: 'propose' | 'never') =>
     platform().command<{ auto_learn: 'propose' | 'never' }>('skill_settings_set', { auto_learn: autoLearn }),
@@ -2097,7 +2100,7 @@ export const engineApi = {
     ),
   // Terminal del usuario: un PTY del Engine (ConPTY en Windows). El modelo no
   // escribe aquí; las pulsaciones viajan `raw`, tal cual se teclean.
-  ptyShells: () => platform().command<{ shells: PtyShell[]; supported: boolean }>('pty_shells'),
+  ptyShells: (engine?: string) => platform().command<{ shells: PtyShell[]; supported: boolean }>('pty_shells', undefined, engine ? { engine } : undefined),
   ptyStart: (input: { sessionId: string; command?: string; columns: number; rows: number }) =>
     platform().command<{ pty_id: string; session_id: string | null }>('pty_start', {
       session_id: input.sessionId,
@@ -2105,16 +2108,16 @@ export const engineApi = {
       columns: input.columns,
       rows: input.rows,
     }),
-  ptyWrite: (ptyId: string, data: string) =>
-    platform().command<{ pty_id: string; written: number }>('pty_write', { pty_id: ptyId, data, raw: true }),
-  ptyResize: (ptyId: string, columns: number, rows: number) =>
-    platform().command<{ pty_id: string }>('pty_resize', { pty_id: ptyId, columns, rows }),
-  ptyRead: (ptyId: string) =>
-    platform().command<{ pty_id: string; alive: boolean; exit_code: number | null; data: string; offset?: number }>('pty_read', { pty_id: ptyId }),
-  ptyList: () =>
-    platform().command<{ ptys: { pty_id: string; command: string; alive: boolean; session_id: string | null }[] }>('pty_list'),
-  ptyTerminate: (ptyId: string) =>
-    platform().command<{ pty_id: string; alive: boolean; exit_code: number | null }>('pty_terminate', { pty_id: ptyId }),
+  ptyWrite: (ptyId: string, data: string, engine?: string) =>
+    platform().command<{ pty_id: string; written: number }>('pty_write', { pty_id: ptyId, data, raw: true }, engine ? { engine } : undefined),
+  ptyResize: (ptyId: string, columns: number, rows: number, engine?: string) =>
+    platform().command<{ pty_id: string }>('pty_resize', { pty_id: ptyId, columns, rows }, engine ? { engine } : undefined),
+  ptyRead: (ptyId: string, engine?: string) =>
+    platform().command<{ pty_id: string; alive: boolean; exit_code: number | null; data: string; offset?: number }>('pty_read', { pty_id: ptyId }, engine ? { engine } : undefined),
+  ptyList: (engine?: string) =>
+    platform().command<{ ptys: { pty_id: string; command: string; alive: boolean; session_id: string | null }[] }>('pty_list', undefined, engine ? { engine } : undefined),
+  ptyTerminate: (ptyId: string, engine?: string) =>
+    platform().command<{ pty_id: string; alive: boolean; exit_code: number | null }>('pty_terminate', { pty_id: ptyId }, engine ? { engine } : undefined),
   // Tareas programadas: las corre el Engine, con la app abierta o en la bandeja.
   // Rinari Agency (agency_agents_v1): agentes del perfil activo y su tarjeta.
   agencyAgents: (options?: { includeArchived?: boolean }, engine?: string) =>
@@ -2411,16 +2414,17 @@ export const engineApi = {
   /** «Volver a activar la visión»: olvida lo que Rinari aprendió de ese modelo (#14). */
   /** El sitio pide una verificación humana: la sesión sigue en un Chrome/Edge de verdad (plan 0.4.0 #45). */
   browserExternalOpen: (session_id: string, url: string) => platform().command<{ session_id: string; state: string }>('browser_external_open', { session_id, url }),
-  visionModelReset: (modelId: string) => platform().command<import('../types/protocol.generated').VisionSettings>('vision_model_reset', { model_id: modelId }),
+  visionModelReset: (modelId: string, engine?: string) =>
+    platform().command<import('../types/protocol.generated').VisionSettings>('vision_model_reset', { model_id: modelId }, engine ? { engine } : undefined),
   /** `engine`: where a conversation that does not exist yet will be; without it, the one in use. */
   sessionImageSupport: (session_id: string | null, model_id?: string, engine?: string) =>
     platform().command<import('../types/protocol.generated').VisualRouteStatus>('session_image_support', { session_id, model_id }, engine ? { engine } : undefined),
   attachmentPrepareStart: (session_id: string, attachments: AttachmentInput[]) =>
     platform().command<Record<string, unknown>>('attachment_prepare_start', { session_id, attachments }),
-  attachmentPrepareGet: (job_id: string) =>
-    platform().command<Record<string, unknown>>('attachment_prepare_get', { job_id }),
-  attachmentPrepareCancel: (job_id: string) =>
-    platform().command<Record<string, unknown>>('attachment_prepare_cancel', { job_id }),
+  attachmentPrepareGet: (job_id: string, engine?: string) =>
+    platform().command<Record<string, unknown>>('attachment_prepare_get', { job_id }, engine ? { engine } : undefined),
+  attachmentPrepareCancel: (job_id: string, engine?: string) =>
+    platform().command<Record<string, unknown>>('attachment_prepare_cancel', { job_id }, engine ? { engine } : undefined),
   contextGet: (reference: string) =>
     platform().command<{ context: SessionContext }>("context_get", { reference }),
   usageGet: (reference?: string) =>
@@ -2670,8 +2674,8 @@ export const engineApi = {
       "project_open",
       { path },
     ),
-  projectStatus: (path: string) =>
-    platform().command<ProjectStatus>("project_status", { path }),
+  projectStatus: (path: string, engine?: string) =>
+    platform().command<ProjectStatus>("project_status", { path }, engine ? { engine } : undefined),
   projectIntelligence: (path: string) =>
     platform().command<ProjectIntelligence>("project_intelligence", { path }),
   projectTrust: (path: string) =>
@@ -2778,14 +2782,14 @@ export const engineApi = {
       reference,
       provider: provider ?? null,
     }),
-  modelAdd: (input: { provider: string; provider_model_id: string; alias: string; capabilities?: Record<string, unknown> | null }) =>
+  modelAdd: (input: { provider: string; provider_model_id: string; alias: string; capabilities?: Record<string, unknown> | null }, engine?: string) =>
     platform().command<{ model: ModelSummary }>("model_add", {
       provider: input.provider,
       provider_model_id: input.provider_model_id,
       alias: input.alias,
       capabilities: input.capabilities ?? null,
       settings: null,
-    }),
+    }, engine ? { engine } : undefined),
   modelAlias: (reference: string, newAlias: string, provider?: string) =>
     platform().command<{ model: ModelSummary }>("model_alias", {
       reference,
@@ -2959,7 +2963,8 @@ export async function prepareAttachmentRefsWithJob(
       return mapPreparedAttachments(prepared, attachments)
     }
     await new Promise<void>((resolve) => globalThis.setTimeout(resolve, pollMs))
-    state = await engineApi.attachmentPrepareGet(jobId)
+    // The job is of the conversation's environment, and its id does not say so.
+    state = await engineApi.attachmentPrepareGet(jobId, engineOfSession(sessionId) ?? undefined)
   }
 }
 

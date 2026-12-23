@@ -3,7 +3,7 @@ import { toast } from 'sonner'
 import { LOCAL_ENGINE, contextEngine } from '../../platform/environments'
 import { commandMessage, engineApi, type ModelRefreshResult, type ModelSummary, type ProviderSummary } from '../../services/engine'
 import { hasSeveralEnvironments, useEnvironments } from '../../stores/environments'
-import { useEngineCommands, useEngineData } from './EngineContext'
+import { useOptionalEngineCommands, useOptionalEngineData } from './EngineContext'
 import { sessionResource } from './sessionResource'
 
 interface Lists {
@@ -49,14 +49,14 @@ export function shownAlias(model: ModelSummary | null, { known }: EnvironmentCat
  * the models of the other. `null` (nobody knows where it lives): the one in use.
  */
 export function useEnvironmentCatalog(engine: string | null): EnvironmentCatalog {
-  const commands = useEngineCommands()
-  const data = useEngineData()
+  const commands = useOptionalEngineCommands()
+  const data = useOptionalEngineData()
   const several = useEnvironments(hasSeveralEnvironments)
-  const other = several && engine !== null && engine !== (data.catalogEngine ?? contextEngine()) ? engine : ''
+  const other = several && engine !== null && engine !== (data?.catalogEngine ?? contextEngine()) ? engine : ''
   const lists = catalogs.use(other)
 
   const discover = useCallback(() => {
-    if (!other) return void commands.discoverCatalog()
+    if (!other) return void commands?.discoverCatalog()
     catalogs.refresh(other)
     for (const { alias, enabled } of catalogs.get(other)?.providers ?? []) {
       // A turned-off provider gets no call at all (#97).
@@ -65,13 +65,13 @@ export function useEnvironmentCatalog(engine: string | null): EnvironmentCatalog
   }, [commands, other])
 
   const refresh = useCallback(async () => {
-    if (!other) return commands.refreshModels()
-    const result = await engineApi.modelRefresh(undefined, true, other)
+    if (!other && commands) return commands.refreshModels()
+    const result = await engineApi.modelRefresh(undefined, true, other || undefined)
     catalogs.refresh(other)
     return result
   }, [commands, other])
 
-  const { models, providers } = other ? lists ?? NONE : data
-  const known = other ? lists !== undefined : data.catalogLoaded
+  const { models, providers } = (other ? lists : data) ?? NONE
+  const known = other ? lists !== undefined : data?.catalogLoaded === true
   return useMemo(() => ({ models, providers, known, discover, refresh }), [models, providers, known, discover, refresh])
 }

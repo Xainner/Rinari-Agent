@@ -3,6 +3,7 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { useI18n } from '../../i18n'
 import { cn } from '../../lib/utils'
 import { engineApi, type PtyShell } from '../../services/engine'
+import { contextEngine, engineOfSession } from '../../platform/environments'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../components/ui/dropdown-menu'
 import { nextTerminalTitle, useTerminalPrefs, useTerminalStore, type TerminalTab } from './terminalStore'
 import AgentProcesses from './AgentProcesses'
@@ -18,16 +19,20 @@ const autoStarted = new Set<string>()
 /** Solo tests. */
 export function resetTerminalPanelForTests(): void {
   autoStarted.clear()
-  shellsCache = null
+  shellsByEngine.clear()
 }
 
-let shellsCache: Promise<{ shells: PtyShell[]; supported: boolean }> | null = null
-function loadShells() {
-  shellsCache ??= engineApi.ptyShells().catch((error) => {
-    shellsCache = null
+/** The shells of each environment: a server does not have the ones of this computer. */
+const shellsByEngine = new Map<string, Promise<{ shells: PtyShell[]; supported: boolean }>>()
+function loadShells(engine: string) {
+  const known = shellsByEngine.get(engine)
+  if (known) return known
+  const asked = engineApi.ptyShells(engine).catch((error) => {
+    shellsByEngine.delete(engine)
     throw error
   })
-  return shellsCache
+  shellsByEngine.set(engine, asked)
+  return asked
 }
 
 /**
@@ -36,6 +41,7 @@ function loadShells() {
  */
 export default function TerminalPanel({ sessionId }: { sessionId: string }) {
   const { t } = useI18n()
+  const engine = engineOfSession(sessionId) ?? contextEngine()
   const tabs = useTerminalStore((state) => state.bySession[sessionId] ?? EMPTY)
   const activeId = useTerminalStore((state) => state.active[sessionId])
   const { add, remove, select, rename } = useTerminalStore.getState()
@@ -58,7 +64,7 @@ export default function TerminalPanel({ sessionId }: { sessionId: string }) {
       setError('')
       setStarting(true)
       try {
-        const catalog = await loadShells()
+        const catalog = await loadShells(engine)
         if (!catalog.supported) {
           setSupported(false)
           return
@@ -84,7 +90,7 @@ export default function TerminalPanel({ sessionId }: { sessionId: string }) {
         setStarting(false)
       }
     },
-    [add, prefs.shellId, sessionId, t],
+    [add, engine, prefs.shellId, sessionId, t],
   )
 
   // Al abrir el panel: el catálogo de shells y, si esta sesión no tiene
@@ -93,13 +99,13 @@ export default function TerminalPanel({ sessionId }: { sessionId: string }) {
     let cancelled = false
     void (async () => {
       try {
-        const catalog = await loadShells()
+        const catalog = await loadShells(engine)
         if (cancelled) return
         setShells(catalog.shells)
         setSupported(catalog.supported)
         if (!catalog.supported) return
         if ((useTerminalStore.getState().bySession[sessionId] ?? EMPTY).length > 0) return
-        const listed = await engineApi.ptyList()
+        const listed = await engineApi.ptyList(engine)
         if (cancelled) return
         const alive = listed.ptys.filter((pty) => pty.alive && pty.session_id === sessionId)
         for (const pty of alive) {
@@ -124,7 +130,7 @@ export default function TerminalPanel({ sessionId }: { sessionId: string }) {
 
   const close = async (tab: TerminalTab) => {
     remove(sessionId, tab.ptyId)
-    if (!tab.exited) await engineApi.ptyTerminate(tab.ptyId).catch(() => undefined)
+    if (!tab.exited) await engineApi.ptyTerminate(tab.ptyId, engine).catch(() => undefined)
   }
 
   if (!supported) {
@@ -223,7 +229,7 @@ export default function TerminalPanel({ sessionId }: { sessionId: string }) {
           <AgentProcesses sessionId={sessionId} />
         ) : active ? (
           <>
-            <Suspense fallback={null}><XtermView key={active.ptyId} ptyId={active.ptyId} fontSize={prefs.fontSize} exited={active.exited} autoFocus={focusPty === active.ptyId} /></Suspense>
+            <Suspense fallback={null}><XtermView key={active.ptyId} ptyId={active.ptyId} engine={engine} fontSize={prefs.fontSize} exited={active.exited} autoFocus={focusPty === active.ptyId} /></Suspense>
             {active.exited && (
               <div className="terminal-exited" role="status">
                 {active.exitCode === null ? t('terminal.exited') : t('terminal.exitedCode', { code: active.exitCode })}

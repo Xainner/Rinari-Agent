@@ -292,6 +292,9 @@ function Composer({
   // Un solo visor grande para las imágenes del composer (#77).
   const viewer = useImageViewer()
   const fileWorkspace = useFileWorkspace()
+  // Dónde vive la conversación o, si aún no existe, dónde nacerá; sin él, el
+  // entorno en uso. Un panel de Boards puede ser de otro que el de Normal.
+  const engine = (sessionId ? engineOfSession(sessionId) : draftProject?.engine) ?? undefined
   const [previewUrl, setPreviewUrl] = useState<string | undefined>()
   const [previewText, setPreviewText] = useState<string | undefined>()
   const [previewLoading, setPreviewLoading] = useState(false)
@@ -320,7 +323,7 @@ function Composer({
   const [fileMatches, setFileMatches] = useState<Array<{ path: string; relative_path: string; name: string }>>([])
   const mention = text.match(/(?:^|\s)@([^\s]*)$/)?.[1] ?? null
   // Comandos `/`: el catálogo llega del Engine al escribir la primera barra.
-  const [engineCommands, loadCommands] = useSlashCommands(sessionId, draftProject?.engine)
+  const [engineCommands, loadCommands] = useSlashCommands(sessionId, engine)
   const wantsCommands = text.startsWith('/')
   useEffect(() => {
     if (wantsCommands) loadCommands()
@@ -390,11 +393,11 @@ function Composer({
 
   useEffect(() => {
     let cancelled = false
-    if (sessionId || visionModelId) void engineApi.sessionImageSupport(sessionId ?? null, visionModelId, draftProject?.engine).then(support => {
+    if (sessionId || visionModelId) void engineApi.sessionImageSupport(sessionId ?? null, visionModelId, engine).then(support => {
       if (!cancelled && support.model_id === visionModelId) setVisionRoute({ key: visionRouteKey, available: support.available, reason: support.reason, destination: `${support.destination_provider} / ${support.destination_model ?? support.destination_model_id}` })
     }).catch(error => { if (!cancelled) setVisionRoute({ key: visionRouteKey, available: false, reason: commandMessage(error), destination: '' }) })
     return () => { cancelled = true }
-  }, [sessionId, activeAlias, attachments.length, visionRouteKey, visionModelId, visionRevision, draftProject?.engine])
+  }, [sessionId, activeAlias, attachments.length, visionRouteKey, visionModelId, visionRevision, engine])
 
   useEffect(() => {
     // Only the Normal instance moves the legacy mirror; a board pane must not
@@ -1105,7 +1108,7 @@ function Composer({
         />
         <div className="composer-toolbar">
           <div className="composer-tools">
-          <DictationButton textareaRef={textareaRef} disabled={isSubmitting} onText={insertDictation} />
+          <DictationButton textareaRef={textareaRef} engine={engine} disabled={isSubmitting} onText={insertDictation} />
           <CallButton sessionId={sessionId} />
           <Popover open={attachmentOpen} onOpenChange={setAttachmentOpen}>
             <PopoverTrigger asChild>

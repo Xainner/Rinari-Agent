@@ -3,6 +3,7 @@ import { ArrowUpRight, ChevronDown, FileText, FolderInput, GitBranch, GitBranchP
 import { toast } from 'sonner'
 import { useI18n } from '../../i18n'
 import { commandMessage, engineApi, type ChildSession } from '../../services/engine'
+import { engineOfSession } from '../../platform/environments'
 import { useOptionalEngineCommands, useOptionalEngineData } from '../engine/EngineContext'
 import { useChildrenStore } from './childrenStore'
 import { useConfirm } from '../../components/ui/useConfirm'
@@ -107,6 +108,8 @@ export function ChildRow({ child, decisions = true, compact = false }: { child: 
   const commands = useOptionalEngineCommands()
   const data = useOptionalEngineData()
   const upsert = useChildrenStore((state) => state.upsert)
+  // A child lives where its mother does, and nobody may have listed it yet.
+  const engine = engineOfSession(child.parent_session_id) ?? undefined
   const [busy, setBusy] = useState(false)
   const [conflicts, setConflicts] = useState<{ kind: 'dirty' | 'conflicts' | 'failed'; files: string[]; message?: string } | null>(null)
   const title = data?.sessionsById[child.child_session_id]?.title || child.title || t('children.untitled')
@@ -126,7 +129,7 @@ export function ChildRow({ child, decisions = true, compact = false }: { child: 
     setBusy(true)
     setConflicts(null)
     try {
-      const result = await engineApi.sessionChildIntegrate(child.child_session_id)
+      const result = await engineApi.sessionChildIntegrate(child.child_session_id, engine)
       if (result.integrated) {
         upsert({ ...child, resolution: 'integrated' })
         toast.success(t('children.integrated', { title }))
@@ -151,7 +154,7 @@ export function ChildRow({ child, decisions = true, compact = false }: { child: 
     if (!sure) return
     setBusy(true)
     try {
-      await engineApi.sessionChildDiscard(child.child_session_id)
+      await engineApi.sessionChildDiscard(child.child_session_id, engine)
       upsert({ ...child, resolution: 'discarded' })
     } catch (error) {
       toast.error(commandMessage(error))

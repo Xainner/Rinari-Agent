@@ -11,6 +11,7 @@ import { useBranchNoticeStore } from '../../stores/branchNotice'
 import { useUIStore } from '../../stores/ui'
 import { useChecklistStore } from '../checklist/checklistStore'
 import { useOptionalEngineData, useOptionalRuntimeStore } from '../engine/EngineContext'
+import { useEnvironmentCatalog } from '../engine/environmentCatalog'
 import type { RuntimeStore } from '../engine/runtimeStore'
 import { useSessionTimelines } from '../engine/sessionSelectors'
 import { sessionAgents } from '../agents/AgentsPanel'
@@ -117,7 +118,9 @@ function Panel({ sessionId, record, timelines, onClose }: { sessionId: string; r
   const gitStatus = work ? data?.projectStatusByRoot[work] ?? null : null
   const git = gitStatus?.status?.available ? gitStatus.status : null
   const branchNotice = useBranchNoticeStore((state) => state.bySession[sessionId])
-  const model = record ? data?.models.find((item) => item.id === record.model_id)?.alias ?? record.model_id : null
+  // The models are the ones of where it lives: until it has said them, its id is no name to show.
+  const catalog = useEnvironmentCatalog(engineOfSession(sessionId))
+  const model = record ? catalog.models.find((item) => item.id === record.model_id)?.alias ?? (catalog.known ? record.model_id : null) : null
   const checklist = useChecklistStore((state) => state.bySession[sessionId]?.checklist ?? null)
   const turns = useMemo(() => Object.values(timelines).sort((a, b) => b.startedAt - a.startedAt), [timelines])
   const plans = turns.filter((turn) => turn.mode === 'plan' && turn.status === 'completed')
@@ -142,7 +145,7 @@ function Panel({ sessionId, record, timelines, onClose }: { sessionId: string; r
     engineApi.contextStatus({ session_id: sessionId }).then((next) => { if (alive) setContext(next) }).catch(() => { if (alive) setContext(null) })
     engineApi.artifactList(sessionId).then((result) => { if (alive) setArtifacts(result.artifacts) }).catch(() => { if (alive) setArtifacts([]) })
     if (schedulesEnabled && record?.project_id) {
-      engineApi.scheduleList().then((result) => { if (alive) setSchedules(result.tasks.filter((task) => task.project_id === record.project_id && task.enabled)) }).catch(() => { if (alive) setSchedules([]) })
+      engineApi.scheduleList(engineOfSession(sessionId) ?? undefined).then((result) => { if (alive) setSchedules(result.tasks.filter((task) => task.project_id === record.project_id && task.enabled)) }).catch(() => { if (alive) setSchedules([]) })
     } else setSchedules([])
     return () => { alive = false }
   }, [sessionId, busy, schedulesEnabled, record?.project_id])
@@ -208,6 +211,7 @@ function Panel({ sessionId, record, timelines, onClose }: { sessionId: string; r
         {set && lastChanges && (
           <ChangeSetList
             item={set}
+            sessionId={sessionId}
             turnActive={TURN_ACTIVE.has(lastChanges.turn.status)}
             heading={t(set.files.length === 1 ? 'summary.changes.turnOne' : 'summary.changes.turn', { n: set.files.length })}
             onReview={(path) => reviewTurn(sessionId, lastChanges.turn.turnId, path)}

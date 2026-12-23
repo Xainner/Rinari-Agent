@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { ListTree, Maximize2, Minimize2, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { useI18n } from '../../i18n'
+import { engineOfSession } from '../../platform/environments'
 import type { SessionSummary } from '../../services/engine'
 import { workRoot } from '../projects/workRoot'
 import type { BrowserView as BrowserFrame } from '../../types/protocol.generated'
@@ -532,7 +533,7 @@ function DockViewBody({ view, sessionId, session, sharedRoot, browser, busy, ter
         <div className="dock-stack">
           <div className="dock-stack-main"><TurnChangesView sessionId={sessionId} path={path} /></div>
           <DockSection sessionId={sessionId} view="changes" section="checkpoints" title={t('workspace.tab.checkpoints')}>
-            <CheckpointsPanel key={path} path={path} />
+            <CheckpointsPanel key={path} path={path} engine={engineOfSession(sessionId) ?? undefined} />
           </DockSection>
         </div>
       )

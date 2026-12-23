@@ -2,9 +2,12 @@ import { useCallback, useEffect, useState } from 'react'
 import { Square, SquareTerminal, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { useI18n } from '../../i18n'
+import { engineOfSession } from '../../platform/environments'
 import { commandMessage } from '../../services/engine'
 import { processesApi, type OrphanProcess } from '../../services/processes'
+import { useEnvironments } from '../../stores/environments'
 import { useOptionalEngineData } from '../engine/EngineContext'
+import { sessionConnection } from '../engine/findSession'
 
 /**
  * Procesos que lanzó un Engine anterior (la app se cerró, se reinició o se
@@ -12,19 +15,22 @@ import { useOptionalEngineData } from '../engine/EngineContext'
  * inicio, así que un pid reutilizado no aparece. Detener mata su árbol.
  *
  * `sessionId` con `onlySession`: solo los de esta conversación (el dock);
- * sin él, todos, marcando los de otras conversaciones (panel Terminal).
+ * sin él, todos, marcando los de otras conversaciones (panel Terminal). Se
+ * piden donde vive la conversación, aunque el entorno en uso sea otro.
  */
 export default function OrphanProcesses({ sessionId, onlySession = false }: { sessionId?: string; onlySession?: boolean }) {
   const { t } = useI18n()
   const data = useOptionalEngineData()
   const [orphans, setOrphans] = useState<OrphanProcess[]>([])
   const [busy, setBusy] = useState(false)
-  const ready = data?.ready ?? true
+  const engine = (sessionId && engineOfSession(sessionId)) || undefined
+  useEnvironments((state) => state.environments)
+  const ready = sessionConnection(sessionId ?? '', data?.ready ?? true) === 'online'
   const generation = data?.engineGeneration
 
   const load = useCallback(() => {
-    void processesApi.orphans().then(setOrphans).catch(() => setOrphans([]))
-  }, [])
+    void processesApi.orphans(engine).then(setOrphans).catch(() => setOrphans([]))
+  }, [engine])
   // Un Engine nuevo es justo cuando aparecen.
   useEffect(() => {
     if (ready) load()
@@ -36,7 +42,7 @@ export default function OrphanProcesses({ sessionId, onlySession = false }: { se
   const stop = async (ids: string[]) => {
     setBusy(true)
     try {
-      for (const id of ids) await processesApi.stopOrphan(id)
+      for (const id of ids) await processesApi.stopOrphan(id, engine)
     } catch (error) {
       toast.error(commandMessage(error))
     } finally {

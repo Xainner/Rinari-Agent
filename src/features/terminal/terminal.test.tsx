@@ -64,6 +64,7 @@ vi.mock('@xterm/xterm/css/xterm.css', () => ({}))
 
 import { I18nProvider } from '../../i18n'
 import { engineApi } from '../../services/engine'
+import { rememberSessionEngine, resetEnvironmentsForTests } from '../../platform/environments'
 import TerminalPanel, { resetTerminalPanelForTests } from './TerminalPanel'
 import XtermView from './XtermView'
 import {
@@ -98,6 +99,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  resetEnvironmentsForTests()
 })
 
 const panel = (sessionId = 'ses_a') => render(<I18nProvider lang="es"><TerminalPanel sessionId={sessionId} /></I18nProvider>)
@@ -150,7 +152,7 @@ it('closing a tab terminates its PTY; closing the last one does not reopen it', 
   panel()
   await screen.findByRole('tab', { name: /PowerShell/ })
   fireEvent.click(screen.getByRole('button', { name: 'Cerrar PowerShell' }))
-  await waitFor(() => expect(engineApi.ptyTerminate).toHaveBeenCalledWith('pty_001'))
+  await waitFor(() => expect(engineApi.ptyTerminate).toHaveBeenCalledWith('pty_001', 'local'))
   cleanup()
   panel()
   expect(await screen.findAllByRole('button', { name: 'Nueva terminal' })).toHaveLength(2)
@@ -180,7 +182,7 @@ it('repaints from pty.read and skips the events the repaint already had', async 
   expect(engineApi.ptyWrite).not.toHaveBeenCalled()
   terminals[0].flush()
   terminals[0].type('\r')
-  expect(engineApi.ptyWrite).toHaveBeenCalledWith('pty_001', '\r')
+  expect(engineApi.ptyWrite).toHaveBeenCalledWith('pty_001', '\r', undefined)
 })
 
 it('marks the tab closed when the process exits and stops sending keys', async () => {
@@ -193,6 +195,27 @@ it('marks the tab closed when the process exits and stops sending keys', async (
   terminals[0].type('x')
   expect(engineApi.ptyWrite).not.toHaveBeenCalled()
   expect(terminals[0].options.fontSize).toBe(15)
+})
+
+it('the terminals of a conversation run where it lives, with the shells there', async () => {
+  rememberSessionEngine('ses_far', 'srv_1')
+  vi.mocked(engineApi.ptyShells).mockImplementation(async (engine) => (engine === 'srv_1' ? { supported: true, shells: [{ id: 'bash', label: 'bash', command: '/bin/bash' }] } : SHELLS))
+  // One of this computer asked first: its shells are not the ones of the server.
+  panel()
+  await screen.findByRole('tab', { name: /PowerShell/ })
+  cleanup()
+  panel('ses_far')
+  await screen.findByRole('tab', { name: /bash/ })
+  expect(vi.mocked(engineApi.ptyStart).mock.lastCall?.[0]).toMatchObject({ sessionId: 'ses_far', command: '/bin/bash' })
+  expect(vi.mocked(engineApi.ptyList).mock.calls).toEqual([['local'], ['srv_1']])
+  await waitFor(() => expect(engineApi.ptyRead).toHaveBeenLastCalledWith('pty_002', 'srv_1'))
+  // What is typed goes there too, even while the chat in use is of this computer.
+  await waitFor(() => expect(terminals.at(-1)?.written).toEqual(['']))
+  terminals.at(-1)!.flush()
+  terminals.at(-1)!.type('ls\r')
+  expect(engineApi.ptyWrite).toHaveBeenLastCalledWith('pty_002', 'ls\r', 'srv_1')
+  fireEvent.click(screen.getByRole('button', { name: 'Cerrar bash' }))
+  await waitFor(() => expect(engineApi.ptyTerminate).toHaveBeenLastCalledWith('pty_002', 'srv_1'))
 })
 
 it('the Rinari tab shows what the agent started, not your terminals', async () => {

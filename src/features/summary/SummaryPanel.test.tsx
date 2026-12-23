@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Plan 0.4.0 #82: el Resumen enseña solo las tarjetas que tienen algo, llevan
 // a su vista, y el «⋯» elige cuáles se ven y en qué orden.
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
@@ -16,7 +16,9 @@ vi.mock('../../services/engine', async (importOriginal) => {
       ...original.engineApi,
       contextStatus: (...args: unknown[]) => contextStatus(...args),
       artifactList: (...args: unknown[]) => artifactList(...args),
-      scheduleList: vi.fn(async () => ({ tasks: [], now: 0 })),
+      scheduleList: (...args: unknown[]) => scheduleList(...args),
+      modelList: (...args: unknown[]) => modelList(...args),
+      providerList: vi.fn(async () => ({ providers: [], active_alias: null })),
       sessionSummary: (...args: unknown[]) => sessionSummary(...args),
       repoStatus: (...args: unknown[]) => repoStatus(...args),
     },
@@ -24,6 +26,8 @@ vi.mock('../../services/engine', async (importOriginal) => {
 })
 const sessionSummary = vi.fn()
 const repoStatus = vi.fn()
+const scheduleList = vi.fn(async (..._args: unknown[]) => ({ tasks: [] as unknown[], now: 0 }))
+const modelList = vi.fn()
 const engineData: { current: unknown } = { current: null }
 vi.mock('../engine/EngineContext', async (importOriginal) => {
   const original = await importOriginal<typeof import('../engine/EngineContext')>()
@@ -80,6 +84,32 @@ it('Fuentes y Conectores salen del resumen del Engine; una página se abre en el
   const results = screen.getByRole('region', { name: 'Resultados' })
   expect(results.textContent).toContain('out.md')
   expect(results.textContent).not.toContain('gone.md')
+})
+
+it('the model and the scheduled tasks are the ones of where the conversation lives', async () => {
+  const { useEnvironments } = await import('../../stores/environments')
+  const { rememberSessionEngine, resetEnvironmentsForTests } = await import('../../platform/environments')
+  const { resetEnvironmentCatalogsForTests } = await import('../engine/environmentCatalog')
+  const before = useEnvironments.getState().environments
+  const [here] = before
+  withEngine({ scheduled_tasks_v1: true })
+  Object.assign(engineData.current as object, { models: [{ id: 'm9', alias: 'opus' }], catalogLoaded: true })
+  rememberSessionEngine('ses_a', 'srv')
+  useEnvironments.setState({ environments: [here, { ...here, engine: 'srv', name: 'Taller', kind: 'remote', state: 'ready' }] })
+  let answer: (value: unknown) => void = () => {}
+  modelList.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+  scheduleList.mockClear()
+  render(<I18nProvider lang="es"><SummaryPanel sessionId="ses_a" record={sessionFixture('ses_a', 'Charla', 'proj_a')} onClose={vi.fn()} /></I18nProvider>)
+  // Until it has said its models, the id of one is no name to show.
+  await waitFor(() => expect(scheduleList).toHaveBeenCalledWith('srv'))
+  expect(modelList).toHaveBeenLastCalledWith(undefined, undefined, 'srv')
+  expect(screen.queryByText('m1')).toBeNull()
+  await act(async () => answer({ models: [{ id: 'm1', alias: 'qwen', provider: 'ollama' }] }))
+  expect(await screen.findByText('qwen')).toBeTruthy()
+  cleanup()
+  resetEnvironmentsForTests()
+  resetEnvironmentCatalogsForTests()
+  useEnvironments.setState({ environments: before })
 })
 
 it('Conectores dice el estado real de cada uno y abre su detalle (conectores C3)', async () => {

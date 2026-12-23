@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { installMockPlatform } from '../../test/mockPlatform'
-installMockPlatform()
+const { bridge } = installMockPlatform()
 import { act, cleanup, render } from '@testing-library/react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const toastCalls: Array<{ text: string; options: Record<string, unknown> | undefined }> = []
 vi.mock('sonner', () => {
@@ -24,18 +24,19 @@ import { useSessionDockStore } from '../../stores/sessionDock'
 import { resetNotificationPrefsForTests, useNotificationPrefs } from '../../stores/notificationPrefs'
 import { pendingReveal, settleReveal } from './boardCommands'
 import { useBoardNotifications } from './useBoardNotifications'
-import { NOTIFICATION_GROUP_WINDOW_MS } from '../../services/notificationPolicy'
+import { NOTIFICATION_GROUP_WINDOW_MS, type SystemPermission } from '../../services/notificationPolicy'
+import { notificationSupport } from '../../services/notifications'
 import { refreshWindowAttentionForTests } from '../../hooks/useWindowAttention'
 
 const NOW = 1_700_000_000_000
 const event = (name: string, payload: Record<string, unknown>) => engineEventAction({ type: 'event', event: name, payload }, NOW)!
 
-function Harness({ runtime, memberKey, activeSessionId = '' }: { runtime: ReturnType<typeof createRuntimeStore>; memberKey: string; activeSessionId?: string }) {
+function Harness({ runtime, memberKey, activeSessionId = '', systemPermission = 'unsupported' }: { runtime: ReturnType<typeof createRuntimeStore>; memberKey: string; activeSessionId?: string; systemPermission?: SystemPermission }) {
   useBoardNotifications({
     runtime,
     labelFor: (id) => (id === 'ses_a' ? 'Backend API' : id === 'ses_b' ? 'Docs' : id === 'ses_rinari' ? 'Rinari' : null),
     activeSessionId,
-    systemPermission: 'unsupported',
+    systemPermission,
     memberKey,
   })
   return null
@@ -103,6 +104,96 @@ it('groups a burst of terminals into one toast and ignores baseline history', ()
   })
   expect(toastCalls).toHaveLength(1)
   expect(toastCalls[0].text).toBe('2 paneles finalizaron.')
+})
+
+it('two results of one conversation at once are one notice, about the last of them', () => {
+  const runtime = createRuntimeStore()
+  render(<I18nProvider lang="es"><Harness runtime={runtime} memberKey="a|b" /></I18nProvider>)
+  act(() => {
+    useBoardAttentionStore.getState().observeTerminal('ses_a', 't1', 'failed', 'live')
+    useBoardAttentionStore.getState().observeTerminal('ses_a', 't2', 'completed', 'live')
+    vi.advanceTimersByTime(NOTIFICATION_GROUP_WINDOW_MS + 10)
+  })
+  expect(toastCalls.map((call) => call.text)).toEqual(['«Backend API» finalizó.'])
+  act(() => (toastCalls[0].options?.action as { onClick: () => void }).onClick())
+  expect(pendingReveal('ses_a')).toEqual({ sessionId: 'ses_a', turnId: 't2' })
+  settleReveal('ses_a')
+})
+
+describe('with the window behind, and a system that may not show the notice', () => {
+  /** What the system says of each notice, when the test decides. */
+  let answers: Array<(shown: boolean) => void> = []
+  const answer = (shown: boolean) => act(async () => {
+    for (const say of answers.splice(0)) say(shown)
+    await vi.advanceTimersByTimeAsync(0)
+  })
+  const finish = (...results: Array<[sessionId: string, turnId: string]>) => act(() => {
+    for (const [sessionId, turnId] of results) useBoardAttentionStore.getState().observeTerminal(sessionId, turnId, 'completed', 'live')
+    vi.advanceTimersByTime(NOTIFICATION_GROUP_WINDOW_MS + 10)
+  })
+  const said = () => toastCalls.map((call) => call.text)
+
+  beforeEach(() => {
+    answers = []
+    notificationSupport.canSend = true
+    document.hasFocus = () => false
+    refreshWindowAttentionForTests()
+    vi.spyOn(bridge.notifications, 'send').mockImplementation(() => new Promise((resolve) => { answers.push(resolve) }))
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    notificationSupport.canSend = false
+  })
+
+  it('the app gives the notice only when the system did not', async () => {
+    const runtime = createRuntimeStore()
+    render(<I18nProvider lang="es"><Harness runtime={runtime} memberKey="a|b" systemPermission="granted" /></I18nProvider>)
+    finish(['ses_a', 't1'])
+    expect(answers).toHaveLength(1)
+    // Asked for: nobody knows yet, so it is not told twice.
+    expect(said()).toEqual([])
+    await answer(true)
+    expect(said()).toEqual([])
+
+    finish(['ses_b', 't2'])
+    await answer(false)
+    expect(said()).toEqual(['«Docs» finalizó.'])
+    expect((toastCalls[0].options?.action as { label: string }).label).toBe('Ir al panel')
+    // The system is not asked for the same one again.
+    expect(answers).toHaveLength(0)
+  })
+
+  it('a request that still waits is told in the app; one answered meanwhile, and a result already read, are not', async () => {
+    const runtime = createRuntimeStore()
+    render(<I18nProvider lang="es"><Harness runtime={runtime} memberKey="a|b" systemPermission="granted" /></I18nProvider>)
+    const ask = (session_id: string, turn_id: string, approval_id: string) => runtime.getState().dispatch(event('approval.requested', { turn_id, session_id, approval_id, capability: 'shell.exec', target: 'ls', risk: 'medium', description: 'run', choices: ['deny'] }))
+    act(() => { ask('ses_a', 't1', 'apr_1'); ask('ses_b', 't2', 'apr_2') })
+    finish(['ses_a', 't0'])
+    expect(answers).toHaveLength(3)
+    act(() => {
+      runtime.getState().dispatch(event('approval.resolved', { turn_id: 't1', session_id: 'ses_a', approval_id: 'apr_1', decision: 'deny' }))
+      useBoardAttentionStore.getState().markTurnSeen('ses_a', 't0')
+    })
+    await answer(false)
+    expect(said()).toEqual(['«Docs» necesita tu intervención.'])
+    act(() => (toastCalls[0].options?.action as { onClick: () => void }).onClick())
+    expect(pendingReveal('ses_b')).toEqual({ sessionId: 'ses_b', turnId: 't2', requestId: 'apr_2' })
+    settleReveal('ses_b')
+  })
+
+  it('several at once are told in the app too, without the ones read meanwhile', async () => {
+    const runtime = createRuntimeStore()
+    render(<I18nProvider lang="es"><Harness runtime={runtime} memberKey="a|b" systemPermission="granted" /></I18nProvider>)
+    finish(['ses_a', 't1'], ['ses_b', 't2'])
+    await answer(false)
+    expect(said()).toEqual(['2 paneles finalizaron.'])
+
+    finish(['ses_a', 't3'], ['ses_b', 't4'])
+    act(() => useBoardAttentionStore.getState().markTurnSeen('ses_a', 't3'))
+    await answer(false)
+    expect(said()).toEqual(['2 paneles finalizaron.', '«Docs» finalizó.'])
+    expect(answers).toHaveLength(0)
+  })
 })
 
 it('suppresses the toast when the user is attending that session, and respects the toasts preference', () => {

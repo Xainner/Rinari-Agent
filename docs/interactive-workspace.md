@@ -309,6 +309,8 @@ Validación: `src/stores/board.test.ts` (§7.6), `BoardView.collapse.test.tsx`.
   avisar), agrupación de ráfagas en 500 ms («N paneles finalizaron»),
   supresión cuando el usuario ya atiende esa sesión, e intervenciones por id
   de aprobación/pregunta. Historial, remount y reconexión no producen avisos.
+  Con la ventana detrás avisa el sistema; si no confirma que lo mostró, lo da
+  la app, salvo que entretanto se leyera o se contestara.
   «Ir al panel» usa `revealBoardAttention`: comprueba pertenencia, va a
   Boards, expande/enfoca y muestra lo que señala el aviso; la lectura solo se
   aplica cuando el bloque queda visible. Política pura en
@@ -327,13 +329,9 @@ Validación: `src/stores/board.test.ts` (§7.6), `BoardView.collapse.test.tsx`.
   Normal/Ajustes; sidebar con señal por sesión (intervención › fallo ›
   resultado sin leer); título nativo `(<N>) Rinari Agent` con un único
   escritor (`useWindowTitle`, permiso `core:window:allow-set-title`).
-- Notificaciones del sistema: el adaptador declara `canSend=false` porque este
-  build no incluye `tauri-plugin-notification` (dependencia nueva, PR aparte
-  con autorización). El ajuste aparece como «no disponible»; la política
-  nunca elige ese canal. No se declara activación por clic sin backend
-  validado.
-- Ajustes › General › Avisos del board: emergentes, intervención,
-  notificaciones del sistema (y detalles), persistidos en `rinari.board.v1`.
+- Notificaciones del sistema: `services/notifications.ts` pregunta al host si
+  puede mostrarlas y solo cuenta como mostrada la que el sistema confirma. Los
+  interruptores están en Ajustes › Notificaciones y valen para toda la app.
 
 Validación: `features/activity/TurnResult.test.tsx` (UX-03/04/05),
 `features/board/useResultVisibility.test.tsx` (UX-10, centinela de 1 px),

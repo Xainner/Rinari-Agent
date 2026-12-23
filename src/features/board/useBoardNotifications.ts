@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { toast } from 'sonner'
 import { useI18n, type I18nKey } from '../../i18n'
 import { getWindowAttention } from '../../hooks/useWindowAttention'
-import { NOTIFICATION_GROUP_WINDOW_MS, decideChannels } from '../../services/notificationPolicy'
+import { NOTIFICATION_GROUP_WINDOW_MS, decideChannels, type BoardEventKind } from '../../services/notificationPolicy'
 import { notificationSupport, sendSystemNotification } from '../../services/notifications'
 import { notificationText, type NotifyOutcome } from '../../services/notificationText'
 import type { SystemPermission } from '../../services/notificationPolicy'
@@ -120,27 +120,38 @@ export function useBoardNotifications(options: UseBoardNotificationsOptions): vo
     }
     const label = (sessionId: string) => latest.current.labelFor(sessionId) ?? t(boardMember(sessionId) ? 'board.peers.unknown' : 'notify.unknown')
 
-    const notify = (kind: 'terminal' | 'intervention', target: ConversationTarget, outcome: NotifyOutcome, detail: string | null) => {
+    const channels = (kind: BoardEventKind, visible: boolean, canSend: boolean) => decideChannels({
+      kind,
+      prefs: notificationPrefs(),
+      windowAttended: getWindowAttention().attended,
+      targetVisible: visible,
+      support: { ...notificationSupport, canSend },
+      permission: latest.current.systemPermission,
+    })
+    const unread = (sessionId: string, turnId: string) => useBoardAttentionStore.getState().sessions[sessionId]?.turns[turnId]?.state === 'unread'
+    /** Nobody read the result or answered the request since. */
+    const stillWaits = (kind: BoardEventKind, { sessionId, turnId, requestId }: ConversationTarget): boolean => {
+      if (kind === 'terminal') return !turnId || unread(sessionId, turnId)
+      return runtime.getState().approvals.some((item) => item.approval_id === requestId && item.status !== 'resolving' && item.status !== 'expired')
+        || getPendingQuestions(sessionId).some((item) => item.request_id === requestId)
+    }
+
+    // Asked of the system is not shown by it. When it does not say it put the
+    // notice up, the app gives it, if there is still something to tell: the
+    // same notice again, without that channel (`canSend`).
+    const notify = (kind: BoardEventKind, target: ConversationTarget, outcome: NotifyOutcome, detail: string | null, canSend = notificationSupport.canSend) => {
       const { sessionId, turnId } = target
-      const prefs = notificationPrefs()
-      const decision = decideChannels({
-        kind,
-        prefs,
-        windowAttended: getWindowAttention().attended,
-        targetVisible: targetVisible(sessionId),
-        support: notificationSupport,
-        permission: latest.current.systemPermission,
-      })
+      const decision = channels(kind, targetVisible(sessionId), canSend)
       const name = label(sessionId)
       if (decision.system) {
-        const text = notificationText({ outcome, conversation: name, project: latest.current.projectFor?.(sessionId) ?? null, detail }, lang, prefs.showContent)
+        const text = notificationText({ outcome, conversation: name, project: latest.current.projectFor?.(sessionId) ?? null, detail }, lang, notificationPrefs().showContent)
         // «Abrir» (o «Revisar plan») y «Responder»; una aprobación se ve entera en la app, no se aprueba aquí.
         void sendSystemNotification({
           ...text,
           target: { sessionId, turnId },
           actions: [outcome === 'plan' ? { id: 'review-plan', label: t('notify.reviewPlan') } : { id: 'open', label: t('notify.open') }],
           ...(kind === 'terminal' ? { reply: { placeholder: t('notify.replyPlaceholder') } } : {}),
-        }).catch(() => undefined)
+        }).then((shown) => { if (!shown && stillWaits(kind, target)) notify(kind, target, outcome, detail, false) })
       }
       if (decision.toast) {
         const plan = outcome === 'plan'
@@ -158,12 +169,10 @@ export function useBoardNotifications(options: UseBoardNotificationsOptions): vo
       }
     }
 
-    const flush = () => {
-      timer.current = null
-      // Leído mientras tanto (aquí o en otra ventana, E5): ya no se avisa.
-      const receipts = useBoardAttentionStore.getState().sessions
-      const items = batch.current.filter((item) => receipts[item.sessionId]?.turns[item.turnId]?.state === 'unread')
-      batch.current = []
+    const announce = (results: PendingTerminal[], canSend = notificationSupport.canSend) => {
+      // Leído mientras tanto (aquí o en otra ventana, E5): ya no se avisa. And
+      // each conversation is told once, with the last thing it finished.
+      const items = [...new Map(results.filter((item) => unread(item.sessionId, item.turnId)).map((item) => [item.sessionId, item])).values()]
       if (items.length === 0) return
       if (items.length === 1) {
         const [item] = items
@@ -176,30 +185,29 @@ export function useBoardNotifications(options: UseBoardNotificationsOptions): vo
         const detail = plan
           ? (text ? parsePlan(text).title || null : null)
           : waits ? t('notify.approvalPaused') : item.outcome === 'completed' ? text : turn?.error ?? null
-        notify('terminal', { sessionId: item.sessionId, turnId: item.turnId }, outcome, detail)
+        notify('terminal', { sessionId: item.sessionId, turnId: item.turnId }, outcome, detail, canSend)
         return
       }
-      const sessions = new Set(items.map((item) => item.sessionId))
-      const prefs = notificationPrefs()
-      const allInBoard = [...sessions].every(boardMember)
-      const decision = decideChannels({
-        kind: 'terminal',
-        prefs,
-        windowAttended: getWindowAttention().attended,
-        targetVisible: false,
-        support: notificationSupport,
-        permission: latest.current.systemPermission,
-      })
+      const allInBoard = items.every((item) => boardMember(item.sessionId))
+      const decision = channels('terminal', false, canSend)
       if (decision.system) {
-        void sendSystemNotification({ title: t('notify.groupedTitle'), body: t('notify.grouped', { n: sessions.size }) }).catch(() => undefined)
+        void sendSystemNotification({ title: t('notify.groupedTitle'), body: t('notify.grouped', { n: items.length }) })
+          .then((shown) => { if (!shown) announce(items, false) })
       }
       if (!decision.toast) return
-      toast(allInBoard ? t('board.toast.grouped', { n: sessions.size }) : t('notify.grouped', { n: sessions.size }), {
+      toast(allInBoard ? t('board.toast.grouped', { n: items.length }) : t('notify.grouped', { n: items.length }), {
         id: `notify-grouped-${Date.now()}`,
         action: allInBoard
           ? { label: t('board.toast.viewPending'), onClick: goBoard }
           : { label: t('notify.go'), onClick: () => reveal({ sessionId: items[0].sessionId, turnId: items[0].turnId }) },
       })
+    }
+
+    const flush = () => {
+      timer.current = null
+      const results = batch.current
+      batch.current = []
+      announce(results)
     }
 
     // Turnos que avisan por su cuenta: las tareas programadas (ScheduleNotifier)

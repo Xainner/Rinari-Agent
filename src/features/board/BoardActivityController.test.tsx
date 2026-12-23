@@ -2,6 +2,7 @@
 import { installMockPlatform } from '../../test/mockPlatform'
 const mockPlatform = installMockPlatform()
 import { act, cleanup, render, waitFor } from '@testing-library/react'
+import { toast } from 'sonner'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 vi.mock('../../services/desktop', () => ({
@@ -250,6 +251,34 @@ it('a «Responder» that does not go waits in that conversation\'s box, below wh
   // Its notice opens the conversation where the text waits.
   act(() => { mockPlatform.bridge.activateNotification({ sessionId: 'ses_a' }) })
   await waitFor(() => expect(selectSession).toHaveBeenCalledWith('ses_a'))
+})
+
+it('the app says that an answer was not sent when the system did not', async () => {
+  useComposerStore.setState({ sessionKey: 'draft', text: '', attachments: [], draftsBySession: {} })
+  notificationSupport.canSend = true
+  const warning = vi.spyOn(toast, 'warning').mockReturnValue('kept')
+  const selectSession = vi.fn(async () => {})
+  const engine = engineFixture({ sessions, historyInfo: { ses_a: { total: 0, hasMore: false } }, sendTo: vi.fn(async () => false), isBusy: () => false, selectSession } as never)
+  render(<BoardHarness engine={engine}><BoardActivityController /></BoardHarness>)
+  await act(async () => { await Promise.resolve() })
+  const reply = async (text: string) => {
+    act(() => { mockPlatform.bridge.replyNotification({ target: { sessionId: 'ses_a' }, text }) })
+    await waitFor(() => expect(useComposerStore.getState().getDraft('ses_a').text).toContain(text))
+    await act(async () => { await Promise.resolve() })
+  }
+  await reply('sí, adelante')
+  expect(warning).not.toHaveBeenCalled()
+
+  mockPlatform.bridge.notificationSupport = { canSend: false, canActivateTarget: false }
+  await reply('y el logo')
+  await waitFor(() => expect(warning).toHaveBeenCalledTimes(1))
+  expect(warning).toHaveBeenCalledWith('Tu respuesta no se envió', expect.objectContaining({ description: 'Quedó escrita en «Backend API». Ábrela para revisarla y enviarla.' }))
+  const { action } = warning.mock.calls[0][1] as { action: { label: string; onClick: () => void } }
+  expect(action.label).toBe('Abrir')
+  act(() => action.onClick())
+  await waitFor(() => expect(selectSession).toHaveBeenCalledWith('ses_a'))
+  mockPlatform.bridge.notificationSupport = { canSend: true, canActivateTarget: true }
+  warning.mockRestore()
 })
 
 it('plan 0.4.6 RC-17: what Rinari on a server used here is not an unread result', () => {

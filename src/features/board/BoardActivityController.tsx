@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
+import { toast } from 'sonner'
 import { useEngineData, useOptionalEngineCommands, useRuntimeStore } from '../engine/EngineContext'
 import { findSession, sessionConnection } from '../engine/findSession'
 import { queuedMessages, subscribeSessionQueue } from '../engine/sessionQueue'
@@ -324,10 +325,16 @@ export default function BoardActivityController() {
         useComposerStore.getState().keepTextFor(sessionId, text.trim())
         returned.add(sessionId)
         const { t: say, titleFor: nameOf } = wordsRef.current
-        void sendSystemNotification({
-          title: say('notify.replyKept.title'),
-          body: say('notify.replyKept.body', { title: nameOf(sessionId) ?? say('sidebar.newChat') }),
-          target: { sessionId },
+        const title = say('notify.replyKept.title')
+        const body = say('notify.replyKept.body', { title: nameOf(sessionId) ?? say('sidebar.newChat') })
+        void sendSystemNotification({ title, body, target: { sessionId } }).then((shown) => {
+          // What they answered went nowhere: if the system does not say it, the app does.
+          if (shown || disposed) return
+          toast.warning(title, {
+            description: body,
+            duration: 30_000,
+            action: { label: say('notify.open'), onClick: () => { returned.delete(sessionId); openRef.current({ sessionId }) } },
+          })
         })
       })
     }).then(keep).catch(() => undefined)

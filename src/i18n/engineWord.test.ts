@@ -1,6 +1,7 @@
-// The program that does the work is «el motor» in Spanish and "the engine" in
-// English, never «Engine» as if it were a brand. The host's texts have the
-// same guard in electron/main/native/hostText.test.ts.
+// Nobody reads «Engine» nor «motor» on screen (AGENTS.md): it is Rinari, «esta
+// versión de Rinari» or, where the program itself is what matters, its «núcleo»
+// ("core"). A search engine is another thing. The host's texts have the same
+// guard in electron/main/native/hostText.test.ts.
 import { expect, it } from 'vitest'
 import { en } from './en'
 import { es } from './es'
@@ -9,7 +10,7 @@ const saying = (texts: Record<string, string>, word: RegExp) => Object.entries(t
   .filter(([, text]) => word.test(text.replace(/\{\w+/g, '{')))
   .map(([key, text]) => `${key}: ${text}`)
 
-it('no text says «Engine» in Spanish, nor with a capital inside a sentence in English', () => {
-  expect(saying(es, /\bengine\b/i)).toEqual([])
-  expect(saying(en, /\S\s*\bEngine\b/)).toEqual([])
+it('no text says «engine» nor «motor», in Spanish or in English', () => {
+  expect(saying(es, /\b(engines?|motor(es)?)\b/i)).toEqual([])
+  expect(saying(en, /(?<!search )\bengines?\b/i)).toEqual([])
 })

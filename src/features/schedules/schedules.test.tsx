@@ -211,10 +211,10 @@ describe('opened from a notice about a task', () => {
 
   it('a list that cannot be read does not say it is gone, and is read when its server answers', async () => {
     useEnvironments.setState({ environments: [environment('local'), { ...environment('srv', 'Estudio'), state: 'handshaking' }] })
-    vi.mocked(engineApi.scheduleList).mockRejectedValueOnce(new Error('El motor no está disponible.'))
+    vi.mocked(engineApi.scheduleList).mockRejectedValueOnce(new Error('El núcleo de Rinari no está disponible.'))
     useUIStore.getState().openSchedule('sch_2', 'srv')
     wrap(<SchedulesView onOpenSession={() => {}} />)
-    expect((await screen.findByRole('alert')).textContent).toBe('El motor no está disponible.')
+    expect((await screen.findByRole('alert')).textContent).toBe('El núcleo de Rinari no está disponible.')
     expect(toasts.calls).toEqual([])
     vi.mocked(engineApi.scheduleList).mockResolvedValue({ tasks: [task(), other], now: 0 })
     act(() => useEnvironments.setState({ environments: [environment('local'), environment('srv', 'Estudio')] }))

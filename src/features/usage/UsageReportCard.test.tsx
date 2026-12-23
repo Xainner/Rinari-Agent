@@ -63,7 +63,7 @@ it('a 0.4.0 snapshot paints its own limits of every provider, context and client
   render(<I18nProvider lang="es"><UsageReportCard report={snapshot} sessionId="ses_a" /></I18nProvider>)
   const card = screen.getByTestId('usage-report')
   expect(card.textContent).toContain('Duración: 1 h 5 min')
-  expect(screen.getByTestId('usage-report-client').textContent).toBe('Rinari Agent 0.4.0 · Motor 0.4.0 · Trabajo · claude-sub / sonnet')
+  expect(screen.getByTestId('usage-report-client').textContent).toBe('Rinari Agent 0.4.0 · Núcleo 0.4.0 · Trabajo · claude-sub / sonnet')
   const limits = card.querySelector('[data-block="limits"]')!
   // In the owner's language, not the Engine's English detail.
   expect(limits.querySelector('[data-provider="p1"]')!.textContent).toContain('aparecen después de la próxima')

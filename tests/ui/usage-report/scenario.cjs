@@ -32,7 +32,7 @@ scenario(async () => {
   await wait(`document.querySelectorAll(${JSON.stringify(CARDS)}).length === 1`, 30_000)
   const card = `${CARDS}:last-of-type`
   const who = await evaluate(`document.querySelector('[data-testid="usage-report-client"]')?.textContent ?? ''`)
-  assert.match(who, /^Rinari Agent \S+ · Motor \S+/, `the client line says who: ${who}`)
+  assert.match(who, /^Rinari Agent \S+ · Núcleo \S+/, `the client line says who: ${who}`)
   assert.ok(who.includes('prueba-local'), 'and the conversation provider')
   const limits = await evaluate(`document.querySelector('${CARDS} [data-block="limits"]')?.innerText ?? ''`)
   assert.ok(limits.includes('El proveedor no informa sus límites') && !limits.includes('Remote account'), `a provider without limits says why, in Spanish: ${limits}`)

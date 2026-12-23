@@ -3,8 +3,8 @@ import { hostText } from './hostText'
 
 const saying = (language: 'es' | 'en', word: RegExp) => Object.values(hostText(language)).filter((text) => typeof text === 'string' && word.test(text))
 
-it('the update dialog and the menu say «motor», and "engine" in English, as the rest of the app', () => {
-  expect(saying('es', /\bengine\b/i)).toEqual([])
-  expect(saying('en', /\S\s*\bEngine\b/)).toEqual([])
-  expect(hostText('es').updateDetail).toBe('Rinari cerrará el motor y reiniciará con la versión descargada. Los turnos y procesos activos se interrumpen.')
+it('no menu, notice or dialog of the system says «engine» nor «motor», as in the rest of the app', () => {
+  expect(saying('es', /\b(engine|motor)\b/i)).toEqual([])
+  expect(saying('en', /\bengine\b/i)).toEqual([])
+  expect(hostText('es').updateDetail).toBe('Rinari se cerrará y volverá a abrirse con la versión descargada. Los turnos y procesos activos se interrumpen.')
 })

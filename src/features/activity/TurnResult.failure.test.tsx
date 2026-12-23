@@ -27,7 +27,7 @@ it('the engine that closed is said in Spanish, with a designed diagnostic', asyn
   const diagnostics = screen.getByTestId('failure-diagnostics')
   await userEvent.click(screen.getByText('Diagnóstico de la interrupción'))
   const rows = [...diagnostics.querySelectorAll('dt')].map((dt) => `${dt.textContent}: ${dt.nextElementSibling?.textContent}`)
-  expect(rows).toEqual(['Código: ENGINE_EXITED', 'Motivo: el motor se cerró', 'Se puede continuar: sí', 'Cerrado al reabrir: sí'])
+  expect(rows).toEqual(['Código: ENGINE_EXITED', 'Motivo: el núcleo se cerró', 'Se puede continuar: sí', 'Cerrado al reabrir: sí'])
   expect(diagnostics.querySelector('pre')).toBeNull()
   expect(screen.getByRole('button', { name: 'Copiar diagnóstico' })).toBeTruthy()
 })

@@ -84,7 +84,7 @@ const openCard = async (title: string) => {
 
 it('is short: folded cards with a summary each, and the engine state on top', async () => {
   view()
-  expect(await screen.findByText('Motor conectado')).toBeTruthy()
+  expect(await screen.findByText('Núcleo conectado')).toBeTruthy()
   expect(screen.getByText('Normal · 8 a la vez')).toBeTruthy()
   expect(screen.getByText('Sin tope de coste · bucles: vigilados')).toBeTruthy()
   // Folded: no field is on screen until a card opens.
@@ -124,7 +124,7 @@ it('a limit out of range is marked where it is and not saved; ↺ puts the defau
 
 it('search finds the card and opens it', async () => {
   view()
-  await screen.findByText('Motor conectado')
+  await screen.findByText('Núcleo conectado')
   await userEvent.type(screen.getByRole('searchbox'), 'proxy')
   expect(await screen.findByRole('tab', { name: 'Proxy del sistema' })).toBeTruthy()
   expect(screen.queryByText('Límites del turno')).toBeNull()
@@ -177,9 +177,9 @@ it('Almacenamiento: «Limpiar» solo donde se puede, con confirmación, y la sug
   await waitFor(() => expect(screen.queryByTestId('storage-suggest')).toBeNull())
 })
 
-it('Motor: límite de arranque, aceleración por hardware con reinicio y el entorno en solo lectura (#70, #96)', async () => {
+it('Núcleo: límite de arranque, aceleración por hardware con reinicio y el entorno en solo lectura (#70, #96)', async () => {
   view()
-  await openCard('Motor')
+  await openCard('Núcleo')
   const limits = await screen.findByTestId('startup-limit')
   expect(limits.textContent).toContain('Arrancó en 4.8 s')
   await userEvent.click(within(limits).getByRole('tab', { name: '60 s' }))

@@ -4,6 +4,8 @@ import {
   catalogByServer,
   connectorState,
   displayName,
+  isShadowed,
+  isUnbound,
   serverKey,
   sortConnectors,
   withLive,
@@ -18,6 +20,8 @@ export interface ConnectorItem {
   /** El entorno donde está guardado. */
   engine: string
   server: McpServer
+  /** Behind a connector of the same name: what goes by name alone reaches that one. */
+  shadowed: boolean
   entry: McpCatalogEntry | null
   auth: McpAuthStatus | null
   state: ConnectorState
@@ -55,7 +59,8 @@ export function useConnectors(caps: ConnectorCapabilities) {
       setCatalog(entries)
       setError(null)
       if (withOAuth) {
-        const oauth = list.servers.filter((server) => server.auth?.kind === 'oauth')
+        // A sign-in goes by name: one behind a namesake has none of its own to report.
+        const oauth = list.servers.filter((server) => server.auth?.kind === 'oauth' && !(capsRef.current.scoped && isShadowed(server, list.servers)))
         const statuses = await Promise.all(oauth.map((server) => engineApi.mcpAuthStatus(server.name, engine).catch(() => null)))
         setAuth(Object.fromEntries(statuses.filter((status): status is McpAuthStatus => status !== null).map((status) => [status.name, status])))
       }
@@ -90,12 +95,14 @@ export function useConnectors(caps: ConnectorCapabilities) {
     if (!servers) return []
     const byServer = catalogByServer(catalog)
     return sortConnectors(servers.map((raw) => {
-      const server = withLive(raw, live[raw.name])
+      // Live news names only the connector: it is about the one that name reaches.
+      const shadowed = caps.scoped && isShadowed(raw, servers)
+      const server = shadowed || isUnbound(raw) ? raw : withLive(raw, live[raw.name])
       const entry = byServer.get(serverKey(server)) ?? null
-      const status = auth[server.name] ?? null
-      return { key: serverKey(server), engine, server, entry, auth: status, state: connectorState(server, status), name: displayName(server, entry) }
+      const status = shadowed ? null : auth[server.name] ?? null
+      return { key: serverKey(server), engine, server, shadowed, entry, auth: status, state: connectorState(server, status), name: displayName(server, entry) }
     }))
-  }, [servers, catalog, auth, live, engine])
+  }, [servers, catalog, auth, live, engine, caps.scoped])
 
   return { engine, items, servers, catalog, error, loaded: servers !== null, reload }
 }

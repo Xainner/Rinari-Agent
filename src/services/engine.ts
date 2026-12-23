@@ -1022,6 +1022,12 @@ export interface McpSecretView {
 /** Estado de la conexión en segundo plano (`mcp_background_connect_v1`). */
 export type McpStatus = 'idle' | 'connecting' | 'connected' | 'reauth_required' | 'error' | 'disabled'
 
+/** Which saved server of a name (`mcp_server_scope_v1`); `path`: a project's folder. */
+export interface McpWhere {
+  scope: 'global' | 'project';
+  path?: string;
+}
+
 export interface McpConnection {
   code?: string | null;
   hint?: string | null;
@@ -1030,7 +1036,20 @@ export interface McpConnection {
   resources: boolean;
   attempts: number;
   retry_in_s?: number | null;
+  /** `mcp_connection_state_v1`: it gave up; only the owner tries again. */
+  retries_stopped?: boolean;
+  /** `mcp_catalog_state_v1`: how the last reading of its tools went. */
+  catalog?: McpCatalog | null;
   changed_at?: string | null;
+}
+
+export interface McpCatalog {
+  read_at: string;
+  received: number;
+  registered: number;
+  left_out: Array<{ reason: 'no_name' | 'repeated_name'; count: number; names: string[] }>;
+  partial: 'page_limit' | 'repeated_cursor' | null;
+  refresh_error: { code?: string; hint?: string | null; message?: string; at?: string } | null;
 }
 
 export type McpAuthKind = 'none' | 'bearer' | 'headers' | 'oauth'
@@ -1167,6 +1186,7 @@ export interface McpToolPermissions {
   status: McpStatus;
   default: McpDecision | null;
   tools: McpToolPermission[];
+  catalog?: McpCatalog | null;
 }
 
 export interface McpCatalogText { es: string; en: string }
@@ -1929,17 +1949,18 @@ export const engineApi = {
   mcpCreate: (name: string, config: McpConfig, owner?: string) =>
     platform().command<{ server: McpServer }>("mcp_create", { name, ...config, ...(owner ? { owner } : {}) }),
   /** Edita un servidor guardado; los secretos que no se envían se conservan. */
-  mcpUpdate: (name: string, config: McpConfig) =>
-    platform().command<{ server: McpServer }>("mcp_update", { name, ...config }),
+  mcpUpdate: (name: string, config: McpConfig, where?: McpWhere, engine?: string) =>
+    platform().command<{ server: McpServer }>("mcp_update", { name, ...config, ...where }, engine ? { engine } : undefined),
   /** Prueba una configuración sin guardarla; con `name`, sobre la guardada. */
   mcpProbe: (config: McpConfig & { name?: string }) =>
     platform().command<{ test: McpTest }>("mcp_probe", { ...config }),
-  mcpRemove: (name: string) => platform().command<{ removed: { name: string } }>("mcp_remove", { name }),
-  mcpSetEnabled: (name: string, enabled: boolean) =>
-    platform().command<{ server: McpServer }>("mcp_set_enabled", { name, enabled }),
-  mcpTest: (name: string) => platform().command<{ test: McpTest }>("mcp_test", { name }),
+  mcpRemove: (name: string, where?: McpWhere, engine?: string) =>
+    platform().command<{ removed: { name: string } }>("mcp_remove", { name, ...where }, engine ? { engine } : undefined),
+  mcpSetEnabled: (name: string, enabled: boolean, where?: McpWhere, engine?: string) =>
+    platform().command<{ server: McpServer }>("mcp_set_enabled", { name, enabled, ...where }, engine ? { engine } : undefined),
+  mcpTest: (name: string, engine?: string) => platform().command<{ test: McpTest }>("mcp_test", { name }, engine ? { engine } : undefined),
   /** «Reconectar»: vuelve a conectar ya, en segundo plano; el resultado llega con `mcp.status.changed`. */
-  mcpReconnect: (name: string) => platform().command<{ server: McpServer }>("mcp_reconnect", { name }),
+  mcpReconnect: (name: string, engine?: string) => platform().command<{ server: McpServer }>("mcp_reconnect", { name }, engine ? { engine } : undefined),
   /** Inicia sesión con OAuth: Rinari abre el navegador predeterminado y espera la vuelta. */
   mcpAuthStart: (name: string, engine?: string) =>
     platform().command<McpAuthStart>("mcp_auth_start", { name }, engine ? { engine } : undefined),
@@ -1947,15 +1968,15 @@ export const engineApi = {
     platform().command<McpAuthStatus>("mcp_auth_status", { name }, engine ? { engine } : undefined),
   mcpAuthCancel: (name: string, engine?: string) =>
     platform().command<{ name: string, cancelled: boolean }>("mcp_auth_cancel", { name }, engine ? { engine } : undefined),
-  mcpAuthSignout: (name: string) =>
-    platform().command<{ name: string, revoked: boolean, removed: boolean, cancelled: boolean }>("mcp_auth_signout", { name }),
+  mcpAuthSignout: (name: string, engine?: string) =>
+    platform().command<{ name: string, revoked: boolean, removed: boolean, cancelled: boolean }>("mcp_auth_signout", { name }, engine ? { engine } : undefined),
   mcpToolsList: (name: string, scope?: string, engine?: string) =>
     platform().command<{ server: McpToolPermissions }>("mcp_tools_list", { name, scope }, engine ? { engine } : undefined),
   /** `decision: null` vuelve al valor por defecto del servidor; una anotación `null`, a la del servidor. */
-  mcpToolsSet: (request: { name: string; tool: string; decision?: McpDecision | null; annotations?: McpHints | null; scope?: string }) =>
-    platform().command<{ server: McpToolPermissions, tool: McpToolPermission }>("mcp_tools_set", { request }),
-  mcpToolsSetDefault: (request: { name: string; decision: McpDecision | null; scope?: string }) =>
-    platform().command<{ server: McpToolPermissions }>("mcp_tools_set_default", { request }),
+  mcpToolsSet: (request: { name: string; tool: string; decision?: McpDecision | null; annotations?: McpHints | null; scope?: string }, engine?: string) =>
+    platform().command<{ server: McpToolPermissions, tool: McpToolPermission }>("mcp_tools_set", { request }, engine ? { engine } : undefined),
+  mcpToolsSetDefault: (request: { name: string; decision: McpDecision | null; scope?: string }, engine?: string) =>
+    platform().command<{ server: McpToolPermissions }>("mcp_tools_set_default", { request }, engine ? { engine } : undefined),
   mcpCatalogList: (engine?: string) =>
     platform().command<{ version: string | number, verified_at?: string | null, entries: McpCatalogEntry[] }>("mcp_catalog_list", undefined, engine ? { engine } : undefined),
   mcpCatalogAdd: (input: McpCatalogAddInput) =>

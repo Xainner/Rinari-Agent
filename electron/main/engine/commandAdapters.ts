@@ -26,10 +26,13 @@ export const COMMAND_ADAPTERS: Record<string, (args: Args) => EngineCall> = {
    * Ramifica: `enabled` elige el método, no un parámetro. Generado apuntaba
    * siempre a `mcp.enable`, así que **deshabilitar habilitaba**.
    */
-  mcp_set_enabled: (args) => ({
-    method: args.enabled ? 'mcp.enable' : 'mcp.disable',
-    params: { name: args.name },
-  }),
+  mcp_set_enabled: (args) => {
+    // Which of two servers of one name (`mcp_server_scope_v1`); `mcp.disable` takes no folder.
+    const params: Args = { name: args.name }
+    put(params, args, 'scope')
+    if (args.enabled) put(params, args, 'path')
+    return { method: args.enabled ? 'mcp.enable' : 'mcp.disable', params }
+  },
 
   /** Mismo caso que MCP. */
   plugin_set_enabled: (args) => ({

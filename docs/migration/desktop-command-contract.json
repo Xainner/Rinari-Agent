@@ -4501,6 +4501,16 @@
           "name": "timeout_s",
           "type": "Option<u32>",
           "optional": true
+        },
+        {
+          "name": "scope",
+          "type": "Option<String>",
+          "optional": true
+        },
+        {
+          "name": "path",
+          "type": "Option<String>",
+          "optional": true
         }
       ],
       "returns": "Result<serde_json::Value, CommandError>",
@@ -4545,6 +4555,16 @@
         {
           "key": "timeout_s",
           "from": "timeout_s",
+          "optional": true
+        },
+        {
+          "key": "scope",
+          "from": "scope",
+          "optional": true
+        },
+        {
+          "key": "path",
+          "from": "path",
           "optional": true
         }
       ],
@@ -5110,6 +5130,16 @@
           "name": "name",
           "type": "String",
           "optional": false
+        },
+        {
+          "name": "scope",
+          "type": "Option<String>",
+          "optional": true
+        },
+        {
+          "name": "path",
+          "type": "Option<String>",
+          "optional": true
         }
       ],
       "returns": "Result<serde_json::Value, CommandError>",
@@ -5120,6 +5150,16 @@
           "key": "name",
           "from": "name",
           "optional": false
+        },
+        {
+          "key": "scope",
+          "from": "scope",
+          "optional": true
+        },
+        {
+          "key": "path",
+          "from": "path",
+          "optional": true
         }
       ],
       "passthrough": null,
@@ -5138,6 +5178,16 @@
           "name": "enabled",
           "type": "bool",
           "optional": false
+        },
+        {
+          "name": "scope",
+          "type": "Option<String>",
+          "optional": true
+        },
+        {
+          "name": "path",
+          "type": "Option<String>",
+          "optional": true
         }
       ],
       "returns": "Result<serde_json::Value, CommandError>",

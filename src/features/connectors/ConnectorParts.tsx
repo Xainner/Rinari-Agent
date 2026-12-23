@@ -1,6 +1,6 @@
-import { Globe, KeyRound, LoaderCircle, LogIn, Monitor, Power, RotateCcw, Zap } from 'lucide-react'
+import { Globe, KeyRound, LoaderCircle, LogIn, Monitor, Power, RotateCcw, Trash2, Zap } from 'lucide-react'
 import { hasTranslation, useI18n, type I18nKey } from '../../i18n'
-import { hintKey, hostOf, isOAuth, isRemote, primaryAction, STATE_LABEL, STATE_TONE, type ConnectorCapabilities } from './connectorModel'
+import { hintKey, hostOf, isOAuth, isRemote, isUnbound, primaryAction, STATE_LABEL, STATE_TONE, type ConnectorCapabilities } from './connectorModel'
 import type { ConnectorItem } from './useConnectors'
 
 /** Piezas que comparten la tarjeta y el detalle de un conector. */
@@ -51,16 +51,24 @@ export function serverSummary(server: ConnectorItem['server']): { key: 'connecto
 export function StateHint({ item, caps }: { item: ConnectorItem; caps: ConnectorCapabilities }) {
   const { t } = useI18n()
   const connection = item.server.connection
+  // It is in no chat whatever its state says: that is the only thing to tell.
+  if (isUnbound(item.server)) return <p className="connector-hint" data-tone="danger">{t('connectors.unbound')}</p>
+  const behind = item.shadowed ? <p className="connector-hint" data-tone="warning">{t('connectors.shadowed')}</p> : null
+  if (behind && item.state !== 'error') return behind
   if (item.state === 'reauth') return <p className="connector-hint" data-tone="warning">{t('connectors.hint.reauth_required')}</p>
   if (item.state === 'signin') return <p className="connector-hint" data-tone="warning">{t(caps.oauth ? 'connectors.hint.oauth_required' : 'mcp.hint.oauth_required')}</p>
   if (item.state !== 'error') return null
   const key = hintKey(connection?.hint, caps.oauth, hasTranslation)
   const code = connection?.code ? `mcp.code.${connection.code}` : ''
   return (
+    <>
+    {behind}
     <div className="connector-hint" data-tone="danger">
       <p>{hasTranslation(code) ? t(code) : t('mcp.code.unknown')}{key ? ` — ${t(key)}` : ''}</p>
       {typeof connection?.retry_in_s === 'number' && <p className="text-[var(--text-subtle)]">{t('connectors.retryingSoon')}</p>}
+      {connection?.retries_stopped && <p className="text-[var(--text-subtle)]">{t('connectors.retriesStopped')}</p>}
     </div>
+    </>
   )
 }
 
@@ -89,15 +97,16 @@ const ACTION_LABEL: Record<NonNullable<ReturnType<typeof primaryAction>>, I18nKe
   reconnect: 'connectors.action.reconnect',
   enable: 'connectors.action.enable',
   test: 'mcp.test',
+  remove: 'connectors.remove',
 }
 
 export function PrimaryButton({ item, caps, actions, size = 'sm' }: { item: ConnectorItem; caps: ConnectorCapabilities; actions: ConnectorActions; size?: 'sm' | 'md' }) {
   const { t } = useI18n()
-  const action = primaryAction(item.state, caps, item.server)
+  const action = primaryAction(item.state, caps, item.server, item.shadowed)
   if (!action) return null
   const signIn = action === 'sign_in'
   const label = signIn && item.state === 'reauth' ? t('connectors.action.reconnect') : t(ACTION_LABEL[action])
-  const icon = signIn ? <LogIn size={13} /> : action === 'enable' ? <Power size={13} /> : action === 'test' ? <Zap size={13} /> : <RotateCcw size={13} />
-  const run = { sign_in: actions.signIn, reconnect: actions.reconnect, enable: actions.toggle, test: actions.test }[action]
+  const icon = signIn ? <LogIn size={13} /> : action === 'enable' ? <Power size={13} /> : action === 'test' ? <Zap size={13} /> : action === 'remove' ? <Trash2 size={13} /> : <RotateCcw size={13} />
+  const run = { sign_in: actions.signIn, reconnect: actions.reconnect, enable: actions.toggle, test: actions.test, remove: actions.remove }[action]
   return <button type="button" className={`btn btn-primary${size === 'sm' ? ' btn-sm' : ''}`} data-action={action} onClick={() => run(item)}>{icon} {label}</button>
 }

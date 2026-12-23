@@ -17,11 +17,17 @@ import {
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../../components/ui/dropdown-menu'
 import { ProgressBar } from '../../components/ui/progress-bar'
 import { art } from '../rinari/art'
+import { knownCapabilities, useCapabilities } from '../engine/capabilities'
+import { useShownEngine } from '../../stores/environments'
 import {
   canSignOut,
   connectorCapabilities,
   isOAuth,
   isRemote,
+  isShadowed,
+  isUnbound,
+  serverKey,
+  serverWhere,
   type ConnectorCapabilities,
 } from './connectorModel'
 import { ConnectorLogo } from './ConnectorLogo'
@@ -43,7 +49,10 @@ import { useConnectors, type ConnectorItem } from './useConnectors'
 export default function ConnectorsView({ onChanged, engineCapabilities }: { onChanged: () => void; engineCapabilities?: Record<string, boolean> }) {
   const { t } = useI18n()
   const [fallbackCaps, setFallbackCaps] = useState<Record<string, boolean> | undefined>(undefined)
-  const caps = connectorCapabilities(engineCapabilities ?? fallbackCaps)
+  const shown = useShownEngine()
+  // Of the environment on screen: a server may have another version.
+  const said = useCapabilities(shown)
+  const caps = connectorCapabilities(knownCapabilities(shown, engineCapabilities ?? fallbackCaps ?? said))
   const { engine, items, error, loaded, reload } = useConnectors(caps)
   const [results, setResults] = useState<Record<string, McpTest>>({})
   const [testing, setTesting] = useState<string | null>(null)
@@ -51,7 +60,7 @@ export default function ConnectorsView({ onChanged, engineCapabilities }: { onCh
   const [catalogOpen, setCatalogOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [detail, setDetail] = useState<string | null>(null)
-  const [removing, setRemoving] = useState<McpServer | null>(null)
+  const [removing, setRemoving] = useState<ConnectorItem | null>(null)
   const [signingOut, setSigningOut] = useState<McpServer | null>(null)
   const openSignIn = useSignIn((state) => state.open)
   const focus = useUIStore((state) => state.connectorFocus)
@@ -67,7 +76,8 @@ export default function ConnectorsView({ onChanged, engineCapabilities }: { onCh
   // servidor. Si ya no está, la lista es lo más cercano, y se dice.
   useEffect(() => {
     if (!focus || !loaded) return
-    if (items.some((item) => item.server.name === focus)) setDetail(focus)
+    const named = items.find((item) => item.server.name === focus && !item.shadowed)
+    if (named) setDetail(named.key)
     // Sin haber podido leer la lista, nadie sabe si sigue ahí.
     else if (error) return
     else {
@@ -82,17 +92,17 @@ export default function ConnectorsView({ onChanged, engineCapabilities }: { onCh
     try { await action(); await changed() } catch (err) { toast.error(commandMessage(err)) }
   }
 
-  async function test(server: McpServer) {
+  async function test({ key, server }: ConnectorItem) {
     if (testing) return
-    setTesting(server.name)
+    setTesting(key)
     try {
-      const result = await engineApi.mcpTest(server.name)
-      setResults((current) => ({ ...current, [server.name]: result.test }))
+      const result = await engineApi.mcpTest(server.name, engine)
+      setResults((current) => ({ ...current, [key]: result.test }))
       await reload()
     } catch (err) {
       // El fallo se ve donde se pidió (tarjeta o detalle), con el mensaje en «Respuesta completa».
       const failed: McpTest = { ok: false, code: isCommandError(err) ? err.code : undefined, message: commandMessage(err) }
-      setResults((current) => ({ ...current, [server.name]: failed }))
+      setResults((current) => ({ ...current, [key]: failed }))
     } finally {
       setTesting(null)
     }
@@ -100,22 +110,23 @@ export default function ConnectorsView({ onChanged, engineCapabilities }: { onCh
 
   const actions: ConnectorActions = {
     signIn: (item) => openSignIn(item.server.name, item.name),
-    reconnect: (item) => void run(() => engineApi.mcpReconnect(item.server.name)),
-    test: (item) => void test(item.server),
-    toggle: (item) => void run(() => engineApi.mcpSetEnabled(item.server.name, !item.server.enabled)),
+    reconnect: (item) => void run(() => engineApi.mcpReconnect(item.server.name, item.engine)),
+    test: (item) => void test(item),
+    toggle: (item) => void run(() => engineApi.mcpSetEnabled(item.server.name, !item.server.enabled, serverWhere(item.server, caps.scoped), item.engine)),
     edit: (item) => setEditing(item.server),
-    remove: (item) => setRemoving(item.server),
+    remove: (item) => setRemoving(item),
     signOut: (item) => setSigningOut(item.server),
-    details: (item) => setDetail(item.server.name),
+    details: (item) => setDetail(item.key),
   }
 
   const addConnector = () => (caps.catalog ? setCatalogOpen(true) : setEditing('new'))
-  const detailItem = detail ? items.find((item) => item.server.name === detail) ?? null : null
+  const detailItem = detail ? items.find((item) => item.key === detail) ?? null : null
+  const editingShadowed = caps.scoped && editing !== null && editing !== 'new' && isShadowed(editing, items.map((item) => item.server))
 
   return (
     <div className="space-y-4" data-testid="connectors-view">
       {detailItem ? (
-        <ConnectorDetail item={detailItem} caps={caps} actions={actions} testing={testing} result={detail ? results[detail] : undefined} onClose={() => setDetail(null)} />
+        <ConnectorDetail item={detailItem} caps={caps} actions={actions} testing={testing} result={results[detailItem.key]} onClose={() => setDetail(null)} />
       ) : (
       <>
       <div className="flex flex-wrap items-center gap-3">
@@ -154,7 +165,7 @@ export default function ConnectorsView({ onChanged, engineCapabilities }: { onCh
       <ul className="connector-list" aria-label={t('connectors.listLabel')}>
         {items.map((item) => (
           <li key={item.key}>
-            <ConnectorCard item={item} caps={caps} actions={actions} testing={testing === item.server.name} busy={testing !== null} result={results[item.server.name]} />
+            <ConnectorCard item={item} caps={caps} actions={actions} testing={testing === item.key} busy={testing !== null} result={results[item.key]} />
           </li>
         ))}
       </ul>
@@ -176,10 +187,12 @@ export default function ConnectorsView({ onChanged, engineCapabilities }: { onCh
       <McpServerDialog
         target={editing}
         caps={caps}
+        engine={engine}
+        shadowed={editingShadowed}
         onClose={() => setEditing(null)}
         onSaved={(server, { result, signIn }) => {
           setEditing(null)
-          if (result) setResults((current) => ({ ...current, [server.name]: result }))
+          if (result) setResults((current) => ({ ...current, [serverKey(server)]: result }))
           void changed()
           if (signIn) openSignIn(server.name, server.name)
         }}
@@ -193,11 +206,11 @@ export default function ConnectorsView({ onChanged, engineCapabilities }: { onCh
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t('connectors.remove')}</AlertDialogTitle>
-            <AlertDialogDescription>{removing && t(isOAuth(removing) ? 'connectors.confirmRemoveOAuth' : 'mcp.confirmRemove', { name: removing.name })}</AlertDialogDescription>
+            <AlertDialogDescription>{removing && t(isOAuth(removing.server) ? 'connectors.confirmRemoveOAuth' : 'mcp.confirmRemove', { name: removing.server.name })}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction className="btn-danger" onClick={() => { const target = removing; setRemoving(null); if (target) void run(async () => { await engineApi.mcpRemove(target.name); useConnectorEvents.getState().forget(engine, target.name) }) }}>{t('connectors.remove')}</AlertDialogAction>
+            <AlertDialogAction className="btn-danger" onClick={() => { const target = removing; setRemoving(null); if (target) void run(async () => { await engineApi.mcpRemove(target.server.name, serverWhere(target.server, caps.scoped), target.engine); if (!target.shadowed) useConnectorEvents.getState().forget(target.engine, target.server.name) }) }}>{t('connectors.remove')}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -215,7 +228,7 @@ export default function ConnectorsView({ onChanged, engineCapabilities }: { onCh
               setSigningOut(null)
               if (!target) return
               void run(async () => {
-                const out = await engineApi.mcpAuthSignout(target.name)
+                const out = await engineApi.mcpAuthSignout(target.name, engine)
                 // Solo se dice «revocada» si el servicio lo permitió.
                 toast.success(t(out.revoked ? 'connectors.signedOutRevoked' : 'connectors.signedOut', { name: target.name }))
               })
@@ -236,7 +249,9 @@ function ConnectorCard({ item, caps, actions, testing, busy, result }: {
   result?: McpTest
 }) {
   const { t, lang } = useI18n()
-  const { server, entry } = item
+  const { server, entry, shadowed } = item
+  const unbound = isUnbound(server)
+  const byName = !shadowed && !unbound
   const remote = isRemote(server)
   const description = entry ? entry.description[lang] ?? entry.description.es : null
   const summary = description ? null : serverSummary(server)
@@ -271,11 +286,11 @@ function ConnectorCard({ item, caps, actions, testing, busy, result }: {
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem disabled={busy} onSelect={() => actions.test(item)}>{t('mcp.test')}</DropdownMenuItem>
-            {caps.background && server.enabled && <DropdownMenuItem onSelect={() => actions.reconnect(item)}>{t('connectors.action.reconnect')}</DropdownMenuItem>}
-            {caps.remote && <DropdownMenuItem onSelect={() => actions.edit(item)}>{t('mcp.edit')}</DropdownMenuItem>}
-            <DropdownMenuItem onSelect={() => actions.toggle(item)}>{server.enabled ? t('connectors.action.disable') : t('connectors.action.enable')}</DropdownMenuItem>
-            <DropdownMenuSeparator />
+            {byName && <DropdownMenuItem disabled={busy} onSelect={() => actions.test(item)}>{t('mcp.test')}</DropdownMenuItem>}
+            {byName && caps.background && server.enabled && <DropdownMenuItem onSelect={() => actions.reconnect(item)}>{t('connectors.action.reconnect')}</DropdownMenuItem>}
+            {!unbound && caps.remote && <DropdownMenuItem onSelect={() => actions.edit(item)}>{t('mcp.edit')}</DropdownMenuItem>}
+            {!unbound && <DropdownMenuItem onSelect={() => actions.toggle(item)}>{server.enabled ? t('connectors.action.disable') : t('connectors.action.enable')}</DropdownMenuItem>}
+            {!unbound && <DropdownMenuSeparator />}
             <DropdownMenuItem className="text-[var(--danger)]" onSelect={() => actions.remove(item)}>{t('connectors.remove')}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

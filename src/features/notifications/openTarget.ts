@@ -30,9 +30,10 @@ const say = (key: I18nKey) => toast.info(translate(useUIStore.getState().lang, k
  * run, an old one) is asked for: without an answer nobody knows, and it is
  * opened as it is. `false`: it is gone.
  */
-async function reach(sessionId: string, listed: Conversations['listed']): Promise<boolean> {
+async function reach(sessionId: string, listed: Conversations['listed'], late: () => boolean): Promise<boolean> {
   const row = listed[sessionId]
   const known = row ? entryOf(row) : await lookupSession(sessionId)
+  if (late()) return true
   if (known && !known.exists) return false
   if (known) await switchToProfileOf(known.profileId, useUIStore.getState().view !== 'board')
   return true
@@ -55,6 +56,9 @@ function workEngine(active: string | null, listed: Conversations['listed']): str
   return active ? (listed[active]?.engine ?? homeOfSession(active)) : (draftEngine ?? defaultEngine)
 }
 
+/** The last thing clicked: what an older click was still waiting for is dropped. */
+let clicks = 0
+
 /**
  * Abre lo que señala un aviso (del sistema, la campana, «Mientras no
  * estabas», «Su día»), en su entorno. What is gone is said, with the place
@@ -62,6 +66,8 @@ function workEngine(active: string | null, listed: Conversations['listed']): str
  */
 export function openTarget(target: NotificationTarget, { active, listed, select, choose, use }: Conversations): void {
   const ui = useUIStore.getState()
+  const click = ++clicks
+  const late = () => click !== clicks
   const engine = 'engine' in target ? target.engine : undefined
   if (engine && !environmentOf(engine)) {
     // It lives in a server this computer is no longer paired with.
@@ -74,7 +80,8 @@ export function openTarget(target: NotificationTarget, { active, listed, select,
   if (target.kind === 'session') {
     const { sessionId, turnId, requestId } = target
     if (engine && engineOfSession(sessionId) === null) rememberSessionEngine(sessionId, engine)
-    void reach(sessionId, listed).then((there) => {
+    void reach(sessionId, listed, late).then((there) => {
+      if (late()) return
       if (!there) {
         say('error.NOT_FOUND')
         ui.goBackToWork()
@@ -94,6 +101,7 @@ export function openTarget(target: NotificationTarget, { active, listed, select,
   else if (target.kind === 'agency-office') {
     const { teamId } = target
     void teamIsGone(teamId, engine).then((gone) => {
+      if (late()) return
       if (gone) {
         say('error.NOT_FOUND')
         ui.goBackToWork()

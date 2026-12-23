@@ -160,6 +160,25 @@ it('from a server\'s Settings its office opens on that server, not on the comput
   expect(use).toHaveBeenLastCalledWith('srv')
 })
 
+it('an answer that comes late does not take the screen from a later click', async () => {
+  let answer: (value: unknown) => void = () => {}
+  platform.invoke.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve }))
+  await open({ kind: 'session', sessionId: 'ses_slow', engine: 'srv' })
+  await open({ kind: 'session', sessionId: 'ses_here' })
+  answer({ session: row('ses_slow', 'studio') })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(choose.mock.calls).toEqual([['ses_here']])
+  expect(activate.mock.calls.map((call: unknown[]) => call[0])).toEqual(['work'])
+
+  // The same for an office that answers late.
+  platform.invoke.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve }))
+  await open({ kind: 'agency-office', teamId: 'team_slow', engine: 'srv' })
+  await open({ kind: 'providers' })
+  answer({})
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(at().view).toBe('settings')
+})
+
 it('a team that is gone says so, and no empty office opens', async () => {
   platform.invoke.mockRejectedValue({ code: 'NOT_FOUND', message: 'unknown team' })
   await open({ kind: 'agency-office', teamId: 'team_gone', engine: 'srv' })

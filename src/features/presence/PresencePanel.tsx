@@ -192,11 +192,13 @@ function useNow(): number {
 /** Las próximas tareas programadas encendidas; `null` mientras se preguntan. */
 function useWatching(enabled: boolean): ScheduledTask[] | null {
   const [tasks, setTasks] = useState<ScheduledTask[] | null>(null)
+  // Presence may live on a server while Normal uses another environment.
+  const engine = usePresenceStore((state) => state.engine)
   useEffect(() => {
     if (!enabled) return
     let alive = true
     const load = () => {
-      engineApi.scheduleList()
+      engineApi.scheduleList(engine)
         .then((result) => {
           if (!alive) return
           const next = result.tasks
@@ -210,6 +212,6 @@ function useWatching(enabled: boolean): ScheduledTask[] | null {
     load()
     const timer = setInterval(load, REFRESH_MS)
     return () => { alive = false; clearInterval(timer) }
-  }, [enabled])
+  }, [enabled, engine])
   return tasks
 }
